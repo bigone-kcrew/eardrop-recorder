@@ -30,7 +30,7 @@ jobs:
       - name: Install LGPL FFmpeg and PyAV
         shell: pwsh
         run: |
-          conda install -n eardrop -y -c conda-forge "av=19.0.2" "ffmpeg=9.0.2=lgpl_*"
+          conda install -n eardrop -y -c conda-forge "av=18.1.0" "ffmpeg=8.1.2=lgpl_*"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           conda list -n eardrop --explicit | Out-File -Encoding utf8 conda-packages.txt
           conda run -n eardrop python -c "import av; print('PyAV', av.__version__, 'FFmpeg', av.library_versions)"

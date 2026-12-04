@@ -1,3 +1,4 @@
 cryptography
 huggingface_hub
-faster-whisper
+faster-whisper==1.2.1
+av>=11,<19
