@@ -1,4 +1,6 @@
-# eardrop
+<p align="center"><img src="docs/images/eardrop-icon.png" alt="이어들어 — 음파 화면과 빨강·노랑 버튼이 있는 녹음기 아이콘" width="140" height="140"></p>
+
+# 이어들어 (Eardrop)
 
 버튼 두 개로 녹음하는 **ESP32-S3 전자종이 음성 녹음기 펌웨어**와, 녹음을 받아 PC에서 글로 옮기고 회의록을 만드는 **윈도우 프로그램(eardrop-pc)** 입니다.
 
