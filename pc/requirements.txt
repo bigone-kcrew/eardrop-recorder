@@ -1,0 +1,3 @@
+cryptography
+huggingface_hub
+faster-whisper

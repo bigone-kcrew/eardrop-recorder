@@ -1,0 +1,15 @@
+{
+  "device_id": "rec-01",
+  "wifi": [
+    { "ssid": "MyHomeWiFi", "pass": "REPLACE_WITH_WIFI_PASSWORD" },
+    { "ssid": "MyPhoneHotspot", "pass": "REPLACE_WITH_WIFI_PASSWORD" }
+  ],
+  "personal": { "url": "https://rec.example.com/recorder", "token": "REPLACE_WITH_UPLOAD_TOKEN", "pin": "" },
+  "meeting":  { "url": "https://meeting.example.com/recorder", "token": "REPLACE_WITH_UPLOAD_TOKEN", "pin": "" },
+  "sample_rate": 16000,
+  "mic_gain_db": 36,
+  "agc": true,
+  "play_volume": 70,
+  "keep_days": 0,
+  "keep_days_meeting": 0
+}

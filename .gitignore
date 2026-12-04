@@ -1,0 +1,21 @@
+*.zip
+*.png
+*.ppm
+design/
+__pycache__/
+*.pyc
+received/
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# screenshots
+!docs/images/
+!docs/images/*.png

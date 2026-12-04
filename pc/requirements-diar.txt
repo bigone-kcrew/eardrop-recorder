@@ -1,0 +1,12 @@
+# 선택 설치: Nemotron 화자분리(eardrop_pc/diar/nemotron.py). 기본 requirements.txt 를 먼저 설치한 뒤
+#   pip install -r requirements-diar.txt
+# exe(PyInstaller) 판에는 들어가지 않는다. 파이썬(venv)으로 run_eardrop.py 를 실행할 때만 쓸 수 있다.
+# 실제 윈도우 PC에서 설치·실행해 본 적 없음(미확인).
+# torch 는 CPU 전용 휠만 받는다(CUDA 휠은 약 2GB 낭비).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+numpy
+# Nemotron-3-Diarization 은 transformers 개발판(main)에만 들어 있다. git 없이 받도록 압축본 주소를 쓴다.
+transformers @ https://github.com/huggingface/transformers/archive/refs/heads/main.zip
+# 참고 구현 환경에서는 librosa·soundfile 을 따로 설치해야 했다. 여기서도 필요한지는 미확인 —
+# 모델을 열 때 그 이름의 ModuleNotFoundError 가 나면 설치한다.
