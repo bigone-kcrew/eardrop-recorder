@@ -12,6 +12,10 @@ constexpr const char* SdFullBlock = "녹음할 수 없어요\n공간을 비워 �
 constexpr const char* BatteryLow = "배터리 부족";
 constexpr const char* BatteryLowLine = "충전 후 다시 켜 주세요";
 constexpr const char* BlockedBattery = "충전 후 다시 녹음해 주세요";
+constexpr const char* PinMismatch = "인증서 지문 불일치";
+constexpr const char* PinInvalid = "인증서 지문 설정 오류";
+constexpr const char* PinMissing = "인증서 확인 실패";
+constexpr const char* PinCheckLine = "PC의 지문을 확인하세요";
 constexpr const char* ConfigCheck = "전송 설정 확인";
 constexpr const char* ConfigCheckLine = "SD의 config.json을 확인하세요";
 // 앱이 날짜·목록 문구를 조립할 때 쓰는 낱말 (글꼴에 반드시 들어 있어야 한다)

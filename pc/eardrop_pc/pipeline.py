@@ -50,8 +50,21 @@ def _start_time(rec) -> datetime:
     return datetime.now()
 
 
-def _default_title(mode: str, t: datetime) -> str:
-    return ("개인 메모 " if mode == "personal" else "회의 ") + t.strftime("%Y-%m-%d %H:%M")
+def _default_title(mode: str, t: datetime, style="memo") -> str:
+    prefix = ("강연 " if style == "lecture" else "음성 메모 ") if mode == "personal" else "회의 "
+    return prefix + t.strftime("%Y-%m-%d %H:%M")
+
+
+def llm_args(s) -> dict:
+    """설정에서 공급자별 추가 본문·대기 시간·추가 헤더를 꺼낸다(요약과 연결 시험이 같이 쓴다)."""
+    preset = llm.PRESETS.get(s.llm_provider, llm.PRESETS["custom"])
+    header = (s.llm_header_name, s.llm_header_value) if s.llm_header_name else None
+    return {"timeout": s.llm_timeout, "extra": dict(preset["extra"]), "header": header}
+
+
+def summarize_for(s, utts, mode="meeting") -> dict:
+    return llm.summarize(s.llm_url, s.llm_key, s.llm_model, utts,
+                         mode=mode, style=s.personal_style, **llm_args(s))
 
 
 def _render_all(data: dict, e: edits_mod.Edits) -> "tuple[str, str, str]":
@@ -63,7 +76,8 @@ def _render_all(data: dict, e: edits_mod.Edits) -> "tuple[str, str, str]":
         return Minutes(title=data["title"], mode=data["mode"], start_iso=data["start_iso"],
                        duration_s=data["duration_s"], utterances=utts,
                        markers=list(data.get("markers") or []), speaker_names=names,
-                       summary=data.get("summary"), audio_rel=data.get("audio_rel"), info=dict(e.info))
+                       summary=data.get("summary"), audio_rel=data.get("audio_rel"), info=dict(e.info),
+                       groups=list(e.groups), roles=dict(e.roles), personal_style=data.get("personal_style", "memo"))
 
     html = render_html.render(mk(orig, base_names), e)
     final = mk(edits_mod.apply(orig, e), {**base_names, **e.names})
@@ -189,9 +203,11 @@ def process(rec, s, stt, diar, library, on_progress: Callable[[str, float], None
         check()
         on_progress("전사", 1.0)
         on_progress("화자 구분", 0.0)
-        turns = diar.diarize(rec.wav_path, lambda p: on_progress("화자 구분", p), cancel)
+        turns = ([] if rec.mode == "personal" and s.diar_personal == "none" else
+                 diar.diarize(rec.wav_path, lambda p: on_progress("화자 구분", p), cancel))
         check()
-        utts = assign_speakers(segs, turns)
+        # 개인 기록은 연속 발화를 합치지 않아 긴 강연도 구간별 시각·교정을 유지한다.
+        utts = assign_speakers(segs, turns, merge_adjacent=rec.mode != "personal")
         on_progress("화자 구분", 1.0)
 
         t = _start_time(rec)
@@ -199,17 +215,18 @@ def process(rec, s, stt, diar, library, on_progress: Callable[[str, float], None
         on_progress("요약", 0.0)
         if (s.llm_url or "").strip() and utts:
             try:
-                summary = llm.summarize(s.llm_url, s.llm_key, s.llm_model, utts)
+                summary = summarize_for(s, utts, rec.mode)
             except llm.LlmError as e:
                 warnings.append(f"요약을 만들지 못했습니다: {e}")
         check()
         on_progress("요약", 1.0)
 
         on_progress("저장", 0.0)
-        title = (summary or {}).get("title", "").strip() or _default_title(rec.mode, t)
+        title = (summary or {}).get("title", "").strip() or _default_title(rec.mode, t, s.personal_style)
         audio_rel = "audio.wav" if s.copy_audio else None
         data = {
             "rid": rec.rid, "title": title, "mode": rec.mode, "start_iso": rec.start_iso,
+            "personal_style": s.personal_style,
             "duration_s": rec.duration_s, "markers": markers,
             "speaker_names": {}, "summary": summary, "audio_rel": audio_rel, "warnings": warnings,
             "segments": [{"start": x.start, "end": x.end, "text": x.text} for x in segs],

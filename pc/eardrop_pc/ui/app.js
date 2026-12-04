@@ -71,6 +71,53 @@
     });
   });
 
+  // ---- 요약 공급자: 고르면 주소·모델을 채운다(공급자 주소는 고정, 모델은 바꿀 수 있음) ----
+  var llmUrl = $("llm-url"), llmModel = $("llm-model");
+  var provs = document.querySelectorAll('input[name="llm_provider"]');
+  provs.forEach(function (r) {
+    r.addEventListener("change", function () {
+      if (!r.checked || !llmUrl || !llmModel) return;
+      // 입력 중인 이전 공급자의 인증값도 다른 공급자에 보내지 않는다.
+      document.querySelectorAll('input[name="llm_key"], input[name="llm_header_value"]').forEach(function (s) {
+        s.value = "";
+      });
+      var url = r.getAttribute("data-url") || "";
+      if (url) {
+        llmUrl.value = url;
+        llmUrl.readOnly = true;
+        llmModel.value = r.getAttribute("data-model") || "";
+      } else {
+        // 직접 지정: 공급자 주소가 남아 있으면 비운다
+        var wasPreset = false;
+        provs.forEach(function (o) { if (o.getAttribute("data-url") && o.getAttribute("data-url") === llmUrl.value) wasPreset = true; });
+        if (wasPreset) { llmUrl.value = ""; llmModel.value = ""; }
+        llmUrl.readOnly = false;
+        llmUrl.focus();
+      }
+    });
+  });
+
+  // ---- 연결 시험: 화면에 적힌 값(저장 전)으로 한 번 보내 본다 ----
+  var testBtn = $("llm-test");
+  if (testBtn) {
+    testBtn.addEventListener("click", function () {
+      var form = testBtn.form, msg = $("llm-test-msg");
+      if (!form) return;
+      testBtn.disabled = true;
+      if (msg) msg.textContent = "시험하는 중…";
+      var body = new URLSearchParams(new FormData(form)).toString();
+      fetch("/settings/llm-test", {
+        method: "POST", credentials: "same-origin",
+        headers: { "X-CSRF": csrf, "Content-Type": "application/x-www-form-urlencoded" }, body: body
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (msg) msg.textContent = d.ok ? d.message : ("실패: " + d.error);
+        }, function () { if (msg) msg.textContent = "프로그램에 연결하지 못했습니다."; })
+        .then(function () { testBtn.disabled = false; });
+    });
+  }
+
   // ---- 기기 설정값 복사 (클립보드가 안 되면 글을 선택해 두고 안내) ----
   document.querySelectorAll("[data-copy]").forEach(function (b) {
     b.addEventListener("click", function () {

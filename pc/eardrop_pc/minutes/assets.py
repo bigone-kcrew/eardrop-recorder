@@ -3,6 +3,7 @@
 JS 앞부분은 DOM 없이 node에서 require 할 수 있는 순수 로직이고(시험용),
 DOM 코드는 document 가 있을 때만 실행된다. 편집 의미는 edits.py 와 같다.
 """
+from ..edits import PALETTE, text_on
 
 CSS = r"""
 :root{--bg:#fafafa;--card:#fff;--fg:#18181b;--muted:#71717a;--border:#e4e4e7;
@@ -65,7 +66,28 @@ button.primary:hover{background:#3f3f46}
 #q{height:32px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-size:.875rem;width:160px;background:#fff}
 #sel-count{font-size:.8125rem;color:var(--muted);min-width:3.5em}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.legend{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.legend{margin:0 0 14px;display:flex;flex-direction:column;gap:8px}
+.leg-list{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.leg-list:empty::after{content:"(화자 없음)";color:var(--muted);font-size:.75rem}
+.leg-h{margin:0 0 4px;font-size:.75rem}
+.leg-h[hidden]{display:none}
+.leg select,.grow select,.grow button{height:28px;padding:0 6px;font-size:.75rem}
+.fac-lbl{display:inline-flex;align-items:center;gap:3px;font-size:.75rem;color:var(--muted);cursor:pointer}
+.groups{margin:0 0 10px;font-size:.8125rem}
+.groups-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.groups-head button{height:28px;font-size:.75rem}
+.groups .hint{color:var(--muted);font-size:.75rem}
+.group-list{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.group-list:empty{display:none}
+.grow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.grow input{height:28px;border:1px solid var(--border);border-radius:6px;padding:0 6px;background:#fff;font-size:.8125rem}
+.g-name{width:11rem}.g-short{width:5.5rem}
+.g-side{color:var(--muted);font-size:.75rem;min-width:3em}
+.gtag{display:inline-flex;align-items:center;max-width:9em;height:22px;padding:0 8px;border-radius:6px;
+background:var(--c);color:var(--on);border:1px solid color-mix(in srgb,var(--c) 75%,#000);
+font-size:.75rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.fac-badge{font-size:.6875rem;font-weight:600;padding:0 6px;border-radius:999px;border:1px solid var(--c);
+background:#fff;color:var(--fg);flex:none}
 .leg{display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:10px;padding:4px 4px 4px 10px;font-size:.8125rem}
 .rename{width:8.5rem;border:1px solid transparent;border-radius:6px;padding:2px 6px;background:transparent}
 .rename:hover{border-color:var(--border)}
@@ -80,6 +102,9 @@ button.primary:hover{background:#3f3f46}
 .gwho{font-weight:600;overflow-wrap:anywhere}
 .stack{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;padding-left:40px}
 .grp.right .stack{align-items:flex-end;padding-left:0;padding-right:40px}
+.grp.center{align-items:center}
+.grp.center .stack{align-items:center;padding-left:0}
+.grp.center .bubble{max-width:80%}
 .stack .marker{align-self:stretch}
 .bubble{display:flex;align-items:flex-start;gap:8px;max-width:70%;min-width:0}
 .grp.right .bubble{flex-direction:row-reverse}
@@ -138,7 +163,7 @@ button.time:hover,button.mtime:hover{background:var(--hover);color:var(--fg);tex
 @media print{
 body{background:#fff;font-size:12px}.wrap{max-width:none;padding:0}
 .card{box-shadow:none;break-inside:avoid-page}.tx{break-inside:auto}
-.toolbar,.legend,.sel,audio,#toast,#info-toggle,.info-edit{display:none!important}
+.toolbar,.legend,.groups,.sel,audio,#toast,#info-toggle,.info-edit{display:none!important}
 .info.editing .info-view{display:grid!important}
 .grp[hidden]{display:flex!important}
 .transcript.table .grp[hidden]{display:contents!important}
@@ -147,6 +172,15 @@ body{background:#fff;font-size:12px}.wrap{max-width:none;padding:0}
 .bubble{break-inside:avoid}
 .bubble.selected .body{outline:0}
 }
+"""
+# 팔레트 색 클래스(화자·소속 색). 화자 번호 색(.sp-N)보다 뒤에 두어 고른 색이 이긴다.
+CSS += "".join(f".pc-{k}{{--c:{hx};--on:{text_on(k)}}}" for k, hx in PALETTE.items()) + "\n"
+CSS += """
+.personal [hidden]{display:none!important}
+.personal .paragraph{max-width:none;width:100%;gap:10px;margin:0 0 16px}
+.personal .paragraph .body{background:transparent;border:0;border-radius:0;padding:0;flex:1;color:var(--fg);box-shadow:none}
+.personal .paragraph .text{white-space:pre-wrap;min-height:1.5em;outline-offset:4px}
+.personal .paragraph .text:focus{outline:2px solid var(--accent)}
 """
 
 JS = r"""
@@ -159,14 +193,162 @@ JS = r"""
   var TRIM_RE = /^[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+|[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+$/g;
   function trim(v) { return String(v).replace(TRIM_RE, ""); }
 
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+
   function copyState(s) {
+    var roles = {};
+    Object.keys(s.roles || {}).forEach(function (k) { roles[k] = Object.assign({}, s.roles[k]); });
     return {
       names: Object.assign({}, s.names || {}),
       moves: Object.assign({}, s.moves || {}),
       speakers: (s.speakers || []).slice(),
       base: Object.assign({}, s.base || {}),
-      info: Object.assign({}, s.info || {})
+      info: Object.assign({}, s.info || {}),
+      texts: Object.assign({}, s.texts || {}),
+      mode: s.mode || "meeting", personal_style: s.personal_style || "memo",
+      groups: (s.groups || []).map(function (g) { return Object.assign({}, g); }),
+      roles: roles
     };
+  }
+
+  // ---- 소속·간사·팔레트 (edits.py 와 같은 규칙) ----
+  var PALETTE = { red: "#dc2626", orange: "#ea580c", yellow: "#facc15", green: "#16a34a", blue: "#2563eb",
+    indigo: "#4338ca", violet: "#7c3aed", black: "#18181b", white: "#ffffff", gray: "#6b7280" };
+  var PALETTE_KO = { red: "빨강", orange: "주황", yellow: "노랑", green: "초록", blue: "파랑",
+    indigo: "남색", violet: "보라", black: "검정", white: "흰색", gray: "회색" };
+  var TEXT_DARK = "#18181b", TEXT_LIGHT = "#ffffff", GROUP_COLOR = "gray", FACILITATOR_COLOR = "violet";
+  var MAX_GROUPS = 20, MAX_GROUP_NAME = 40, MAX_GROUP_SHORT = 8, MAX_SPEAKER = 1000, TAG_CHARS = 4;
+  var GID_RE = /^[A-Za-z0-9_-]{1,16}$/, SPK_RE = /^[0-9]{1,7}$/;
+  // 새 소속에 차례로 주는 색
+  var GROUP_CYCLE = ["blue", "red", "green", "orange", "violet", "indigo", "yellow", "gray", "black", "white"];
+
+  function isPalette(c) { return typeof c === "string" && has(PALETTE, c); }
+
+  function luminance(hx) {
+    var c = [1, 3, 5].map(function (i) {
+      var v = parseInt(hx.slice(i, i + 2), 16) / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+
+  function contrast(a, b) {
+    var x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+
+  // 팔레트 색 위 글자색: 어두운 글자·흰 글자 중 대비가 큰 쪽
+  function textOn(color) {
+    var hx = PALETTE[color];
+    return contrast(hx, TEXT_DARK) >= contrast(hx, TEXT_LIGHT) ? TEXT_DARK : TEXT_LIGHT;
+  }
+
+  function oneLine(v, n) {
+    v = trim(v.replace(/[\r\n\t]/g, " ").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ""));
+    return trim(Array.from(v).slice(0, n).join(""));
+  }
+
+  // edits.clean_groups
+  function cleanGroups(raw) {
+    var out = [], seen = Object.create(null);
+    if (!Array.isArray(raw)) return out;
+    for (var j = 0; j < raw.length && out.length < MAX_GROUPS; j++) {
+      var g = raw[j];
+      if (!g || typeof g !== "object" || Array.isArray(g)) continue;
+      var gid = g.id, name = g.name, short = g.short;
+      if (typeof gid !== "string" || !GID_RE.test(gid) || seen[gid] || typeof name !== "string") continue;
+      name = oneLine(name, MAX_GROUP_NAME);
+      if (!name) continue;
+      seen[gid] = true;
+      out.push({ id: gid, name: name, short: typeof short === "string" ? oneLine(short, MAX_GROUP_SHORT) : "",
+        color: isPalette(g.color) ? g.color : GROUP_COLOR });
+    }
+    return out;
+  }
+
+  // edits.clean_roles (키는 문자열). groups 가 null 이면 소속 id 는 형식만 본다.
+  function cleanRoles(raw, groups) {
+    var out = {};
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+    var ids = null;
+    if (groups != null) {
+      ids = Object.create(null);
+      groups.forEach(function (g) { ids[g.id] = true; });
+    }
+    Object.keys(raw).forEach(function (k) {
+      var v = raw[k];
+      if (!v || typeof v !== "object" || Array.isArray(v) || !SPK_RE.test(k)) return;
+      var n = Number(k);
+      if (n > MAX_SPEAKER) return;
+      var gid = v.group;
+      var okGid = typeof gid === "string" && (ids === null ? GID_RE.test(gid) : !!ids[gid]);
+      var r = { group: okGid ? gid : null, color: isPalette(v.color) ? v.color : null,
+        facilitator: v.facilitator === true };
+      if (r.group || r.color || r.facilitator) out[String(n)] = r;
+    });
+    return out;
+  }
+
+  // edits.group_tag: 약칭, 없으면 이름(길면 앞 4글자 + "…")
+  function groupTag(g) {
+    if (g.short) return g.short;
+    var a = Array.from(g.name || "");
+    return a.length <= TAG_CHARS + 1 ? a.join("") : a.slice(0, TAG_CHARS).join("") + "…";
+  }
+
+  // edits.effective_color: 고른 색, 없으면 간사 기본색, 아니면 null(화자 번호 색)
+  function effectiveColor(role) {
+    role = role || {};
+    return role.color || (role.facilitator ? FACILITATOR_COLOR : null);
+  }
+
+  function addGroup(state) {
+    var s = copyState(state);
+    if (s.groups.length >= MAX_GROUPS) return s;
+    var max = 0;
+    s.groups.forEach(function (g) {
+      var m = /^g([0-9]{1,6})$/.exec(g.id);
+      if (m) max = Math.max(max, Number(m[1]));
+    });
+    s.groups.push({ id: "g" + (max + 1), name: "소속 " + (max + 1), short: "",
+      color: GROUP_CYCLE[s.groups.length % GROUP_CYCLE.length] });
+    return s;
+  }
+
+  // 이름을 비우면 이름은 바꾸지 않는다(소속이 사라지지 않게)
+  function updateGroup(state, id, patch) {
+    var s = copyState(state);
+    s.groups = cleanGroups(s.groups.map(function (g) {
+      if (g.id !== id) return g;
+      var p = Object.assign({}, patch);
+      if (has(p, "name") && !(typeof p.name === "string" && oneLine(p.name, MAX_GROUP_NAME))) delete p.name;
+      return Object.assign({}, g, p);
+    }));
+    s.roles = cleanRoles(s.roles, s.groups);
+    return s;
+  }
+
+  function moveGroup(state, id, delta) {
+    var s = copyState(state);
+    var k = s.groups.map(function (g) { return g.id; }).indexOf(id), j = k + delta;
+    if (k < 0 || j < 0 || j >= s.groups.length) return s;
+    var t = s.groups[k]; s.groups[k] = s.groups[j]; s.groups[j] = t;
+    return s;
+  }
+
+  // 소속을 지우면 그 소속을 가리키던 화자 소속도 빠진다
+  function removeGroup(state, id) {
+    var s = copyState(state);
+    s.groups = s.groups.filter(function (g) { return g.id !== id; });
+    s.roles = cleanRoles(s.roles, s.groups);
+    return s;
+  }
+
+  function setRole(state, speaker, patch) {
+    var s = copyState(state), k = String(speaker);
+    s.roles[k] = Object.assign({ group: null, color: null, facilitator: false }, s.roles[k] || {}, patch);
+    s.roles = cleanRoles(s.roles, s.groups);
+    return s;
   }
 
   // edits.clean_info: 아는 키의 문자열만, 제어 문자 제거, 길이 제한(글자 단위), 빈 값은 뺀다
@@ -199,23 +381,30 @@ JS = r"""
       .filter(function (x) { return x; });
   }
 
-  // render_html.group_utterances 와 같은 알고리즘: 같은 화자의 연이은 발언을 한 묶음으로,
-  // 화자가 처음 나온 순서대로 왼쪽·오른쪽 번갈아, 화자 미상(null)은 늘 왼쪽(순서 셈에서 뺌).
-  // items: [{i, sp}] → [{sp, side, items: [i...]}]
-  function groupUtterances(items) {
-    var order = {}, n = 0, groups = [];
+  // render_html.group_utterances 와 같은 알고리즘: 같은 화자의 연이은 발언을 한 묶음으로.
+  // 소속이 있는 화자는 소속 순서로 왼쪽·오른쪽 번갈아(1번째 왼쪽), 소속 없는 간사는 가운데,
+  // 그 밖의 화자는 그들끼리 처음 나온 순서대로 왼쪽·오른쪽 번갈아, 화자 미상(null)은 늘 왼쪽(순서 셈에서 뺌).
+  // items: [{i, sp}], groups: [{id,...}], roles: {"sp": {group, facilitator}} → [{sp, side, items: [i...]}]
+  function groupUtterances(items, groups, roles) {
+    var order = {}, n = 0, out = [], gidx = Object.create(null);
+    (groups || []).forEach(function (g, k) { gidx[g.id] = k; });
+    roles = roles || {};
     (items || []).forEach(function (it) {
       var sp = it.sp === undefined || it.sp === "" ? null : it.sp;
-      var last = groups[groups.length - 1];
+      var last = out[out.length - 1];
       if (last && last.sp === sp) { last.items.push(it.i); return; }
+      var r = sp === null ? {} : (has(roles, String(sp)) && roles[String(sp)]) || {};
       var side = "left";
-      if (sp !== null) {
-        if (!Object.prototype.hasOwnProperty.call(order, String(sp))) order[String(sp)] = n++;
+      if (sp === null) side = "left";
+      else if (typeof r.group === "string" && r.group in gidx) side = gidx[r.group] % 2 === 0 ? "left" : "right";
+      else if (r.facilitator) side = "center";
+      else {
+        if (!has(order, String(sp))) order[String(sp)] = n++;
         side = order[String(sp)] % 2 === 0 ? "left" : "right";
       }
-      groups.push({ sp: sp, side: side, items: [it.i] });
+      out.push({ sp: sp, side: side, items: [it.i] });
     });
-    return groups;
+    return out;
   }
 
   // edits.rename_all: 앞뒤 공백 제거, 40자 제한, 빈 이름이면 사용자 지정 이름 삭제
@@ -286,8 +475,10 @@ JS = r"""
     return out;
   }
 
-  // 공유용 "수정본 html" 에 남으면 안 되는 로컬 화면 전용 요소 (CSRF 토큰, 저장 주소, 저장 버튼, [저장] 안내)
-  var LOCAL_ONLY = ['meta[name="eardrop-csrf"]', 'meta[name="eardrop-save-url"]', "#save", ".local-only"];
+  // 공유용 "수정본 html" 에 남으면 안 되는 요소 (CSRF 토큰, 저장 주소, 저장 버튼, [저장] 안내,
+  // 그리고 사본에서는 쓸모없는 [수정본 html 저장] 버튼)
+  var LOCAL_ONLY = ['meta[name="eardrop-csrf"]', 'meta[name="eardrop-save-url"]', "#save", ".local-only",
+    "#save-edited"];
 
   function stripLocalOnly(root) {
     LOCAL_ONLY.forEach(function (sel) {
@@ -314,6 +505,9 @@ JS = r"""
     Object.keys(state.moves || {}).forEach(function (k) { moves[String(k)] = state.moves[k]; });
     var out = { names: names, moves: moves };
     if (state.info) out.info = cleanInfo(state.info);
+    if (Array.isArray(state.groups)) out.groups = cleanGroups(state.groups);
+    if (state.roles) out.speakers = cleanRoles(state.roles, out.groups || null);
+    if (state.texts) out.texts = Object.assign({}, state.texts);
     return JSON.stringify(out);
   }
 
@@ -331,8 +525,8 @@ JS = r"""
       .replace(/[\\`*_{}\[\]<>|#]/g, "\\$&");
   }
 
-  function mdLine(name, time, text) {
-    return "**" + mdEscape(name) + "** [" + time + "] " + mdEscape(text);
+  function mdLine(name, time, text, personal) {
+    return (personal ? "" : "**" + mdEscape(name) + "** ") + "[" + time + "] " + mdEscape(text);
   }
 
   var api = {
@@ -343,7 +537,11 @@ JS = r"""
     checkedVisible: checkedVisible, selectableIndices: selectableIndices,
     LOCAL_ONLY: LOCAL_ONLY, stripLocalOnly: stripLocalOnly,
     INFO_CAPS: INFO_CAPS, cleanInfo: cleanInfo, applyInfo: applyInfo,
-    parseAttendees: parseAttendees, groupUtterances: groupUtterances
+    parseAttendees: parseAttendees, groupUtterances: groupUtterances,
+    PALETTE: PALETTE, PALETTE_KO: PALETTE_KO, contrast: contrast, textOn: textOn,
+    cleanGroups: cleanGroups, cleanRoles: cleanRoles, groupTag: groupTag, effectiveColor: effectiveColor,
+    addGroup: addGroup, updateGroup: updateGroup, moveGroup: moveGroup, removeGroup: removeGroup,
+    setRole: setRole
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   if (typeof document === "undefined") return;
@@ -354,13 +552,15 @@ JS = r"""
     var tx = document.getElementById("transcript");
     if (!stEl || !tx) return;
     var initial = JSON.parse(stEl.textContent);
+    var personal = initial.mode === "personal";
     var state = copyState(initial);
     var $ = function (id) { return document.getElementById(id); };
     var bubbles = Array.prototype.slice.call(tx.querySelectorAll(".bubble"));
     // 발언 줄과 ★ 의 화면 순서(처음 그린 그대로). 다시 묶을 때 이 순서를 지킨다.
     var seq = Array.prototype.slice.call(tx.querySelectorAll(".bubble, .marker"));
     var initSp = bubbles.map(function (b) { return b.getAttribute("data-sp"); });
-    var legend = $("legend"), moveTo = $("move-to"), player = $("player");
+    var initText = bubbles.map(function (b) { return b.querySelector(".text").textContent; });
+    var legend = $("legend"), moveTo = $("move-to"), player = $("player"), groupList = $("group-list");
     var toastEl = $("toast"), toastTimer = null, last = null;
 
     function spOf(v) { return v === null || v === "" ? null : Number(v); }
@@ -398,6 +598,33 @@ JS = r"""
       });
     }
 
+    // 팔레트 색 클래스(pc-*) 바꾸기
+    function setPcClass(el, color) {
+      Array.prototype.slice.call(el.classList).forEach(function (c) {
+        if (c.indexOf("pc-") === 0) el.classList.remove(c);
+      });
+      if (color) el.classList.add("pc-" + color);
+    }
+
+    function roleOf(sp) { return sp === null ? {} : (state.roles[String(sp)] || {}); }
+
+    function groupById(id) {
+      return state.groups.filter(function (g) { return g.id === id; })[0] || null;
+    }
+
+    function el(tag, cls, text) {
+      var x = document.createElement(tag);
+      if (cls) x.className = cls;
+      if (text !== undefined) x.textContent = text;
+      return x;
+    }
+
+    function tagEl(g) {
+      var t = el("span", "gtag pc-" + g.color, groupTag(g));
+      t.setAttribute("title", g.name);
+      return t;
+    }
+
     function setBubbleSpeaker(b, sp) {
       b.setAttribute("data-sp", sp === null ? "" : String(sp));
       setSpClass(b, sp);
@@ -406,31 +633,32 @@ JS = r"""
     }
 
     function groupEl(g) {
-      var spv = g.sp === null ? "" : String(g.sp);
-      var el = document.createElement("div");
-      el.className = "grp " + g.side + " " + spClass(g.sp);
-      el.setAttribute("data-sp", spv);
-      var head = document.createElement("div");
-      head.className = "ghead";
-      var av = document.createElement("span");
-      av.className = "av";
+      var spv = g.sp === null ? "" : String(g.sp), r = roleOf(g.sp), grp = r.group ? groupById(r.group) : null;
+      var box = el("div", "grp " + g.side + " " + spClass(g.sp));
+      setPcClass(box, effectiveColor(r));
+      if (r.facilitator) box.classList.add("fac");
+      box.setAttribute("data-sp", spv);
+      var head = el("div", "ghead");
+      if (grp) head.appendChild(tagEl(grp));
+      var av = el("span", "av");
       av.setAttribute("aria-hidden", "true");
-      var who = document.createElement("span");
-      who.className = "gwho";
+      var who = el("span", "gwho");
       who.setAttribute("data-sp", spv);
       head.appendChild(av); head.appendChild(who);
-      var stack = document.createElement("div");
-      stack.className = "stack";
-      el.appendChild(head); el.appendChild(stack);
-      return el;
+      if (r.facilitator) head.appendChild(el("span", "fac-badge", "간사"));
+      box.appendChild(head); box.appendChild(el("div", "stack"));
+      return box;
     }
 
     // 편집(이름 바꾸기·옮기기·되돌리기) 뒤 묶음과 좌우를 지금 데이터로 다시 계산한다(서버와 같은 알고리즘)
     function regroup() {
+      if (personal) return;
       if (!bubbles.length) return;
       var groups = groupUtterances(bubbles.map(function (b) {
-        return { i: Number(b.getAttribute("data-i")), sp: spOf(b.getAttribute("data-sp")) };
-      }));
+        var sp = spOf(b.getAttribute("data-sp"));
+        setPcClass(b, effectiveColor(roleOf(sp)));
+        return { i: Number(b.getAttribute("data-i")), sp: sp };
+      }), state.groups, state.roles);
       var gOf = {};
       groups.forEach(function (g, k) { g.items.forEach(function (i) { gOf[i] = k; }); });
       while (tx.firstChild) tx.removeChild(tx.firstChild);
@@ -462,31 +690,126 @@ JS = r"""
       });
     }
 
+    function paletteSelect(cls, sp, empty, label) {
+      var sel = el("select", cls);
+      if (sp !== null) sel.setAttribute("data-sp", String(sp));
+      sel.setAttribute("aria-label", label);
+      if (empty) { var o0 = el("option", "", empty); o0.value = ""; sel.appendChild(o0); }
+      Object.keys(PALETTE).forEach(function (k) {
+        var o = el("option", "", PALETTE_KO[k]);
+        o.value = k;
+        sel.appendChild(o);
+      });
+      return sel;
+    }
+
     function legendRow(sp) {
-      var li = document.createElement("li");
-      li.className = "leg " + spClass(sp);
+      var li = el("li", "leg " + spClass(sp));
       li.setAttribute("data-sp", String(sp));
       li.setAttribute("data-dyn", "1");
-      var dot = document.createElement("i");
-      dot.className = "dot";
+      var dot = el("i", "dot");
       dot.setAttribute("aria-hidden", "true");
-      var inp = document.createElement("input");
-      inp.className = "rename";
+      var inp = el("input", "rename");
       inp.setAttribute("data-sp", String(sp));
       inp.setAttribute("maxlength", "40");
       inp.setAttribute("aria-label", "화자 " + sp + " 이름");
-      var btn = document.createElement("button");
+      var gsel = el("select", "role-group");
+      gsel.setAttribute("data-sp", String(sp));
+      gsel.setAttribute("aria-label", "화자 " + sp + " 소속");
+      var lbl = el("label", "fac-lbl");
+      var cb = el("input", "role-fac");
+      cb.type = "checkbox";
+      cb.setAttribute("data-sp", String(sp));
+      cb.setAttribute("aria-label", "화자 " + sp + " 간사");
+      lbl.appendChild(cb); lbl.appendChild(document.createTextNode("간사"));
+      var btn = el("button", "pick", "전체 선택");
       btn.type = "button";
-      btn.className = "pick";
       btn.setAttribute("data-sp", String(sp));
       btn.setAttribute("aria-label", "이 화자 발언 전체 선택");
-      btn.textContent = "전체 선택";
-      li.appendChild(dot); li.appendChild(inp); li.appendChild(btn);
+      [dot, inp, gsel, paletteSelect("role-color", sp, "기본 색", "화자 " + sp + " 색"), lbl, btn]
+        .forEach(function (x) { li.appendChild(x); });
       return li;
     }
 
+    // 화자 목록을 소속별 칸(소속 순서, 소속 없음은 마지막)으로 다시 나누고, 칸 안 입력값을 상태에 맞춘다
+    function layoutLegend() {
+      if (personal) return;
+      var rows = Array.prototype.slice.call(legend.querySelectorAll(".leg"));
+      rows.sort(function (a, b) { return Number(a.getAttribute("data-sp")) - Number(b.getAttribute("data-sp")); });
+      while (legend.firstChild) legend.removeChild(legend.firstChild);
+      var lists = Object.create(null);
+      state.groups.concat([null]).forEach(function (g) {
+        var sec = el("section", "leg-sec"), head = el("div", "leg-h"), ul = el("ul", "leg-list");
+        sec.setAttribute("data-g", g ? g.id : "");
+        head.appendChild(g ? tagEl(g) : el("span", "none", "소속 없음"));
+        head.hidden = !state.groups.length;
+        sec.appendChild(head); sec.appendChild(ul);
+        legend.appendChild(sec);
+        lists[g ? g.id : ""] = ul;
+      });
+      rows.forEach(function (li) {
+        var sp = Number(li.getAttribute("data-sp")), r = roleOf(sp);
+        var gid = r.group && lists[r.group] ? r.group : "";
+        lists[gid].appendChild(li);
+        var gsel = li.querySelector(".role-group");
+        while (gsel.firstChild) gsel.removeChild(gsel.firstChild);
+        var o0 = el("option", "", "소속 없음");
+        o0.value = "";
+        gsel.appendChild(o0);
+        state.groups.forEach(function (g) {
+          var o = el("option", "", g.name);
+          o.value = g.id;
+          gsel.appendChild(o);
+        });
+        gsel.value = gid;
+        li.querySelector(".role-color").value = r.color || "";
+        li.querySelector(".role-fac").checked = !!r.facilitator;
+        setPcClass(li, effectiveColor(r));
+      });
+    }
+
+    function groupRow(g, k) {
+      var li = el("li", "grow");
+      li.setAttribute("data-g", g.id);
+      var name = el("input", "g-name");
+      name.setAttribute("maxlength", String(MAX_GROUP_NAME));
+      name.setAttribute("aria-label", "소속 이름");
+      name.value = g.name;
+      var short = el("input", "g-short");
+      short.setAttribute("maxlength", String(MAX_GROUP_SHORT));
+      short.setAttribute("placeholder", "약칭");
+      short.setAttribute("aria-label", "소속 약칭");
+      short.value = g.short;
+      var color = paletteSelect("g-color", null, "", "소속 색");
+      color.value = g.color;
+      li.appendChild(tagEl(g));
+      [name, short, color, el("span", "g-side", k % 2 === 0 ? "왼쪽" : "오른쪽")]
+        .forEach(function (x) { li.appendChild(x); });
+      [["g-up", "↑", "위로"], ["g-down", "↓", "아래로"], ["g-del", "삭제", "소속 삭제"]].forEach(function (b) {
+        var x = el("button", b[0], b[1]);
+        x.type = "button";
+        x.setAttribute("aria-label", b[2]);
+        li.appendChild(x);
+      });
+      return li;
+    }
+
+    function renderGroupList() {
+      if (personal) return;
+      while (groupList.firstChild) groupList.removeChild(groupList.firstChild);
+      state.groups.forEach(function (g, k) { groupList.appendChild(groupRow(g, k)); });
+    }
+
+    function refreshLayout() {
+      layoutLegend();
+      regroup();
+    }
+
     function ensureSpeakerUI(sp) {
-      if (!legend.querySelector('.leg[data-sp="' + sp + '"]')) legend.appendChild(legendRow(sp));
+      if (!legend.querySelector('.leg[data-sp="' + sp + '"]')) {
+        legend.querySelector('.leg-sec[data-g=""] .leg-list').appendChild(legendRow(sp));
+        layoutLegend();
+      }
       var has = Array.prototype.some.call(moveTo.options, function (o) { return o.value === String(sp); });
       if (!has) {
         var o = document.createElement("option");
@@ -542,7 +865,15 @@ JS = r"""
 
     // 범례: 이름 일괄 변경, 이 화자 발언 전체 선택
     legend.addEventListener("change", function (ev) {
-      var t = ev.target;
+      var t = ev.target, sp = spOf(t.getAttribute("data-sp"));
+      if (sp !== null && !t.classList.contains("rename")) {
+        if (t.classList.contains("role-group")) state = setRole(state, sp, { group: t.value || null });
+        else if (t.classList.contains("role-color")) state = setRole(state, sp, { color: t.value || null });
+        else if (t.classList.contains("role-fac")) state = setRole(state, sp, { facilitator: t.checked });
+        else return;
+        refreshLayout();
+        return;
+      }
       if (!t.classList.contains("rename")) return;
       state = applyRename(state, spOf(t.getAttribute("data-sp")), t.value);
       t.value = labelOf(state, spOf(t.getAttribute("data-sp")));
@@ -554,6 +885,42 @@ JS = r"""
       var sp = t.getAttribute("data-sp");
       selectableIndices(items(), sp).forEach(function (k) { setChecked(bubbles[k], true); });
       updateCount();
+    });
+
+    // 소속 편집: 이름·약칭·색은 그 줄만 고치고, 추가·순서·삭제는 목록을 다시 그린다
+    groupList.addEventListener("change", function (ev) {
+      var t = ev.target, li = t.closest(".grow");
+      if (!li) return;
+      var id = li.getAttribute("data-g"), patch = {};
+      if (t.classList.contains("g-name")) patch.name = t.value;
+      else if (t.classList.contains("g-short")) patch.short = t.value;
+      else if (t.classList.contains("g-color")) patch.color = t.value;
+      else return;
+      state = updateGroup(state, id, patch);
+      var g = groupById(id);
+      li.querySelector(".g-name").value = g.name;
+      li.querySelector(".g-short").value = g.short;
+      li.replaceChild(tagEl(g), li.querySelector(".gtag"));
+      refreshLayout();
+    });
+    groupList.addEventListener("click", function (ev) {
+      var b = ev.target.closest && ev.target.closest("button"), li = b && b.closest(".grow");
+      if (!li) return;
+      var id = li.getAttribute("data-g");
+      if (b.classList.contains("g-up")) state = moveGroup(state, id, -1);
+      else if (b.classList.contains("g-down")) state = moveGroup(state, id, 1);
+      else if (b.classList.contains("g-del")) state = removeGroup(state, id);
+      else return;
+      renderGroupList();
+      refreshLayout();
+    });
+    $("group-add").addEventListener("click", function () {
+      if (state.groups.length >= MAX_GROUPS) { toast("소속은 " + MAX_GROUPS + "개까지 만들 수 있습니다.", true); return; }
+      state = addGroup(state);
+      renderGroupList();
+      refreshLayout();
+      var rows = groupList.querySelectorAll(".g-name");
+      if (rows.length) { rows[rows.length - 1].focus(); rows[rows.length - 1].select(); }
     });
 
     // 화자 옮기기
@@ -575,7 +942,8 @@ JS = r"""
     $("q").addEventListener("input", function () {
       var q = this.value.trim().toLowerCase();
       bubbles.forEach(function (b) {
-        var s = (b.querySelector(".text").textContent + " " + b.querySelector(".who").textContent).toLowerCase();
+        var who = b.querySelector(".who");
+        var s = (b.querySelector(".text").textContent + " " + (who ? who.textContent : "")).toLowerCase();
         b.hidden = !!q && s.indexOf(q) < 0;
       });
       syncGroupHidden();
@@ -626,7 +994,7 @@ JS = r"""
       card.classList.toggle("editing", on);
       var t = card.querySelector("#info-toggle");
       t.setAttribute("aria-expanded", on ? "true" : "false");
-      t.textContent = on ? "입력 닫기" : "회의 정보 수정";
+      t.textContent = on ? "입력 닫기" : (personal ? "기록 정보 수정" : "회의 정보 수정");
     }
 
     infoCard.addEventListener("input", function () {
@@ -637,6 +1005,19 @@ JS = r"""
     });
     infoToggle.addEventListener("click", function () {
       setEditing(infoCard, !infoCard.classList.contains("editing"));
+    });
+
+    // 개인 전사 교정: 원본과 분리해 저장하고 HTML 사본에도 현재 글을 남긴다.
+    if (personal) tx.addEventListener("input", function (ev) {
+      var text = ev.target.closest && ev.target.closest(".text");
+      if (!text) return;
+      var value = text.textContent;
+      if (value.length > 20000) {
+        value = value.slice(0, 20000);
+        text.textContent = value;
+        toast("한 구간은 20000자까지 교정할 수 있습니다.", true);
+      }
+      state.texts[text.closest(".bubble").getAttribute("data-i")] = value;
     });
 
     // 마크다운 복사
@@ -656,8 +1037,9 @@ JS = r"""
     $("copy-md").addEventListener("click", function () {
       // 검색으로 숨겨진 발언은 복사하지 않는다
       var text = bubbles.filter(function (b) { return !b.hidden; }).map(function (b) {
-        return mdLine(b.querySelector(".who").textContent, b.querySelector(".time").textContent,
-          b.querySelector(".text").textContent);
+        var who = b.querySelector(".who");
+        return mdLine(who ? who.textContent : "", b.querySelector(".time").textContent,
+          b.querySelector(".text").textContent, personal);
       }).join("\n\n") + "\n";
       if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(text).then(function () {
@@ -669,7 +1051,8 @@ JS = r"""
     });
 
     // 수정본 html 저장 (현재 화면 + 현재 편집 상태)
-    $("save-edited").addEventListener("click", function () {
+    var saveEdited = $("save-edited");  // 내려받은 사본에는 없다(LOCAL_ONLY)
+    if (saveEdited) saveEdited.addEventListener("click", function () {
       stEl.textContent = safeJson(state);
       var clone = stripLocalOnly(document.documentElement.cloneNode(true));
       clone.querySelectorAll(".bubble").forEach(function (b) {
@@ -701,11 +1084,16 @@ JS = r"""
     // 되돌리기
     $("revert").addEventListener("click", function () {
       state = copyState(initial);
-      bubbles.forEach(function (b, k) { setBubbleSpeaker(b, spOf(initSp[k])); setChecked(b, false); });
+      bubbles.forEach(function (b, k) {
+        setBubbleSpeaker(b, spOf(initSp[k])); setChecked(b, false);
+        if (personal) b.querySelector(".text").textContent = initText[k];
+      });
       document.querySelectorAll("[data-dyn]").forEach(function (el) { el.parentNode.removeChild(el); });
       stEl.textContent = safeJson(state);
       setInfoInputs(state.info);
       renderInfo();
+      renderGroupList();
+      layoutLegend();
       regroup();
       updateCount();
       toast("처음 상태로 되돌렸습니다.");
@@ -730,6 +1118,10 @@ JS = r"""
         }).then(function () { saveBtn.disabled = false; });
       });
     }
+
+    // 소속 편집 줄과 화자 목록 입력값을 상태에 맞춘다(내려받은 사본은 입력값이 복제되지 않으므로 필요)
+    renderGroupList();
+    layoutLegend();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

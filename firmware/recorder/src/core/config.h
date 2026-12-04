@@ -9,7 +9,7 @@ struct WifiNet {
 };
 struct ServerCfg {
   std::string url, token;
-  std::string pin;  // 서버 인증서 SHA-256 지문: 소문자 16진수 64자 또는 빈 값(TLS 쪽 적용은 아직 안 함)
+  std::string pin;  // 서버 인증서 SHA-256 지문: 소문자 16진수 64자 또는 빈 값(CA bundle 검증)
 };
 
 struct Config {
@@ -46,3 +46,7 @@ bool pin_valid(const std::string& s);  // pin_normalize가 64자 지문을 돌�
 
 // url이 허용되지 않거나 토큰이 비면 그 서버만 비운다. Wi-Fi가 없거나 두 서버가 모두 비면 uploadEnabled=false.
 void config_validate(Config& c, bool devHttp, std::string& err);
+
+// PC pairing: require explicit token + valid pin + HTTPS; replace only the selected mode.
+// Failure leaves out unchanged. Does not write SD; caller commits only after persistence succeeds.
+bool apply_server_pairing(const Config& current, const std::string& mode, const ServerCfg& server, Config& out, std::string& err);

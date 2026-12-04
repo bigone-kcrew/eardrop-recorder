@@ -13,6 +13,7 @@
 #include "../core/config.h"
 #include "../core/setup_page.h"
 #include "../core/sha256.h"
+#include "../core/version.h"
 #include "power_hal.h"
 #include "storage_hal.h"
 
@@ -67,6 +68,33 @@ Result run(Config& cfg, bool devHttp, const std::function<void(const char*, cons
     if (hooks && hooks->status) st = hooks->status();
     server.send(200, "text/html; charset=utf-8",
                 setup_page_html(cfg, m, hooks && hooks->rows ? hooks->rows() : std::vector<RecRow>(), hooks && hooks->status ? &st : nullptr, token, scan).c_str());
+  });
+  server.on("/status", HTTP_GET, [&]() {
+    t0 = millis();
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json; charset=utf-8",
+                setup_status_json(cfg.deviceId, FW_VERSION, power_hal::battery_mv(), token).c_str());
+  });
+  server.on("/server", HTTP_POST, [&]() {
+    t0 = millis();
+    auto error = [&](int code, const std::string& reason) {
+      const std::string body = "{\"ok\":false,\"error\":\"" + json_escape(reason) + "\"}";
+      server.send(code, "application/json; charset=utf-8", body.c_str());
+    };
+    if (!tokenOk()) { error(403, "설정 세션이 달라요. 다시 연결해 주세요"); return; }
+    Config candidate;
+    std::string err;
+    if (!apply_server_pairing(cfg, arg("mode"), ServerCfg{arg("url"), arg("token"), arg("pin")}, candidate, err)) {
+      error(400, err);
+      return;
+    }
+    if (!storage_hal::write_text("/config.json", config_to_json(candidate))) {
+      error(500, "SD카드에 저장하지 못했어요");
+      return;
+    }
+    cfg = candidate;  // Only commit in-memory settings after SD reports success.
+    saved = true;
+    server.send(200, "application/json; charset=utf-8", "{\"ok\":true}");
   });
   server.on("/time", HTTP_POST, [&]() {  // 폰 시각(UTC 초)으로 기기 시계를 맞춘다
     t0 = millis();
@@ -174,7 +202,7 @@ Result run(Config& cfg, bool devHttp, const std::function<void(const char*, cons
     if (up.status == UPLOAD_FILE_START) {
       fw = FwUpload();
       if (!tokenOk()) fw.err = "잘못된 요청";
-      else if (power_hal::battery_mv() != 0 && power_hal::battery_mv() < 3800) fw.err = "배터리가 부족해요. 3.8V 이상에서 다시 해 주세요";
+      else if (!fw_update_battery_ok(power_hal::battery_mv())) fw.err = "배터리가 부족하거나 전압을 확인할 수 없어요. 3.8V 이상에서 다시 해 주세요";
       else if (!Update.begin(UPDATE_SIZE_UNKNOWN)) fw.err = Update.errorString();
       else fw.begun = true;
     } else if (up.status == UPLOAD_FILE_WRITE) {

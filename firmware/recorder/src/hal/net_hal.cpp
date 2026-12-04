@@ -9,6 +9,7 @@
 #include "../core/timeutil.h"
 #include "../core/upload_plan.h"
 #include "rtc_hal.h"
+#include "tls_client.h"
 
 extern const uint8_t x509_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t x509_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
@@ -55,17 +56,22 @@ static void split_url(const std::string& url, bool& https, std::string& host, in
   if (end != std::string::npos && url[end] == ':') port = atoi(url.c_str() + end + 1);
 }
 
-bool internet_ok(const std::string& serverUrl, bool devHttp) {
+bool internet_ok(const ServerCfg& server, bool devHttp, PinFailure* failure) {
+  if (failure) *failure = PinFailure::None;
   bool https;
   std::string host;
   int port;
-  split_url(serverUrl, https, host, port);
+  split_url(server.url, https, host, port);
   if (https) {
-    WiFiClientSecure c;
-    c.setCACertBundle(x509_crt_bundle_start, (size_t)(x509_crt_bundle_end - x509_crt_bundle_start));
+    TlsClient c(server.pin, x509_crt_bundle_start, (size_t)(x509_crt_bundle_end - x509_crt_bundle_start));
     const bool ok = c.connect(host.c_str(), port, 8000);  // 인증서 검증 포함. 공용 Wi-Fi 로그인 화면이면 실패
+    if (failure) *failure = c.pinFailure();
     c.stop();
     return ok;
+  }
+  if (!server.pin.empty()) {
+    if (failure) *failure = PinFailure::Invalid;
+    return false;
   }
   if (!devHttp) return false;
   WiFiClient c;
@@ -76,7 +82,7 @@ bool internet_ok(const std::string& serverUrl, bool devHttp) {
 
 static bool set_rtc_from_epoch(int64_t epochKst) { return rtc_hal::set(epoch_to_tm(epochKst)); }
 
-bool sync_time(const std::string& serverUrl, bool devHttp, std::string& source, bool (*shouldAbort)()) {
+bool sync_time(const ServerCfg& server, bool devHttp, std::string& source, bool (*shouldAbort)()) {
   configTzTime("KST-9", "pool.ntp.org", "time.google.com");
   struct tm ti;
   const uint32_t t0 = millis();
@@ -91,16 +97,15 @@ bool sync_time(const std::string& serverUrl, bool devHttp, std::string& source, 
   bool https;
   std::string host;
   int port;
-  split_url(serverUrl, https, host, port);
-  if (!https && !devHttp) return false;
+  split_url(server.url, https, host, port);
+  if (!https && (!devHttp || !server.pin.empty())) return false;
   HTTPClient http;
-  WiFiClientSecure sc;
+  TlsClient sc(server.pin, x509_crt_bundle_start, (size_t)(x509_crt_bundle_end - x509_crt_bundle_start));
   WiFiClient pc;
   if (https) {
-    sc.setCACertBundle(x509_crt_bundle_start, (size_t)(x509_crt_bundle_end - x509_crt_bundle_start));
-    http.begin(sc, serverUrl.c_str());
+    http.begin(sc, server.url.c_str());
   } else {
-    http.begin(pc, serverUrl.c_str());
+    http.begin(pc, server.url.c_str());
   }
   const char* keys[] = {"Date"};
   http.collectHeaders(keys, 1);

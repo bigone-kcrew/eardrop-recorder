@@ -271,7 +271,7 @@ static void test_pin_invalid_rejected_with_error() {
   c.meeting.pin = kPinHex;
   std::string err;
   config_validate(c, false, err);
-  CHECK(c.personal.pin.empty());
+  CHECK_EQ(c.personal.pin, "xyz");  // Invalid input remains blocked, never CA fallback.
   CHECK(err.find("personal: pin") != std::string::npos);
   CHECK_EQ(c.meeting.pin, std::string(kPinHex));
   CHECK(err.find("meeting") == std::string::npos);

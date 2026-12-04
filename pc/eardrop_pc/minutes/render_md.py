@@ -2,8 +2,8 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
-from ..edits import parse_attendees
-from .model import Minutes, speaker_label
+from ..edits import has_layout, parse_attendees
+from .model import Minutes, speaker_group, speaker_label, speaker_role
 
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _SPECIAL = re.compile(r"([\\`*_{}\[\]<>|#])")
@@ -100,8 +100,28 @@ def display_title(m: Minutes) -> str:
     return (m.info or {}).get("title") or m.title or "제목 없음"
 
 
+def _layout_lines(m: Minutes, speakers: "list[int]") -> "list[str]":
+    """머리의 소속·역할 줄: '- 소속: 가팀(김, 이) / 나팀(없음) / 소속 없음(박)', '- 역할: 간사(김) / 참석자(이, 박)'."""
+    def names(sps):
+        return ", ".join(_clean(speaker_label(m, s)) for s in sps) or "없음"
+
+    parts = [f"{_clean(g['name'])}({names([s for s in speakers if speaker_group(m, s) is g])})"
+             for g in m.groups]
+    loose = [s for s in speakers if speaker_group(m, s) is None]
+    if loose:
+        parts.append(f"소속 없음({names(loose)})")
+    roles = []
+    for r in ("간사", "참석자"):
+        who = [s for s in speakers if speaker_role(m, s) == r]
+        if who:
+            roles.append(f"{r}({names(who)})")
+    out = [f"- 소속: {' / '.join(parts)}"] if m.groups else []
+    return out + ([f"- 역할: {' / '.join(roles)}"] if roles else [])
+
+
 def render(m: Minutes) -> str:
     out: "list[str]" = []
+    personal = m.mode == "personal"
     info = m.info or {}
     out.append(f"# {_clean(display_title(m)) or '제목 없음'}")
     out.append("")
@@ -109,13 +129,17 @@ def render(m: Minutes) -> str:
     people = ", ".join(_clean(speaker_label(m, s)) for s in speakers) or "(없음)"
     out.append(f"- 날짜: {_clean(fmt_date_ko(m.start_iso))}")
     out.append(f"- 길이: {_fmt_duration(m.duration_s)}")
-    out.append(f"- 구분: {'회의' if m.mode == 'meeting' else '개인'}")
+    kind = ("강연" if m.personal_style == "lecture" else "음성 메모") if personal else "회의"
+    out.append(f"- 구분: {kind}")
     if info.get("location"):
         out.append(f"- 장소: {_clean(info['location'])}")
     attendees = parse_attendees(info.get("attendees", ""))
-    if attendees:
+    if attendees and not personal:
         out.append(f"- 참석자(입력): {', '.join(_clean(a) for a in attendees)}")
-    out.append(f"- 화자: {people}")
+    if not personal:
+        out.append(f"- 화자: {people}")
+    if not personal and has_layout(m.groups, m.roles):
+        out += _layout_lines(m, speakers)
     out.append("")
     if info.get("memo"):
         out += ["## 메모", "", _clean_block(info["memo"], hard_breaks=True), ""]
@@ -123,7 +147,7 @@ def render(m: Minutes) -> str:
     if m.summary is not None:
         s = m.summary
         out += ["## 요약", "", _clean_block(s.get("summary", "")), ""]
-        out += ["## 결정 사항", ""]
+        out += ["## 핵심 포인트" if personal else "## 결정 사항", ""]
         out += [f"- {_clean(d)}" for d in s.get("decisions", [])] or ["- (없음)"]
         out.append("")
         out += ["## 할 일", ""]
@@ -147,7 +171,7 @@ def render(m: Minutes) -> str:
         out.append("전사된 내용이 없습니다(무음이거나 인식된 말이 없음).")
     else:
         for u in m.utterances:
-            out.append(f"**{_clean(speaker_label(m, u.speaker))}** "
-                       f"[{fmt_time(u.start)}] {_clean(u.text)}")
+            who = "" if personal else f"**{_clean(speaker_label(m, u.speaker))}** "
+            out.append(f"{who}[{fmt_time(u.start)}] {_clean(u.text)}")
             out.append("")
     return "\n".join(out).rstrip() + "\n"

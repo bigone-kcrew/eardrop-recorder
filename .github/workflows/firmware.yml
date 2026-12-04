@@ -1,0 +1,84 @@
+name: Firmware
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'firmware/**'
+      - 'tools/**'
+      - 'docs/BUILD.md'
+      - '.github/workflows/firmware.yml'
+  push:
+    branches: ['**']
+    tags: ['firmware-v*']
+    paths:
+      - 'firmware/**'
+      - 'tools/**'
+      - 'docs/BUILD.md'
+      - '.github/workflows/firmware.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Host tests and stub syntax check
+        run: |
+          bash firmware/tests/run.sh
+          python3 -I tools/syntax_check.py
+      - uses: arduino/setup-arduino-cli@v2.0.0
+        with:
+          version: '1.6.0'
+      - name: Install pinned board core and library
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.2.0
+          arduino-cli lib install ArduinoJson@7.4.2
+      - name: Compile device firmware
+        run: >-
+          arduino-cli compile
+          --jobs 1
+          --fqbn esp32:esp32:esp32s3:PSRAM=opi,CDCOnBoot=cdc,FlashSize=8M,PartitionScheme=default_8MB
+          --output-dir "$RUNNER_TEMP/firmware-build"
+          firmware/recorder
+      - name: Package app image and checksum
+        run: |
+          mkdir -p "$RUNNER_TEMP/firmware-package"
+          cp "$RUNNER_TEMP/firmware-build/recorder.ino.bin" "$RUNNER_TEMP/firmware-package/firmware.bin"
+          sha256sum "$RUNNER_TEMP/firmware-package/firmware.bin" | cut -d ' ' -f 1 > "$RUNNER_TEMP/firmware-package/firmware.sha256"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: firmware
+          path: |
+            ${{ runner.temp }}/firmware-package/firmware.bin
+            ${{ runner.temp }}/firmware-package/firmware.sha256
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/firmware-v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: firmware
+          path: firmware-package
+      - name: Attach firmware to tag release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FIRMWARE_TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$FIRMWARE_TAG" >/dev/null 2>&1; then
+            gh release create "$FIRMWARE_TAG" --verify-tag --latest=false --title "$FIRMWARE_TAG" --notes 'ESP32-S3 app image and SHA-256 checksum. See docs/BUILD.md for update instructions.'
+          fi
+          gh release upload "$FIRMWARE_TAG" firmware-package/firmware.bin firmware-package/firmware.sha256 --clobber

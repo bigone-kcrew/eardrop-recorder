@@ -15,21 +15,26 @@ from typing import Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .. import edits as edits_mod
-from .. import hw, pairing, pipeline
+from .. import hw, llm, pairing, pipeline
+from .. import settings as settings_mod
 from ..tokens import TokenFileError
+from ..device_setup import DeviceClient
+from ..device_update import download_release
 from ..minutes import render_html
 from ..minutes.model import Minutes
 from ..merge import Utterance
 from ..diar import catalog as diar_catalog
 from ..stt import catalog
-from . import pages
+from . import pages, device_pages
+from .device_routes import DeviceActions, DeviceActionError
 
 MAX_BODY = 1024 * 1024
 TIMEOUT_S = 30
 MAX_SPEAKER = 1000
 _RID = re.compile(r"[0-9A-Za-z_-]{1,64}")
 _STATIC = Path(__file__).resolve().parent
-_STATIC_FILES = {"style.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8"}
+_STATIC_FILES = {"style.css": "text/css; charset=utf-8", "app.js": "text/javascript; charset=utf-8",
+                 "device.js": "text/javascript; charset=utf-8"}
 _CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
@@ -49,6 +54,8 @@ class UiDeps:
     download: Callable = catalog.download
     diar_download: Callable = diar_catalog.download
     local_ips: Callable = pairing.local_ipv4
+    device_client: Callable = DeviceClient
+    firmware_download: Callable = download_release
     alerts: Callable = list  # 시작할 때 생긴 인증서·수신 포트 문제(한국어 문장 목록)
 
 
@@ -100,28 +107,64 @@ def parse_settings(form: dict, old, diarizers: dict):
     diar = g("diar", old.diar)
     if diar not in diarizers:
         raise ValueError("고를 수 없는 화자 구분 방식입니다.")
+    diar_personal = g("diar_personal", old.diar_personal)
+    personal_style = g("personal_style", old.personal_style)
+    if diar_personal not in diarizers or personal_style not in ("memo", "lecture"):
+        raise ValueError("개인 화자 구분이나 요약 형식을 다시 골라 주세요.")
     out = g("output_dir", old.output_dir)
     if out and not (os.path.isabs(out) or re.match(r"^[A-Za-z]:[\\/]", out)):
         raise ValueError("출력 폴더는 전체 경로로 적어 주세요(예: C:\\회의록).")
-    url = g("llm_url", old.llm_url)
+    provider = g("llm_provider", old.llm_provider)
+    if provider not in llm.PRESETS:
+        raise ValueError("알 수 없는 요약 공급자입니다.")
+    changed = provider != old.llm_provider
+    preset = llm.PRESETS[provider]
+    llm_model = g("llm_model", old.llm_model)
+    if provider == "custom":
+        url = g("llm_url", old.llm_url)
+    else:  # 공급자 주소는 고정, 모델은 바꿀 수 있다. 공급자를 바꿨는데 모델 칸이 예전 그대로면 새 기본값
+        url = preset["url"]
+        if not llm_model or (changed and llm_model == old.llm_model):
+            llm_model = preset["model"]
     if url and not re.match(r"^https?://[^\s/]+", url, re.I):
         raise ValueError("LLM 주소는 http:// 또는 https:// 로 시작해야 합니다.")
-    llm_model = g("llm_model", old.llm_model)
     if len(llm_model) > 200 or len(url) > 2000:
         raise ValueError("LLM 주소나 모델 이름이 너무 깁니다.")
+    auth_changed = changed or url != old.llm_url
+    raw_timeout = g("llm_timeout", str(old.llm_timeout))
+    if not re.fullmatch(r"\d{1,6}", raw_timeout):
+        raise ValueError("요약 대기 시간은 초 단위 숫자로 적어 주세요(30~600).")
+    timeout = settings_mod.clamp_timeout(raw_timeout)
+    # 빈 인증값은 유지하되 공급자·주소가 바뀌면 지운다(이전 서버의 키를 보내지 않게).
+    header_name = g("llm_header_name", old.llm_header_name)
+    key, header_value = old.llm_key, old.llm_header_value
+    if g("llm_key_clear"):
+        key = header_value = ""
+    else:
+        if g("llm_key"):
+            key = g("llm_key")
+        elif auth_changed:
+            key = ""
+        if g("llm_header_value"):
+            header_value = g("llm_header_value")
+        elif auth_changed:
+            header_value = ""
+    if not header_name:
+        header_value = ""
+    try:
+        llm.check_header(header_name, header_value)
+    except llm.LlmError as ex:
+        raise ValueError(str(ex)) from None
     try:
         port = int(g("ingest_port", str(old.ingest_port)))
     except ValueError:
         raise ValueError("수신 포트는 숫자여야 합니다.") from None
     if not 1024 <= port <= 65535:
         raise ValueError("수신 포트는 1024~65535 사이여야 합니다.")
-    key = old.llm_key
-    if g("llm_key_clear"):
-        key = ""
-    elif g("llm_key"):
-        key = g("llm_key")
-    return replace(old, stt_model=model, diar=diar, output_dir=out, llm_url=url, llm_model=llm_model,
-                   llm_key=key, ingest_port=port, copy_audio=bool(g("copy_audio")),
+    return replace(old, stt_model=model, diar=diar, diar_personal=diar_personal, personal_style=personal_style,
+                   output_dir=out, llm_url=url, llm_model=llm_model,
+                   llm_key=key, llm_provider=provider, llm_timeout=timeout, llm_header_name=header_name,
+                   llm_header_value=header_value, ingest_port=port, copy_audio=bool(g("copy_audio")),
                    auto_process=bool(g("auto_process")))
 
 
@@ -164,12 +207,34 @@ def parse_edits(obj, n_utts: int) -> edits_mod.Edits:
                 not (v is None or isinstance(v, str)) for k, v in info.items() if k in edits_mod.INFO_CAPS):
             raise ValueError("회의 정보 형식이 잘못되었습니다.")
         e.info = edits_mod.clean_info(info)  # 모르는 키는 버리고, 제어 문자 제거·길이 제한
+    # 소속·화자 역할: 없으면 호출자가 기존 값을 유지한다. 틀린 항목(모르는 소속 id, 팔레트 밖 색 등)은 버린다
+    if "groups" in obj:
+        if not isinstance(obj["groups"], list):
+            raise ValueError("소속 형식이 잘못되었습니다.")
+        e.groups = edits_mod.clean_groups(obj["groups"])
+    if "speakers" in obj:
+        if not isinstance(obj["speakers"], dict):
+            raise ValueError("화자 소속·역할 형식이 잘못되었습니다.")
+        e.roles = edits_mod.clean_roles(obj["speakers"], e.groups if "groups" in obj else None)
+    if "texts" in obj:
+        texts = obj["texts"]
+        if not isinstance(texts, dict):
+            raise ValueError("전사 교정 형식이 잘못되었습니다.")
+        try:
+            for k, v in texts.items():
+                i = as_int(k)
+                if not 0 <= i < n_utts or not isinstance(v, str) or len(v) > 20000:
+                    raise ValueError
+                e.texts[i] = v
+        except ValueError:
+            raise ValueError("전사 교정 위치나 글 길이가 잘못되었습니다(한 구간 20000자 이하).") from None
     return e
 
 
 def make_ui_server(deps: UiDeps, port: int = 0):
     csrf = secrets.token_urlsafe(32)
     downloads = _Downloads(deps)
+    device_actions = DeviceActions(deps)
     edit_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -216,7 +281,7 @@ def make_ui_server(deps: UiDeps, port: int = 0):
         def wants_json(self):
             return bool(self.headers.get("X-CSRF") or self.headers.get("X-Eardrop-CSRF")
                         or "json" in (self.headers.get("Content-Type") or "")
-                        or self.path in ("/status",))
+                        or self.path in ("/status",) or self.path.startswith("/device/"))
 
         def done(self, to):
             """JS(fetch)는 JSON, 폼 제출은 303 으로 답한다."""
@@ -320,6 +385,10 @@ def make_ui_server(deps: UiDeps, port: int = 0):
 
         # ---- GET ----
         def route_get(self, path):
+            if path == "/device":
+                return self.html(200, device_pages.page(csrf))
+            if path == "/device/firmware":
+                return self.json(200, device_actions.status())
             if path == "/":
                 return self.html(200, pages.home(deps.library.list(), deps.worker.status(), csrf))
             if path == "/status":
@@ -367,13 +436,13 @@ def make_ui_server(deps: UiDeps, port: int = 0):
             return pages.settings_page(s, models, deps.diarizers, info, hw.problems(info), hw.recommend(info),
                                        csrf, downloads.status(), error, diar_models)
 
-        def devices_html(self, issued="", error=""):
+        def devices_html(self, issued="", error="", device_panel="", ips=None):
             try:
                 toks = deps.tokens.list()
             except TokenFileError as ex:
                 toks, error = [], (error + " " if error else "") + str(ex)
-            return pages.devices(toks, deps.local_ips(), deps.fingerprint,
-                                 deps.get_settings().ingest_port, csrf, issued, error, deps.alerts())
+            return pages.devices(toks, deps.local_ips() if ips is None else ips, deps.fingerprint,
+                                 deps.get_settings().ingest_port, csrf, issued, error, deps.alerts(), device_panel)
 
         def minutes(self, rid_raw):
             rid, folder = self.rec_folder(rid_raw)
@@ -384,7 +453,8 @@ def make_ui_server(deps: UiDeps, port: int = 0):
                                     for u in data["utterances"]],
                         markers=list(data.get("markers") or []),
                         speaker_names={int(k): v for k, v in (data.get("speaker_names") or {}).items()},
-                        summary=data.get("summary"), audio_rel=data.get("audio_rel"))
+                        summary=data.get("summary"), audio_rel=data.get("audio_rel"),
+                        personal_style=data.get("personal_style", "memo"))
             page = render_html.render(m, edits_mod.load(folder), save_url=f"/rec/{rid}/edits")
             page = page.replace('<meta charset="utf-8">',
                                 f'<meta charset="utf-8"><meta name="eardrop-csrf" content="{pages.e(csrf)}">', 1)
@@ -440,6 +510,18 @@ def make_ui_server(deps: UiDeps, port: int = 0):
 
         # ---- POST ----
         def route_post(self, path, body, form):
+            if path in ("/device/server", "/device/firmware/download", "/device/firmware/upload"):
+                try:
+                    if path == "/device/server":
+                        device_actions.send_server(form)
+                    elif path == "/device/firmware/download":
+                        device_actions.start_download()
+                        return self.json(202, {"ok": True})
+                    else:
+                        device_actions.upload()
+                except DeviceActionError as ex:
+                    return self.json(ex.code, {"ok": False, "error": str(ex)})
+                return self.json(200, {"ok": True})
             if path == "/process":
                 deps.worker.start_all()
                 return self.done("/")
@@ -460,6 +542,8 @@ def make_ui_server(deps: UiDeps, port: int = 0):
                     return self.html(400, self.settings_html(str(e)))
                 deps.set_settings(s)
                 return self.redirect("/settings")
+            if path == "/settings/llm-test":
+                return self.llm_test(form)
             m = re.fullmatch(r"/models/([^/]+)/download", path)
             if m:
                 mid = unquote(m.group(1))
@@ -481,6 +565,18 @@ def make_ui_server(deps: UiDeps, port: int = 0):
                 return self.save_edits(m.group(1), body)
             raise _Reject(404, "찾을 수 없습니다.")
 
+        def llm_test(self, form):
+            """화면에 적힌 값(저장 전)으로 짧은 대화 한 번. 저장하지 않는다. 키는 응답·로그에 넣지 않는다."""
+            ok, msg = False, ""
+            try:
+                s = parse_settings(form, deps.get_settings(), deps.diarizers)
+                llm.test_connection(s.llm_url, s.llm_key, s.llm_model, **pipeline.llm_args(s))
+                ok, msg = True, "연결되었습니다. 이 설정으로 요약을 만들 수 있습니다(저장을 눌러야 적용됩니다)."
+            except (ValueError, llm.LlmError) as ex:
+                msg = str(ex)
+            # 화면의 "연결 시험" 단추(app.js)만 부른다. 결과는 늘 JSON
+            self.json(200, {"ok": True, "message": msg} if ok else {"ok": False, "error": msg})
+
         def issue_token(self, form):
             def g(k):
                 return (form.get(k) or [""])[0].strip()
@@ -499,9 +595,13 @@ def make_ui_server(deps: UiDeps, port: int = 0):
             if err:
                 return self.html(400, self.devices_html(error=err))
             token = deps.tokens.create(mode, label)
-            text = pairing.device_config(host, deps.get_settings().ingest_port, token, deps.fingerprint)
+            port = deps.get_settings().ingest_port
+            url = f"https://{host}:{port}"
+            text = pairing.device_config(host, port, token, deps.fingerprint)
+            panel = (device_pages.transfer_form(mode, url, token, deps.fingerprint, csrf)
+                     + device_pages.firmware_panel() + device_pages.script())
             # 토큰 원문은 해시만 저장되므로 이 응답에서 한 번만 보인다
-            self.html(200, self.devices_html(issued=text))
+            self.html(200, self.devices_html(issued=text, device_panel=panel, ips=ips))
 
         def save_edits(self, rid_raw, body):
             _, folder = self.rec_folder(rid_raw)
@@ -515,10 +615,18 @@ def make_ui_server(deps: UiDeps, port: int = 0):
                     e = parse_edits(obj, len(data.get("utterances") or []))
                 except ValueError as ex:
                     raise _Reject(400, str(ex)) from None
+                old = edits_mod.load(folder)
                 if "info" not in obj:
-                    e.info = edits_mod.load(folder).info
+                    e.info = old.info
+                if "groups" not in obj:
+                    e.groups = old.groups
+                if "speakers" not in obj:
+                    e.roles = old.roles
+                if "texts" not in obj:
+                    e.texts = old.texts
+                e.roles = edits_mod.clean_roles(e.roles, e.groups)  # 지운 소속을 가리키던 화자 소속은 뺀다
                 prev = {}
-                for n in ("speakers.json", "edits.json", "info.json"):
+                for n in ("speakers.json", "edits.json", "info.json", "texts.json"):
                     try:
                         prev[n] = (folder / n).read_bytes()
                     except FileNotFoundError:

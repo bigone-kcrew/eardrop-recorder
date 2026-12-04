@@ -3,11 +3,14 @@ import csv
 import io
 from datetime import timedelta
 
-from ..edits import TRIM_CHARS
-from .model import Minutes, speaker_label
+from ..edits import TRIM_CHARS, has_layout
+from .model import Minutes, speaker_group, speaker_label, speaker_role
 from .render_md import _parse_start, fmt_time, marked_indices
 
 HEADER = ["날짜", "시작시각(경과)", "절대시각", "화자", "내용", "마커"]
+# 소속·간사를 정한 회의록만 화자 뒤에 소속·역할 열을 넣는다(예전 폴더의 CSV 모양은 그대로)
+HEADER_LAYOUT = ["날짜", "시작시각(경과)", "절대시각", "화자", "소속", "역할", "내용", "마커"]
+HEADER_PERSONAL = ["날짜", "시작시각(경과)", "절대시각", "내용", "마커"]
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
 
 
@@ -25,13 +28,20 @@ def render(m: Minutes) -> str:
     starred = marked_indices(m.utterances, m.markers)
     buf = io.StringIO()
     w = csv.writer(buf, dialect="excel")
-    w.writerow(HEADER)
+    personal = m.mode == "personal"
+    layout = not personal and has_layout(m.groups, m.roles)
+    w.writerow(HEADER_PERSONAL if personal else HEADER_LAYOUT if layout else HEADER)
     for i, u in enumerate(m.utterances):
         if t0 is None:  # 시작 시각을 모르면 날짜 칸에 받은 문자열, 절대시각은 비움
             day, clock = str(m.start_iso or ""), ""
         else:
             t = t0 + timedelta(seconds=max(0, int(u.start)))
             day, clock = f"{t:%Y-%m-%d}", f"{t:%H:%M:%S}"
-        w.writerow([_cell(x) for x in (day, fmt_time(u.start), clock, speaker_label(m, u.speaker),
-                                       u.text, "★" if i in starred else "")])
+        extra = ()
+        if layout:
+            g = speaker_group(m, u.speaker)
+            extra = (g["name"] if g else "", speaker_role(m, u.speaker))
+        who = () if personal else (speaker_label(m, u.speaker),)
+        w.writerow([_cell(x) for x in (day, fmt_time(u.start), clock, *who,
+                                       *extra, u.text, "★" if i in starred else "")])
     return buf.getvalue()

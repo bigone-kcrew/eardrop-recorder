@@ -25,8 +25,9 @@ bool pin_valid(const std::string& s) { return !pin_normalize(s).empty(); }
 static void check_server(ServerCfg& s, const char* name, bool devHttp, std::string& err) {
   if (s.url.empty() && s.token.empty()) return;  // 쓰지 않는 서버
   if (!s.pin.empty()) {
-    s.pin = pin_normalize(s.pin);
-    if (s.pin.empty()) note(err, std::string(name) + ": pin must be 64 hex chars (SHA-256), cleared");
+    const std::string normalized = pin_normalize(s.pin);
+    if (normalized.empty()) note(err, std::string(name) + ": pin must be 64 hex chars (SHA-256), connection blocked");
+    else s.pin = normalized;  // Keep malformed input nonempty so TLS cannot silently fall back to CA trust.
   }
   if (!url_allowed(s.url, devHttp)) {
     note(err, std::string(name) + ": https url required");
@@ -153,4 +154,54 @@ std::vector<WifiNet> wifi_from_form(const Config& cur, const std::vector<std::st
     }
   if (out.size() < 5) out.push_back({name, pass});
   return out;
+}
+
+// Pairing is intentionally narrower than the manual form: one pinned HTTPS server only.
+static bool pairing_url_ok(const std::string& url) {
+  if (!url_allowed(url, false) || url.back() == '/') return false;
+  for (unsigned char ch : url)
+    if (ch <= 32 || ch >= 127 || ch == '?' || ch == '#' || ch == '@') return false;
+  const size_t end = url.find('/', 8);
+  const std::string authority = url.substr(8, end == std::string::npos ? std::string::npos : end - 8);
+  const size_t colon = authority.find(':');
+  const std::string host = authority.substr(0, colon);
+  if (host.empty()) return false;
+  for (unsigned char ch : host)
+    if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+          (ch >= '0' && ch <= '9') || ch == '-' || ch == '.')) return false;
+  if (colon != std::string::npos) {
+    unsigned port = 0;
+    if (colon + 1 == authority.size()) return false;
+    for (size_t i = colon + 1; i < authority.size(); ++i) {
+      if (authority[i] < '0' || authority[i] > '9') return false;
+      port = port * 10 + (authority[i] - '0');
+      if (port > 65535) return false;
+    }
+    if (!port) return false;
+  }
+  return true;
+}
+
+bool apply_server_pairing(const Config& current, const std::string& mode, const ServerCfg& server, Config& out, std::string& err) {
+  err.clear();
+  if (mode != "personal" && mode != "meeting") err = "서버 용도를 확인해 주세요";
+  else if (!pairing_url_ok(server.url)) err = "HTTPS 서버 주소를 확인해 주세요";
+  else if (server.token.empty()) err = "새 업로드 토큰이 필요해요";
+  else if (!pin_valid(server.pin)) err = "올바른 인증서 지문이 필요해요";
+  for (unsigned char ch : server.token)
+    if (ch <= 32 || ch >= 127) { err = "업로드 토큰 형식이 올바르지 않아요"; break; }
+  if (!err.empty()) return false;
+  Config candidate = current;
+  ServerCfg selected = server;
+  selected.pin = pin_normalize(server.pin);
+  if (mode == "personal") candidate.personal = selected;
+  else candidate.meeting = selected;
+  // Validate all settings on a copy; never rewrite unrelated settings as a side effect.
+  Config validated = candidate;
+  std::string validationError;
+  config_validate(validated, false, validationError);
+  if (!validationError.empty()) { err = "기기 설정을 확인한 뒤 다시 연결해 주세요"; return false; }
+  candidate.uploadEnabled = validated.uploadEnabled;
+  out = candidate;
+  return true;
 }

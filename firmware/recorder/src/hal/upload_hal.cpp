@@ -10,6 +10,7 @@
 #include "../core/upload_plan.h"
 #include "../core/upload_reply.h"
 #include "storage_hal.h"
+#include "tls_client.h"
 
 extern const uint8_t x509_crt_bundle_start[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t x509_crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
@@ -18,20 +19,21 @@ struct Reply {
   int code = 0;
   std::string body;
   bool tlsError = false;
+  PinFailure pinFailure = PinFailure::None;
 };
 
 // 본문은 바이트 배열(body) 또는 스트림(stream, streamLen) 중 하나.
-static Reply http_do(const char* method, const std::string& url, const std::string& token, const char* contentType, const uint8_t* body,
+static Reply http_do(const char* method, const std::string& url, const std::string& token, const std::string& pin, const char* contentType, const uint8_t* body,
                      size_t bodyLen, Stream* stream, size_t streamLen) {
   Reply r;
   const bool https = url.compare(0, 8, "https://") == 0;
   HTTPClient http;
-  WiFiClientSecure sc;
+  TlsClient sc(pin, x509_crt_bundle_start, (size_t)(x509_crt_bundle_end - x509_crt_bundle_start));
   WiFiClient pc;
   if (https) {
-    sc.setCACertBundle(x509_crt_bundle_start, (size_t)(x509_crt_bundle_end - x509_crt_bundle_start));
     http.begin(sc, url.c_str());
   } else {
+    if (!pin.empty()) { r.pinFailure = PinFailure::Invalid; return r; }
     http.begin(pc, url.c_str());
   }
   http.setTimeout(30000);
@@ -46,6 +48,7 @@ static Reply http_do(const char* method, const std::string& url, const std::stri
     char err[64];
     r.tlsError = sc.lastError(err, sizeof(err)) != 0;
   }
+  r.pinFailure = sc.pinFailure();
   http.end();
   return r;
 }
@@ -62,7 +65,14 @@ static bool wait_ms(uint32_t ms, const volatile bool* abortFlag) {
   return true;
 }
 
-static UpResult net_failure(const Reply& r) { return r.tlsError ? UpResult::TlsFail : UpResult::NoNet; }
+static UpResult net_failure(const Reply& r) {
+  switch (r.pinFailure) {
+    case PinFailure::Mismatch: return UpResult::PinMismatch;
+    case PinFailure::Invalid: return UpResult::PinInvalid;
+    case PinFailure::MissingCertificate: return UpResult::PinMissing;
+    default: return r.tlsError ? UpResult::TlsFail : UpResult::NoNet;
+  }
+}
 
 UpResult upload_recording(const ServerCfg& srv, const char* mode, const std::string& wavPath, bool devHttp, const volatile bool* abortFlag,
                           const std::function<void(uint64_t, uint64_t)>& progress) {
@@ -95,7 +105,8 @@ UpResult upload_recording(const ServerCfg& srv, const char* mode, const std::str
   auto start = [&]() -> UpResult {
     for (int a = 0; a < 4; a++) {
       if (aborted(abortFlag)) return UpResult::Aborted;
-      const Reply r = http_do("POST", root + "/start", srv.token, "application/json", (const uint8_t*)startBody.c_str(), startBody.length(), nullptr, 0);
+      const Reply r = http_do("POST", root + "/start", srv.token, srv.pin, "application/json", (const uint8_t*)startBody.c_str(), startBody.length(), nullptr, 0);
+      if (r.pinFailure != PinFailure::None) return net_failure(r);
       const StartReply sr = decide_start(r.code, r.body, total);
       switch (sr.step) {
         case Step::Advance: uploadId = sr.uploadId; offset = sr.offset; return UpResult::Ok;
@@ -126,16 +137,17 @@ UpResult upload_recording(const ServerCfg& srv, const char* mode, const std::str
     const bool finishing = c.len == 0;
     if (finishing) {
       const std::string body = std::string("{\"sha256\":\"") + sha + "\"}";
-      r = http_do("POST", root + "/" + uploadId + "/finish", srv.token, "application/json", (const uint8_t*)body.c_str(), body.size(), nullptr, 0);
+      r = http_do("POST", root + "/" + uploadId + "/finish", srv.token, srv.pin, "application/json", (const uint8_t*)body.c_str(), body.size(), nullptr, 0);
       d = decide_finish(r.code, r.body, total);
     } else {
       File f = SD_MMC.open(wavPath.c_str(), FILE_READ);
       if (!f) return UpResult::ServerFail;
       f.seek(c.offset);
-      r = http_do("PUT", root + "/" + uploadId + "?offset=" + std::to_string(c.offset), srv.token, "application/octet-stream", nullptr, 0, &f, c.len);
+      r = http_do("PUT", root + "/" + uploadId + "?offset=" + std::to_string(c.offset), srv.token, srv.pin, "application/octet-stream", nullptr, 0, &f, c.len);
       f.close();
       d = decide_put(r.code, r.body, c.offset, c.len);
     }
+    if (r.pinFailure != PinFailure::None) return net_failure(r);
     switch (d.step) {
       case Step::Done:
         storage_hal::mark_sent(wavPath);  // ack({"ok":true})를 받았을 때만

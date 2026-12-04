@@ -6,7 +6,7 @@
 
 #include "../core/config.h"
 
-enum class UpResult { Ok, NoNet, TlsFail, AuthFail, ServerFail, Aborted, Conflict };
+enum class UpResult { Ok, NoNet, TlsFail, AuthFail, ServerFail, Aborted, Conflict, PinMismatch, PinInvalid, PinMissing };
 
 // mode: "personal" | "meeting". wavPath: 녹음 파일(같은 이름의 .json 메타가 있어야 함).
 // abortFlag가 true가 되면 가능한 한 빨리 Aborted로 끝난다(해시 계산·재시도 대기 중에도 확인).

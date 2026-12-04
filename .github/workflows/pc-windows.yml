@@ -1,0 +1,51 @@
+name: PC Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['pc-exe-build-*']
+  pull_request:
+    paths:
+      - 'pc/**'
+      - '.github/workflows/pc-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install build dependencies
+        working-directory: pc
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Check packaging
+        working-directory: pc
+        run: python -m unittest tests.test_packaging -v
+      - name: Build Windows executable
+        working-directory: pc
+        run: python -m PyInstaller --noconfirm eardrop-pc.spec
+      - name: Smoke test executable
+        working-directory: pc
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = & .\dist\eardrop-pc\eardrop-pc.exe --version
+          if ($LASTEXITCODE -ne 0 -or "$version" -notmatch '0\.2\.0') { throw "EXE version check failed: $version" }
+          foreach ($path in @('읽어보세요.txt', '사용설명서.html', '_internal\eardrop_pc\ui\style.css', '_internal\eardrop_pc\ui\app.js', '_internal\eardrop_pc\ui\device.js')) {
+            if (-not (Test-Path (Join-Path '.\dist\eardrop-pc' $path))) { throw "Missing: $path" }
+          }
+          Compress-Archive -Path .\dist\eardrop-pc -DestinationPath .\eardrop-pc-windows-test.zip
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-pc-windows-test
+          path: pc/eardrop-pc-windows-test.zip
+          if-no-files-found: error
+          retention-days: 7

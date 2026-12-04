@@ -76,6 +76,7 @@ tr:last-child td { border-bottom: 0; }
 .badge.info { color: var(--info); border-color: #bfdbfe; background: #eff6ff; }
 .err { color: var(--bad); font-size: 13px; margin-top: 4px; }
 .notice { padding: 10px 14px; border-radius: 10px; border: 1px solid #fecaca; background: #fef2f2; color: var(--bad); }
+.notice.info { border-color: #bfdbfe; background: #eff6ff; color: var(--info); }
 .status { margin-top: 8px; font-size: 14px; }
 .bar { height: 6px; background: #f4f4f5; border-radius: 999px; overflow: hidden; margin: 8px 0; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }

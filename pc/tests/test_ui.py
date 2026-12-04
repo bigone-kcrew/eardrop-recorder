@@ -158,12 +158,16 @@ class SecurityTests(UiBase):
         self.assertEqual(st, 413)
 
     def test_no_cors_headers_and_no_external_urls(self):
+        from urllib.parse import urlparse
+        from eardrop_pc import llm
+        # 요약 공급자 주소는 설정 값(data-url·입력 칸)으로만 나오고 화면이 불러오지는 않는다
+        allowed = {"127.0.0.1", "localhost"} | {urlparse(p["url"]).hostname for p in llm.PRESETS.values() if p["url"]}
         for path in ("/", "/settings", "/devices", "/results", "/static/style.css", "/static/app.js"):
             st, h, body = self.get(path)
             self.assertEqual(st, 200, path)
             self.assertFalse(any(k.lower().startswith("access-control-") for k in h), path)
             for m in re.finditer(r"https?://([^/\s\"'<>:]+)", body):
-                self.assertIn(m.group(1), ("127.0.0.1", "localhost"), (path, m.group(0)))
+                self.assertIn(m.group(1), allowed, (path, m.group(0)))
 
 
 class ApiTests(UiBase):
@@ -248,15 +252,17 @@ class SettingsTests(UiBase):
         for page in self.all_pages():
             self.assertNotIn(KEY, page)
         self.assertIn("저장됨", self.get("/settings")[2])
-        # 빈 칸으로 다시 저장하면 기존 키를 유지한다
-        st, _, _ = self.post_form("/settings", self.settings_form(llm_model="qwen2"))
+        # 같은 주소에서 키만 빈 칸으로 다시 저장하면 기존 키를 유지한다
+        st, _, _ = self.post_form("/settings", self.settings_form(
+            llm_url="http://127.0.0.1:11434/v1", llm_model="qwen2"))
         self.assertEqual(st, 303)
         self.assertEqual(self.holder.get().llm_key, KEY)
         self.assertEqual(self.holder.get().llm_model, "qwen2")
         for page in self.all_pages():
             self.assertNotIn(KEY, page)
         # 지우기를 고르면 지운다
-        self.post_form("/settings", self.settings_form(llm_key_clear="1"))
+        self.post_form("/settings", self.settings_form(
+            llm_url="http://127.0.0.1:11434/v1", llm_key_clear="1"))
         self.assertEqual(self.holder.get().llm_key, "")
 
     def test_settings_saved_values(self):

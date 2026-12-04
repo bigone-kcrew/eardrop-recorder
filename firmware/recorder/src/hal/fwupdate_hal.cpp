@@ -19,8 +19,8 @@ static void retire(const char* path, const char* ext) {
 
 bool try_sd_update(unsigned batteryMv) {
   if (!storage_hal::exists("/firmware.bin") || !storage_hal::exists("/firmware.sha256")) return false;
-  if (batteryMv != 0 && batteryMv < 3800) {  // 갱신 도중 꺼지면 위험하다: 충전 후 다시
-    storage_hal::log_append("fw update skipped: battery low");
+  if (!fw_update_battery_ok(batteryMv)) {  // 갱신 도중 꺼지면 위험하다: 충전 후 다시
+    storage_hal::log_append("fw update skipped: battery low or unknown");
     return false;
   }
   std::string want;

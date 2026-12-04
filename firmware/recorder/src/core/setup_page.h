@@ -41,3 +41,8 @@ std::vector<std::string> validate_delete_ids(const std::vector<std::string>& req
 std::string setup_done_html();
 std::string setup_ssid(uint32_t macTail);    // "EARDROP-ABCD"
 std::string setup_password(uint32_t a, uint32_t b);  // 8자리 숫자(QR로 입력하므로 외울 필요가 없고, 손으로 칠 때도 쉽다)
+
+// Read-only machine status: no config object, passwords or server tokens can enter this response.
+std::string setup_status_json(const std::string& deviceId, const std::string& firmware, uint32_t batteryMv, const std::string& csrf);
+// Unknown (0) or low battery is unsafe for both web and SD firmware updates.
+bool fw_update_battery_ok(uint32_t batteryMv);

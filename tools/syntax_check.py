@@ -113,7 +113,11 @@ struct WiFiClass { void mode(int); void setSleep(bool); void begin(const char*, 
   bool softAP(const char*, const char*); IPAddress softAPIP(); bool softAPdisconnect(bool = false);
   int16_t scanNetworks(bool = false, bool = false); String SSID(uint8_t); int32_t RSSI(uint8_t); wifi_auth_mode_t encryptionType(uint8_t); void scanDelete(); };
 extern WiFiClass WiFi;
-class WiFiClient : public Stream { public: bool connect(const char*, int, int = 0); void stop(); };
+class WiFiClient : public Stream { public:
+  virtual int connect(const char*, uint16_t); virtual int connect(const char*, uint16_t, int32_t);
+  virtual int connect(IPAddress, uint16_t); virtual int connect(IPAddress, uint16_t, int32_t);
+  virtual void stop(); virtual size_t write(uint8_t); virtual size_t write(const uint8_t*, size_t);
+};
 ''',
 "esp_system.h": "#pragma once\n[[noreturn]] void esp_restart();\n",
 "Update.h": '''#pragma once
@@ -122,7 +126,7 @@ class WiFiClient : public Stream { public: bool connect(const char*, int, int = 
 class UpdateClass { public: bool begin(size_t); size_t writeStream(Stream&); size_t write(uint8_t*, size_t); void abort(); bool end(bool = false); const char* errorString(); };
 extern UpdateClass Update;
 ''',
-"WiFiClientSecure.h": "#pragma once\n#include \"WiFi.h\"\nclass WiFiClientSecure : public WiFiClient { public: void setCACertBundle(const uint8_t*, size_t); int lastError(char*, size_t); };\n",
+"WiFiClientSecure.h": "#pragma once\n#include \"WiFi.h\"\nclass WiFiClientSecure : public WiFiClient { public: void setCACertBundle(const uint8_t*, size_t); void setInsecure(); bool getFingerprintSHA256(uint8_t[32]); int lastError(char*, size_t); };\n",
 "HTTPClient.h": '''#pragma once
 #include "WiFiClientSecure.h"
 class HTTPClient {

@@ -1,4 +1,5 @@
 import threading
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from . import pipeline
@@ -114,7 +115,8 @@ class Worker:
         try:
             s = self._settings()
             try:
-                stt, diar = self._factory(s)
+                engine_settings = replace(s, diar=s.diar_personal) if rec.mode == "personal" else s
+                stt, diar = self._factory(engine_settings)
             except Exception as e:
                 self._lib.set_status(rid, "failed", str(e) or "엔진을 준비하지 못했습니다.")
                 return

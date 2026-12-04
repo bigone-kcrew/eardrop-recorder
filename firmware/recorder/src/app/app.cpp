@@ -77,6 +77,7 @@ struct ActiveRec {
 static volatile bool g_uploading = false, g_abortUpload = false, g_uploadDone = false;
 static volatile int g_uploadOk = 0, g_uploadFail = 0, g_uploadConflict = 0;
 static volatile bool g_uploadNoNet = false;
+static volatile PinFailure g_uploadPinFailure = PinFailure::None;
 static bool g_sleepAfterUpload = false;
 static bool g_uploadManual = false;
 // 전송 진행(업로드 작업이 쓰고 화면이 읽는다)
@@ -270,7 +271,8 @@ static void fix_last_activity() {
 static void upload_body() {
   g_uploadOk = g_uploadFail = g_uploadConflict = 0;
   g_uploadNoNet = false;
-  const std::string anyUrl = !g_cfg.personal.url.empty() ? g_cfg.personal.url : g_cfg.meeting.url;
+  g_uploadPinFailure = PinFailure::None;
+  const ServerCfg& timeServer = !g_cfg.personal.url.empty() ? g_cfg.personal : g_cfg.meeting;
   if (!net_hal::connect(g_cfg, 15000, abort_cb)) {
     g_uploadNoNet = true;
     g_wifi = WifiState::Failed;
@@ -278,8 +280,8 @@ static void upload_body() {
   }
   g_wifi = WifiState::Ok;  // 아래에서 서버 확인이 실패하면 Failed로 바꾼다
   std::string src;
-  net_hal::sync_time(anyUrl, kDevHttp, src, abort_cb);
-  // 서버마다 따로 확인한다(한쪽이 죽어도 다른 쪽은 올린다): -1 모름, 0 안 됨, 1 됨, 2 토큰 거부
+  net_hal::sync_time(timeServer, kDevHttp, src, abort_cb);
+  // 서버마다 따로 확인한다(한쪽이 죽어도 다른 쪽은 올린다): -1 모름, 0 안 됨, 1 됨, 2 토큰 거부, 3 지문 오류
   int reach[2] = {-1, -1};
   auto files = storage_hal::scan();
   std::sort(files.begin(), files.end(), [](const SdFile& a, const SdFile& b) { return a.startEpoch < b.startEpoch; });
@@ -295,8 +297,19 @@ static void upload_body() {
     const ServerCfg& srv = meeting ? g_cfg.meeting : g_cfg.personal;
     if (srv.url.empty()) continue;
     int& r = reach[meeting ? 1 : 0];
-    if (r == 2) continue;  // 이 서버는 토큰이 거부됨
-    if (r < 0) r = net_hal::internet_ok(srv.url, kDevHttp) ? 1 : 0;
+    if (r == 2 || r == 3) continue;  // 이 서버는 토큰 또는 지문이 거부됨
+    if (r < 0) {
+      PinFailure failure;
+      r = net_hal::internet_ok(srv, kDevHttp, &failure) ? 1 : 0;
+      if (failure != PinFailure::None) {
+        g_uploadPinFailure = failure;
+        logev(pin_failure_text(failure));
+        g_uploadFail++;
+        g_wifi = WifiState::Failed;
+        r = 3;
+        continue;
+      }
+    }
     if (r == 0) {
       g_wifi = WifiState::Failed;
       g_uploadNoNet = true;
@@ -328,6 +341,13 @@ static void upload_body() {
       g_uploadConflict++;
     } else {
       g_uploadFail++;
+      if (res == UpResult::PinMismatch || res == UpResult::PinInvalid || res == UpResult::PinMissing) {
+        g_uploadPinFailure = res == UpResult::PinMismatch ? PinFailure::Mismatch :
+                             (res == UpResult::PinInvalid ? PinFailure::Invalid : PinFailure::MissingCertificate);
+        logev(pin_failure_text(g_uploadPinFailure));
+        reach[meeting ? 1 : 0] = 3;
+        g_wifi = WifiState::Failed;
+      }
       if (res == UpResult::AuthFail) reach[meeting ? 1 : 0] = 2;  // 토큰이 거부됐다: 이 서버의 나머지 파일은 건너뛴다(파일마다 해시 계산과 401 반복 방지)
       if (res == UpResult::NoNet || res == UpResult::TlsFail) {
         g_wifi = WifiState::Failed;
@@ -785,7 +805,10 @@ void tick() {
       } else if (g_uploadNoNet || g_uploadFail > 0 || g_uploadConflict > 0) {
         // 자동 전송이 실패해도 화면은 그대로 둔다(녹음 직후 대기 화면에 "전송 대기 N건"이 이미 보이고, 달라진 것이 없는데
         // 다시 그리면 약 20초의 갱신과 배터리만 쓴다). 직접 보낸 경우에만 이유를 알려 준다.
-        if (g_uploadManual && g_uploadNoNet) {
+        if (g_uploadManual && g_uploadPinFailure != PinFailure::None) {
+          g_ui.forceIdle();
+          draw_error_screen(pin_failure_text(g_uploadPinFailure), texts::PinCheckLine, ErrorIcon::Warning);
+        } else if (g_uploadManual && g_uploadNoNet) {
           g_ui.forceIdle();
           draw_pending(g_frame, count_pending());
           show();

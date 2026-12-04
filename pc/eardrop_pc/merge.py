@@ -15,7 +15,7 @@ class Utterance:
     text: str
 
 
-def assign_speakers(segments: "list[Segment]", turns: "list[Turn]") -> "list[Utterance]":
+def assign_speakers(segments: "list[Segment]", turns: "list[Turn]", *, merge_adjacent=True) -> "list[Utterance]":
     segs = sorted(segments, key=lambda s: s.start)
     trns = sorted(turns, key=lambda t: t.start)
     out: "list[Utterance]" = []
@@ -33,7 +33,7 @@ def assign_speakers(segments: "list[Segment]", turns: "list[Turn]") -> "list[Utt
             speaker = prev
         prev = speaker
         last = out[-1] if out else None
-        if last and last.speaker == speaker and seg.start - last.end <= MAX_GAP:
+        if merge_adjacent and last and last.speaker == speaker and seg.start - last.end <= MAX_GAP:
             last.text = f"{last.text} {seg.text}"
             last.end = max(last.end, seg.end)
         else:

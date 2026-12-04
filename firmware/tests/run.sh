@@ -5,7 +5,7 @@ core="$here/../recorder/src/core"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 CXX=${CXX:-g++}
-flags="-std=c++17 -Wall -Wextra -I$core -I$here"
+flags="-std=c++17 -Wall -Wextra -I$core -I$here -I$here/stubs"
 objs=()
 for f in "$core"/*.cpp; do
   [ -e "$f" ] || continue

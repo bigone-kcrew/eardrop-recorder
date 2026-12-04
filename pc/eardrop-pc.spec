@@ -5,6 +5,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 datas = [
     ("eardrop_pc/ui/style.css", "eardrop_pc/ui"),
     ("eardrop_pc/ui/app.js", "eardrop_pc/ui"),
+    ("eardrop_pc/ui/device.js", "eardrop_pc/ui"),
 ]
 datas += collect_data_files("faster_whisper")  # VAD 등 패키지 안 데이터 파일
 datas += collect_data_files("certifi")         # huggingface_hub(requests/httpx) 의 HTTPS 인증서 묶음

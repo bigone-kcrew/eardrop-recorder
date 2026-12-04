@@ -32,7 +32,7 @@ class Packaging(unittest.TestCase):
     def test_spec_references_existing_files(self):
         spec = (PC / "eardrop-pc.spec").read_text(encoding="utf-8")
         for rel in ("run_eardrop.py", "assets/eardrop.ico", "dist_files/읽어보세요.txt",
-                    "dist_files/사용설명서.html", "eardrop_pc/ui/style.css", "eardrop_pc/ui/app.js"):
+                    "dist_files/사용설명서.html", "eardrop_pc/ui/style.css", "eardrop_pc/ui/app.js", "eardrop_pc/ui/device.js"):
             self.assertIn(rel, spec)
             self.assertTrue((PC / rel).is_file(), rel)
 

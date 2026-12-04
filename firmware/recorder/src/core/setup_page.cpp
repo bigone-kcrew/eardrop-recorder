@@ -30,7 +30,7 @@ static std::string setup_manual_html() {
          "<li>기기는 2.4GHz Wi‑Fi만 씁니다. 5GHz 전용 Wi‑Fi와, '호환성 극대화'를 끈 아이폰 핫스팟은 보이지 않아요</li>"
          "<li>지우려면 저장된 이름 옆 '삭제'에 체크하고 저장하세요</li></ul>"
          "<h3>버튼</h3><ul>"
-         "<li><b>대기 중</b>: BOOT 짧게 = 개인 메모 녹음 시작, PWR 짧게 = 회의 녹음 시작, BOOT 길게 = 녹음 목록, PWR 길게 = 전원 끄기, BOOT와 PWR를 함께 3초 누르면 설정 모드</li>"
+         "<li><b>대기 중</b>: BOOT 짧게 = 음성 메모 녹음 시작, PWR 짧게 = 회의 녹음 시작, BOOT 길게 = 녹음 목록, PWR 길게 = 전원 끄기, BOOT와 PWR를 함께 3초 누르면 설정 모드</li>"
          "<li><b>녹음 중</b>(개인·회의 같음): BOOT 짧게 = 정지(시작 후 3초는 무시), PWR 짧게 = 마커(중요 표시). 길게 누르기는 무시합니다</li>"
          "<li><b>목록</b>: BOOT를 번호만큼 눌렀다가 잠깐 기다리면 그 녹음 재생(재생 중 아무 버튼 = 정지), PWR 한 번 = 다음 쪽, 두 번 = 이전 쪽, PWR 길게 = 지금 전송, BOOT 길게 = 돌아가기</li></ul>"
          "<h3>LED와 소리</h3><ul><li>초록 느린 점멸(1초 주기) = 녹음 중, 빠른 점멸 = 배터리 부족 경고, 초록이 빠르게 3번 번쩍 = 마커가 찍힘(또는 오류), 초록 계속 켜짐 = 재생 중. USB를 꽂았을 때 보이는 빨간 불은 충전 표시등입니다</li>"
@@ -149,7 +149,7 @@ std::string setup_page_html(const Config& c, const std::string& message, const s
     h += "<small>이미 저장된 이름을 다시 고르면 비밀번호만 바뀝니다(비워 두면 그대로).</small>";
   }
   h += "</div><div class=\"card\"><h2 class=\"step\">② 녹음을 보낼 서버</h2><small>토큰은 다시 보이지 않아요. 칸을 비워 두면 기존 값이 유지됩니다.</small>";
-  h += "<h3>개인 메모 서버</h3>" + text_input("pu", c.personal.url, "https://...") + secret_input("pt") + pin_input("pp", c.personal.pin);
+  h += "<h3>음성 메모 서버</h3>" + text_input("pu", c.personal.url, "https://...") + secret_input("pt") + pin_input("pp", c.personal.pin);
   h += "<h3>회의 서버</h3>" + text_input("mu", c.meeting.url, "https://...") + secret_input("mt") + pin_input("mp", c.meeting.pin);
   h += "</div><div class=\"card\"><h2 class=\"step\">③ 저장</h2><details><summary>녹음·보관 기간·기기 이름 (보통은 그대로 두세요)</summary>";
   static const int gains[] = {0, 6, 12, 18, 24, 30, 36, 42};
@@ -158,7 +158,7 @@ std::string setup_page_html(const Config& c, const std::string& message, const s
   h += "<label>샘플레이트(Hz)</label>" + select("rate", rates, 3, (int)c.sampleRate);
   h += std::string("<label><input type=\"checkbox\" name=\"agc\" value=\"on\"") + (c.agc ? " checked" : "") + " style=\"width:auto\"> 자동 음량 조절(AGC)</label>";
   h += "<h3>전송 완료본 보관 기간(일)</h3><small>0이면 끔(공간이 모자랄 때만 오래된 것부터 삭제). 전송이 끝난 녹음만 지웁니다. 서버가 백업까지 마친 뒤에 켜세요.</small>"
-       "<label>개인 메모</label><input name=\"kd\" type=\"number\" min=\"0\" max=\"3650\" value=\"" + std::to_string(c.keepDays) + "\">"
+       "<label>음성 메모</label><input name=\"kd\" type=\"number\" min=\"0\" max=\"3650\" value=\"" + std::to_string(c.keepDays) + "\">"
        "<label>회의</label><input name=\"kdm\" type=\"number\" min=\"0\" max=\"3650\" value=\"" + std::to_string(c.keepDaysMeeting) + "\">";
   h += "<h3>기기 이름</h3>" + text_input("id", c.deviceId, "rec-01") + "</details>";
   h += "<p><button type=\"submit\">저장</button></p></div></form>";
@@ -260,3 +260,10 @@ std::string setup_password(uint32_t a, uint32_t b) {
   }
   return s;
 }
+
+std::string setup_status_json(const std::string& deviceId, const std::string& firmware, uint32_t batteryMv, const std::string& csrf) {
+  return "{\"device_id\":\"" + json_escape(deviceId) + "\",\"firmware\":\"" + json_escape(firmware) +
+         "\",\"battery_mv\":" + std::to_string(batteryMv) + ",\"csrf\":\"" + json_escape(csrf) + "\"}";
+}
+
+bool fw_update_battery_ok(uint32_t batteryMv) { return batteryMv >= 3800; }

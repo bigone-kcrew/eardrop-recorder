@@ -1,8 +1,9 @@
 """로컬 화면 HTML. 모든 값은 escape 해서 넣는다. 스크립트·스타일은 /static 의 파일만 쓴다(인라인 없음)."""
 from datetime import datetime
 from html import escape
+from urllib.parse import urlparse
 
-from .. import __version__
+from .. import __version__, llm
 from ..minutes.render_md import fmt_date_ko
 
 STATUS_LABEL = {"received": ("받음", ""), "processing": ("처리 중", "info"),
@@ -129,7 +130,7 @@ def results(items, csrf: str) -> str:
 
 def settings_page(s, models, diarizers: dict, hw_info, problems, recommended: str, csrf: str,
                   download: dict, error: str = "", diar_models=()) -> str:
-    """models·diar_models: (ModelInfo, downloaded) 목록. 요약 키는 절대 출력하지 않는다."""
+    """models·diar_models: (ModelInfo, downloaded) 목록. 요약 키·추가 헤더 값은 절대 출력하지 않는다."""
     out = notice(error) if error else ""
 
     # 모델 내려받기 (설정 폼과 분리: form 안에 form 을 둘 수 없다)
@@ -172,8 +173,14 @@ def settings_page(s, models, diarizers: dict, hw_info, problems, recommended: st
         f'<label class="opt"><input type="radio" name="diar" value="{e(k)}"'
         f'{" checked" if k == s.diar else ""}> {e(v)}</label>'
         for k, v in diarizers.items())
-    key_ph = "저장됨 (바꾸려면 새 키 입력)" if s.llm_key else "없음"
-
+    diar_personal = "".join(
+        f'<label class="opt"><input type="radio" name="diar_personal" value="{e(k)}"'
+        f'{" checked" if k == s.diar_personal else ""}> {e(v)}</label>'
+        for k, v in diarizers.items())
+    styles = "".join(
+        f'<label class="opt"><input type="radio" name="personal_style" value="{k}"'
+        f'{" checked" if k == s.personal_style else ""}> {label}</label>'
+        for k, label in (("memo", "음성 메모"), ("lecture", "강연 기록")))
     def chk(name, on, label):
         return (f'<label class="opt"><input type="checkbox" name="{name}" value="1"'
                 f'{" checked" if on else ""}> {e(label)}</label>')
@@ -181,16 +188,15 @@ def settings_page(s, models, diarizers: dict, hw_info, problems, recommended: st
     form = (
         f'<form method="post" action="/settings" class="stack">{hidden_csrf(csrf)}<div class="fgrid">'
         f'<fieldset><legend>사용할 모델</legend>{radios}</fieldset>'
-        f'<fieldset><legend>화자 구분</legend>{diar}</fieldset>'
+        f'<fieldset><legend>회의 화자 구분</legend>{diar}</fieldset>'
+        f'<fieldset><legend>개인 화자 구분</legend>{diar_personal}'
+        '<p class="muted">기본은 화자분리 안 함. 개인 결과에는 화자를 표시하지 않습니다.</p></fieldset>'
+        f'<fieldset><legend>개인 요약 형식</legend>{styles}'
+        '<p class="muted">기기의 개인 모드로 녹음한 메모·강연에 적용합니다. 요약에는 AI 연결이 필요합니다.</p></fieldset>'
         '<fieldset><legend>출력 폴더</legend>'
         f'<input type="text" name="output_dir" value="{e(s.output_dir)}" placeholder="예: C:\\Users\\나\\Documents\\회의록">'
         '<p class="muted">회의록 폴더가 여기에 만들어집니다. 전체 경로로 적어 주세요.</p></fieldset>'
-        '<fieldset><legend>요약용 LLM (선택)</legend>'
-        f'<label>주소<input type="text" name="llm_url" value="{e(s.llm_url)}" placeholder="예: http://127.0.0.1:11434/v1"></label>'
-        f'<label>모델<input type="text" name="llm_model" value="{e(s.llm_model)}"></label>'
-        f'<label>키<input type="password" name="llm_key" value="" autocomplete="off" placeholder="{e(key_ph)}"></label>'
-        f'{chk("llm_key_clear", False, "저장된 키 지우기")}'
-        '<p class="muted">주소를 비우면 요약 없이 전사만 만듭니다. 키 칸을 비워 두면 저장된 키를 그대로 씁니다.</p></fieldset>'
+        + _llm_fieldset(s) +
         '<fieldset><legend>처리</legend>'
         f'{chk("copy_audio", s.copy_audio, "회의록 폴더에 음성 파일도 복사")}'
         f'{chk("auto_process", s.auto_process, "녹음을 받으면 바로 처리")}</fieldset>'
@@ -211,6 +217,61 @@ def settings_page(s, models, diarizers: dict, hw_info, problems, recommended: st
     grid += card("사양 점검", hw, "" if diar_models else "span-2")
     grid += card("설정", form, "span-2")
     return layout("설정", out + f'<div class="grid settings">{grid}</div>', csrf, "/settings")
+
+
+def _llm_where(s) -> str:
+    """지금 저장된 설정이면 전사 글이 어디로 가는지(주소로 대략 판단한 안내 문구)."""
+    if not (s.llm_url or "").strip():
+        return "지금은 요약을 쓰지 않습니다. 전사 글은 어디로도 보내지 않습니다."
+    host = urlparse(s.llm_url.strip()).hostname or s.llm_url
+    if s.llm_provider == "custom" and llm.is_local(s.llm_url):
+        return (f"지금 주소({host})는 이 PC 또는 내부망으로 보입니다. 내부망 서버는 다른 PC일 수 있으며, "
+                "전사 글은 해당 서버로 전송됩니다. 주소만 보고 판단한 안내이므로 "
+                "그 서버가 다시 외부로 보내는지는 직접 확인하세요.")
+    return f"지금 설정이면 요약할 때 전사 글 전체가 외부 서버 {host} 로 전송됩니다."
+
+
+def _llm_fieldset(s) -> str:
+    def chk(name, label):
+        return f'<label class="opt"><input type="checkbox" name="{name}" value="1"> {e(label)}</label>'
+
+    radios = "".join(
+        f'<label class="opt"><input type="radio" name="llm_provider" value="{e(k)}"'
+        f' data-url="{e(p["url"])}" data-model="{e(p["model"])}"'
+        f'{" checked" if k == s.llm_provider else ""}> {e(p["label"])} '
+        + (badge("외부 전송", "bad") if k != "custom" else badge("주소에 따라 다름", "info"))
+        + "</label>"
+        for k, p in llm.PRESETS.items())
+    preset = s.llm_provider != "custom"
+    key_ph = "저장됨 (바꾸려면 새 키 입력)" if s.llm_key else "없음"
+    hv_ph = "저장됨 (바꾸려면 새 값 입력)" if s.llm_header_value else "없음"
+    where = notice(_llm_where(s), "info" if s.llm_provider == "custom" and llm.is_local(s.llm_url) else "bad")
+    return (
+        '<fieldset id="llm-box"><legend>요약용 AI 연결 (선택)</legend>'
+        f'<div role="radiogroup" aria-label="요약 공급자">{radios}</div>'
+        '<p class="muted">EXAONE·OpenRouter·NVIDIA NIM을 고르면 요약할 때 전사 글이 그 회사 서버로 전송됩니다. '
+        '"직접 지정"은 이 PC나 내부망의 서버(Ollama·vLLM 등)를 쓸 수 있습니다. 내부망 서버는 다른 PC일 수 있고, '
+        '그 서버의 외부 전송 여부는 별도로 확인해야 합니다.</p>'
+        f'{where}'
+        f'<label>주소<input type="text" name="llm_url" id="llm-url" value="{e(s.llm_url)}"'
+        f'{" readonly" if preset else ""} placeholder="예: http://localhost:11434/v1"></label>'
+        f'<label>모델<input type="text" name="llm_model" id="llm-model" value="{e(s.llm_model)}"></label>'
+        f'<label>키<input type="password" name="llm_key" value="" autocomplete="off" placeholder="{e(key_ph)}"></label>'
+        '<details><summary>추가 인증 헤더 (직접 지정 서버용, 선택)</summary>'
+        f'<label>헤더 이름<input type="text" name="llm_header_name" value="{e(s.llm_header_name)}"'
+        ' placeholder="예: X-Api-Key" maxlength="64"></label>'
+        f'<label>헤더 값<input type="password" name="llm_header_value" value="" autocomplete="off"'
+        f' placeholder="{e(hv_ph)}"></label>'
+        '<p class="muted">사내 게이트웨이처럼 Bearer 키 말고 다른 헤더가 필요할 때만 씁니다. 값은 키처럼 다시 보여 주지 않습니다.</p>'
+        '</details>'
+        f'<label>대기 시간(초)<input type="number" name="llm_timeout" min="30" max="600" value="{int(s.llm_timeout)}"></label>'
+        f'{chk("llm_key_clear", "저장된 키·추가 헤더 값 지우기")}'
+        '<p class="muted">주소를 비우면 요약 없이 전사만 만듭니다. 키 칸을 비워 두면 저장된 키를 그대로 씁니다. '
+        '공급자나 주소를 바꾸면 저장된 키와 추가 헤더 값은 지워집니다. 새 주소에 맞는 키를 넣어 주세요.</p>'
+        '<div class="row"><button type="button" id="llm-test">연결 시험</button>'
+        '<span id="llm-test-msg" class="muted" aria-live="polite"></span></div>'
+        '<p class="muted">연결 시험은 화면에 적힌 값으로 짧은 대화를 한 번 보내 봅니다(전사 글은 보내지 않음). '
+        '저장은 따로 눌러야 합니다.</p></fieldset>')
 
 
 def _download_text(d: dict) -> str:
@@ -234,12 +295,12 @@ _TRANSFER_STEPS = (
 
 
 def devices(tokens, ips, fingerprint: str, port: int, csrf: str, issued: str = "", error: str = "",
-            alerts=()) -> str:
+            alerts=(), device_panel="") -> str:
     out = "".join(notice(a) for a in alerts if a)  # 인증서·수신 포트 문제(시작할 때 생김)
     out += notice(error) if error else ""
     if issued:
         out += card("새 기기 설정값",
-                    '<p>아래 값은 <strong>지금 한 번만</strong> 보입니다. 기기 설정 화면에 넣은 뒤 이 화면을 닫으세요.</p>'
+                    '<p>아래 값은 <strong>지금 한 번만</strong> 보입니다. 이 화면을 열어 둔 채 아래 전송 안내를 따르세요.</p>'
                     f'<textarea id="pair-text" class="mono" rows="7" readonly>{e(issued)}</textarea>'
                     '<div class="row"><button type="button" class="primary" data-copy="pair-text">기기 설정값 복사</button>'
                     '<span id="copy-msg" class="muted" aria-live="polite"></span></div>'
@@ -283,6 +344,7 @@ def devices(tokens, ips, fingerprint: str, port: int, csrf: str, issued: str = "
                 "<li>녹음기와 이 PC가 같은 공유기(Wi-Fi)에 연결되어 있어야 합니다.</li>"
                 "</ol>")
     out += f'<div class="grid devices"><div class="col">{left}</div><div class="col">{right}</div></div>'
+    out += device_panel + '<p><a href="/device">기기 펌웨어 내려받기·갱신</a></p>'
     return layout("기기 연결", out, csrf, "/devices")
 
 

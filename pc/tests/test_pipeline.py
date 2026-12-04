@@ -125,7 +125,7 @@ class ProcessTest(Base):
     def test_personal_folder_name(self):
         d = self.run_p(self.add(mode="personal"))
         self.assertEqual(d.name, "2026-12-04_1000_개인")
-        self.assertIn("개인 메모 2026-12-04 10:00", (d / "minutes.md").read_text(encoding="utf-8"))
+        self.assertIn("음성 메모 2026-12-04 10:00", (d / "minutes.md").read_text(encoding="utf-8"))
 
     def test_no_partial_output_on_failure(self):
         rec = self.add()

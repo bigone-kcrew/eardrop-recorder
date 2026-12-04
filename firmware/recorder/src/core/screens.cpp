@@ -76,7 +76,7 @@ void draw_idle(Frame4& f, const IdleInfo& in) {
   const int x0 = (200 - (dw + 6 + ww)) / 2;
   f.drawText(x0, 50, in.dateText, 48, Black);
   f.drawText(x0 + dw + 6, 60, in.weekText, 24, Black);
-  const char* labels[2] = {"개인 메모", "회의 녹음"};
+  const char* labels[2] = {"음성 메모", "회의 녹음"};
   const char* keys[2] = {"BOOT", "PWR"};
   for (int i = 0; i < 2; i++) {
     const int y = 84 + i * 28;

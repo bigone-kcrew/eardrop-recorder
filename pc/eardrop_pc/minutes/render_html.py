@@ -9,6 +9,7 @@ from .assets import CSS, JS
 from .model import Minutes, speaker_label
 from .render_md import _fmt_duration, _fmt_marker, abs_clock, fmt_date_ko, fmt_time, marker_target
 
+FAC_BADGE = '<span class="fac-badge">간사</span>'
 EMPTY_NOTICE = "전사된 내용이 없습니다(무음이거나 인식된 말이 없음)."
 
 
@@ -67,28 +68,49 @@ def _num(x: float) -> str:
     return str(round(float(x), 3))
 
 
-def group_utterances(items: "list[dict]") -> "list[dict]":
+def group_utterances(items: "list[dict]", groups=None, roles=None) -> "list[dict]":
     """말풍선 묶음: 같은 화자의 연이은 발언을 한 묶음으로. assets.JS groupUtterances 와 같은 알고리즘.
 
     items: [{"i": 발언 위치, "sp": 화자 번호 또는 None}] (화면 순서).
-    결과: [{"sp", "side": "left"|"right", "items": [i, ...]}]. 화자가 처음 나온 순서대로
-    왼쪽·오른쪽을 번갈아 정하고, 화자 미상(None)은 늘 왼쪽(순서 셈에서 뺌).
+    groups: 소속 목록(순서), roles: {화자: {"group", "facilitator", ...}}.
+    결과: [{"sp", "side": "left"|"right"|"center", "items": [i, ...]}].
+    - 소속이 있는 화자: 소속 순서로 1번째 왼쪽, 2번째 오른쪽, 3번째 왼쪽, …
+    - 소속 없는 간사: 가운데
+    - 그 밖의 화자: 그들끼리 처음 나온 순서대로 왼쪽·오른쪽 번갈아(화자 미상(None)은 늘 왼쪽, 순서 셈에서 뺌)
     """
+    gidx = {g["id"]: k for k, g in enumerate(groups or [])}
+    roles = roles or {}
     order: "dict[int, int]" = {}
-    groups: "list[dict]" = []
+    out: "list[dict]" = []
     for it in items:
         sp = it["sp"]
-        if groups and groups[-1]["sp"] == sp:
-            groups[-1]["items"].append(it["i"])
+        if out and out[-1]["sp"] == sp:
+            out[-1]["items"].append(it["i"])
             continue
+        r = (roles.get(sp) or {}) if sp is not None else {}
         if sp is None:
             side = "left"
+        elif r.get("group") in gidx:
+            side = "left" if gidx[r["group"]] % 2 == 0 else "right"
+        elif r.get("facilitator"):
+            side = "center"
         else:
             if sp not in order:
                 order[sp] = len(order)
             side = "left" if order[sp] % 2 == 0 else "right"
-        groups.append({"sp": sp, "side": side, "items": [it["i"]]})
-    return groups
+        out.append({"sp": sp, "side": side, "items": [it["i"]]})
+    return out
+
+
+def _palette_options(selected: Optional[str], empty: str) -> str:
+    opts = [f'<option value=""{" selected" if not selected else ""}>{_e(empty)}</option>'] if empty else []
+    for k, ko in edits_mod.PALETTE_KO.items():
+        opts.append(f'<option value="{k}"{" selected" if k == selected else ""}>{ko}</option>')
+    return "".join(opts)
+
+
+def _gtag(g: dict) -> str:
+    return f'<span class="gtag pc-{g["color"]}" title="{_e(g["name"])}">{_e(edits_mod.group_tag(g))}</span>'
 
 
 _INFO_ROWS = (("location", "장소"), ("attendees", "참석자(입력)"), ("memo", "메모"))
@@ -97,8 +119,22 @@ _INFO_ROWS = (("location", "장소"), ("attendees", "참석자(입력)"), ("memo
 def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
            save_url: Optional[str] = None) -> str:
     e = edits or edits_mod.Edits()
+    personal = m.mode == "personal"
+    hidden = " hidden" if personal else ""
     utts = edits_mod.apply(m.utterances, e)
     info = edits_mod.clean_info(e.info or m.info)
+    if personal:
+        info.pop("attendees", None)
+    groups = [] if personal else edits_mod.clean_groups(e.groups)
+    roles = {} if personal else edits_mod.clean_roles(e.roles, groups)
+    gmap = {g["id"]: g for g in groups}
+
+    def role(sp: Optional[int]) -> dict:
+        return (roles.get(sp) or {}) if sp is not None else {}
+
+    def color_cls(sp: Optional[int]) -> str:
+        c = edits_mod.effective_color(role(sp))
+        return f" pc-{c}" if c else ""
     audio_src = _audio_src(m.audio_rel)
     has_audio = audio_src is not None
 
@@ -109,13 +145,17 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
                 return custom
         return speaker_label(m, sp)
 
-    speakers = sorted({u.speaker for u in m.utterances + utts if u.speaker is not None})
+    speakers = [] if personal else sorted({u.speaker for u in m.utterances + utts if u.speaker is not None})
     present = sorted({u.speaker for u in utts if u.speaker is not None})
     state = {"names": {str(k): v for k, v in e.names.items()},
              "moves": {str(k): v for k, v in e.moves.items()},
              "speakers": speakers,
              "base": {str(s): speaker_label(m, s) for s in speakers},
-             "info": info}
+             "info": info,
+             "groups": groups,
+             "roles": {str(k): v for k, v in roles.items()},
+             "mode": m.mode, "personal_style": m.personal_style,
+             "texts": {str(k): v for k, v in e.texts.items()}}
 
     def who(sp: Optional[int]) -> str:
         return f'<span class="who" data-sp="{"" if sp is None else sp}">{_e(label(sp))}</span>'
@@ -137,7 +177,7 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
     if save_url:
         o.append(f'<meta name="eardrop-save-url" content="{_e(save_url)}">')
     o.append(f"<title>{_e(title)}</title>")
-    o.append(f"<style>{CSS}</style></head><body>")
+    o.append(f'<style>{CSS}</style></head><body' + (' class="personal"' if personal else '') + '>')
     o.append('<main class="wrap">')
 
     # 머리 카드
@@ -145,15 +185,17 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
     o.append(f'<h1 id="title-text" data-base="{_e(base_title)}">{_e(title)}</h1><dl class="facts">')
     o.append(f"<div><dt>날짜</dt><dd>{_e(fmt_date_ko(m.start_iso))}</dd></div>")
     o.append(f"<div><dt>길이</dt><dd>{_e(_fmt_duration(m.duration_s))}</dd></div>")
-    o.append(f"<div><dt>구분</dt><dd>{'회의' if m.mode == 'meeting' else '개인'}</dd></div>")
+    kind = ("강연" if m.personal_style == "lecture" else "음성 메모") if personal else "회의"
+    o.append(f"<div><dt>구분</dt><dd>{kind}</dd></div>")
     o.append("</dl>")
-    o.append('<div class="people"><span class="lbl">화자</span>')
-    if present:
-        for sp in present:
-            o.append(f'<span class="chip {_sp_class(sp)}"><i class="dot" aria-hidden="true"></i>{who(sp)}</span>')
-    else:
-        o.append('<span class="none">(없음)</span>')
-    o.append("</div>")
+    if not personal:
+        o.append('<div class="people"><span class="lbl">화자</span>')
+        if present:
+            for sp in present:
+                o.append(f'<span class="chip {_sp_class(sp)}"><i class="dot" aria-hidden="true"></i>{who(sp)}</span>')
+        else:
+            o.append('<span class="none">(없음)</span>')
+        o.append("</div>")
     if m.markers:
         o.append('<div class="people"><span class="lbl">★ 표시</span>')
         for k, t in enumerate(sorted(m.markers)):
@@ -161,24 +203,27 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
         o.append("</div>")
     # 회의 정보: 로컬 화면(저장 주소 있음)은 입력 상태, 단독 파일·수정본은 읽기 상태(수정 버튼으로 전환)
     editing = bool(save_url)
-    o.append(f'<section id="info" class="info{" editing" if editing else ""}" aria-label="회의 정보">')
-    o.append('<div class="info-head"><h2>회의 정보</h2>'
+    info_label = "기록 정보" if personal else "회의 정보"
+    o.append(f'<section id="info" class="info{" editing" if editing else ""}" aria-label="{info_label}">')
+    o.append(f'<div class="info-head"><h2>{info_label}</h2>'
              f'<button type="button" id="info-toggle" aria-controls="info-edit" '
-             f'aria-expanded="{"true" if editing else "false"}">{"입력 닫기" if editing else "회의 정보 수정"}</button></div>')
+             f'aria-expanded="{"true" if editing else "false"}">{"입력 닫기" if editing else info_label + " 수정"}</button></div>')
     o.append('<dl id="info-view" class="info-view">')
     for k, lbl in _INFO_ROWS:
+        if personal and k == "attendees":
+            continue
         v = info.get(k, "")
         if k == "attendees":
             v = ", ".join(edits_mod.parse_attendees(v))
         o.append(f'<div data-k="{k}"{"" if v else " hidden"}><dt>{lbl}</dt><dd>{_e(v)}</dd></div>')
     o.append("</dl>")
     has_info = any(info.get(k) for k, _ in _INFO_ROWS)
-    o.append(f'<p id="info-empty" class="none"{" hidden" if has_info else ""}>입력된 회의 정보가 없습니다.</p>')
+    o.append(f'<p id="info-empty" class="none"{" hidden" if has_info else ""}>입력된 {info_label}가 없습니다.</p>')
     o.append('<div id="info-edit" class="info-edit">')
     o.append(f'<label>제목<input id="info-title" maxlength="200" placeholder="{_e(base_title)}" '
              f'value="{_e(info.get("title", ""))}"></label>')
     o.append(f'<label>장소<input id="info-location" maxlength="200" value="{_e(info.get("location", ""))}"></label>')
-    o.append('<label class="wide">참석자 (쉼표·줄바꿈으로 구분)<textarea id="info-attendees" maxlength="1000" '
+    o.append(f'<label class="wide"{hidden}>참석자 (쉼표·줄바꿈으로 구분)<textarea id="info-attendees" maxlength="1000" '
              f'rows="2">{_e(info.get("attendees", ""))}</textarea></label>')
     o.append('<label class="wide">메모<textarea id="info-memo" maxlength="5000" '
              f'rows="3">{_e(info.get("memo", ""))}</textarea></label>')
@@ -200,7 +245,7 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
         o.append('<div class="card sum"><h2>요약</h2>')
         o += [f"<p>{_e(p)}</p>" for p in paras] or ['<p class="none">(없음)</p>']
         o.append("</div>")
-        o.append('<div class="card"><h2>결정 사항</h2><ul class="list">')
+        o.append(f'<div class="card"><h2>{"핵심 포인트" if personal else "결정 사항"}</h2><ul class="list">')
         o += [f"<li>{_e(d)}</li>" for d in _items(s.get("decisions"))] or ['<li class="none">(없음)</li>']
         o.append("</ul></div>")
         o.append('<div class="card"><h2>할 일</h2><ul class="list todo">')
@@ -212,17 +257,17 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
     o.append('<section class="card tx"><h2>전체 전사</h2>')
     o.append('<div class="toolbar" role="toolbar" aria-label="전사 도구">')
     o.append('<input id="q" type="search" placeholder="검색" aria-label="발언 검색">')
-    o.append('<button type="button" id="view-toggle" aria-pressed="false" '
+    o.append(f'<button type="button" id="view-toggle"{hidden} aria-pressed="false" '
              'aria-label="보기 전환(말풍선/표)">표로 보기</button>')
     o.append('<span class="sep" aria-hidden="true"></span>')
     o.append('<button type="button" id="select-all" aria-label="모두 선택(보이는 발언)">모두 선택</button>')
     o.append('<button type="button" id="clear-sel" aria-label="선택 해제">선택 해제</button>')
     o.append('<span id="sel-count" aria-live="polite">0개 선택</span>')
-    o.append('<select id="move-to" aria-label="옮길 화자">')
+    o.append(f'<select id="move-to"{hidden} aria-label="옮길 화자">')
     for sp in speakers:
         o.append(f'<option value="{sp}">{_e(label(sp))}</option>')
     o.append('<option value="new">새 화자</option></select>')
-    o.append('<button type="button" id="move-btn" class="primary" '
+    o.append(f'<button type="button" id="move-btn"{hidden} class="primary" '
              'aria-label="선택한 발언을 이 화자로 옮기기">화자 옮기기</button>')
     o.append('<span class="sep" aria-hidden="true"></span>')
     o.append('<button type="button" id="copy-md" aria-label="마크다운 복사">마크다운 복사</button>')
@@ -232,15 +277,52 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
         o.append('<button type="button" id="save" class="primary" aria-label="저장">저장</button>')
     o.append("</div>")
 
-    o.append('<ul id="legend" class="legend" aria-label="화자 목록">')
-    for sp in speakers:
-        o.append(f'<li class="leg {_sp_class(sp)}" data-sp="{sp}">'
-                 f'<i class="dot" aria-hidden="true"></i>'
-                 f'<input class="rename" data-sp="{sp}" maxlength="40" '
-                 f'aria-label="화자 {sp} 이름" value="{_e(label(sp))}">'
-                 f'<button type="button" class="pick" data-sp="{sp}" '
-                 f'aria-label="이 화자 발언 전체 선택">전체 선택</button></li>')
-    o.append("</ul>")
+    # 소속 편집(순서 = 배치: 1번째 왼쪽, 2번째 오른쪽, …)
+    o.append(f'<div id="groups" class="groups"{hidden} role="group" aria-label="소속">')
+    o.append('<div class="groups-head"><span class="lbl">소속</span>'
+             '<button type="button" id="group-add" aria-label="소속 추가">소속 추가</button>'
+             '<span class="hint">위에서부터 왼쪽·오른쪽 번갈아 놓입니다. 소속 없는 간사는 가운데.</span></div>')
+    o.append('<ol id="group-list" class="group-list">')
+    for k, g in enumerate(groups):
+        o.append(f'<li class="grow" data-g="{_e(g["id"])}">{_gtag(g)}'
+                 f'<input class="g-name" maxlength="{edits_mod.MAX_GROUP_NAME}" aria-label="소속 이름" '
+                 f'value="{_e(g["name"])}">'
+                 f'<input class="g-short" maxlength="{edits_mod.MAX_GROUP_SHORT}" placeholder="약칭" '
+                 f'aria-label="소속 약칭" value="{_e(g["short"])}">'
+                 f'<select class="g-color" aria-label="소속 색">{_palette_options(g["color"], "")}</select>'
+                 f'<span class="g-side">{"왼쪽" if k % 2 == 0 else "오른쪽"}</span>'
+                 '<button type="button" class="g-up" aria-label="위로">↑</button>'
+                 '<button type="button" class="g-down" aria-label="아래로">↓</button>'
+                 '<button type="button" class="g-del" aria-label="소속 삭제">삭제</button></li>')
+    o.append("</ol></div>")
+
+    # 화자 목록: 소속별로 묶어서(소속 순서, 소속 없음은 마지막)
+    def legend_row(sp: int) -> str:
+        r = role(sp)
+        gopts = "".join(f'<option value="{_e(g["id"])}"{" selected" if g["id"] == r.get("group") else ""}>'
+                        f'{_e(g["name"])}</option>' for g in groups)
+        return (f'<li class="leg {_sp_class(sp)}{color_cls(sp)}" data-sp="{sp}">'
+                f'<i class="dot" aria-hidden="true"></i>'
+                f'<input class="rename" data-sp="{sp}" maxlength="40" '
+                f'aria-label="화자 {sp} 이름" value="{_e(label(sp))}">'
+                f'<select class="role-group" data-sp="{sp}" aria-label="화자 {sp} 소속">'
+                f'<option value="">소속 없음</option>{gopts}</select>'
+                f'<select class="role-color" data-sp="{sp}" aria-label="화자 {sp} 색">'
+                f'{_palette_options(r.get("color"), "기본 색")}</select>'
+                f'<label class="fac-lbl"><input type="checkbox" class="role-fac" data-sp="{sp}" '
+                f'aria-label="화자 {sp} 간사"{" checked" if r.get("facilitator") else ""}>간사</label>'
+                f'<button type="button" class="pick" data-sp="{sp}" '
+                f'aria-label="이 화자 발언 전체 선택">전체 선택</button></li>')
+
+    o.append(f'<div id="legend" class="legend"{hidden} role="group" aria-label="화자 목록">')
+    for g in groups + [None]:
+        gid = g["id"] if g else ""
+        head = _gtag(g) if g else '<span class="none">소속 없음</span>'
+        o.append(f'<section class="leg-sec" data-g="{_e(gid)}"><div class="leg-h"'
+                 f'{"" if groups else " hidden"}>{head}</div><ul class="leg-list">')
+        o += [legend_row(sp) for sp in speakers if (role(sp).get("group") or "") == gid]
+        o.append("</ul></section>")
+    o.append("</div>")
 
     o.append('<div id="transcript" class="transcript">')
     if not utts:
@@ -258,26 +340,39 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
                 f'{time_el(t, "★ " + _fmt_marker(t), "mtime")}</div>')
 
     # 같은 화자의 연이은 발언은 한 묶음(.grp)으로; ★ 는 제 위치에(묶음 사이 또는 묶음 안 줄 사이)
-    groups = group_utterances([{"i": i, "sp": u.speaker} for i, u in enumerate(utts)])
-    group_of = {i: k for k, g in enumerate(groups) for i in g["items"]}
+    runs = group_utterances([{"i": i, "sp": u.speaker} for i, u in enumerate(utts)], groups, roles)
+    group_of = {i: k for k, g in enumerate(runs) for i in g["items"]}
     cur = None
     for i, u in enumerate(utts):
         pending = [marker(k, markers[k]) for k in before.get(i, [])]
+        if personal:
+            o += pending
+            o.append(f'<div class="bubble paragraph" data-i="{i}" data-sp="" data-t="{_num(u.start)}">'
+                     f'<input type="checkbox" class="sel" aria-label="문단 {i + 1} 선택">'
+                     f'<div class="body">{time_el(u.start, fmt_time(u.start))}'
+                     f'<p class="text" contenteditable="true" role="textbox" aria-label="문단 {i + 1} 교정" '
+                     f'aria-multiline="true">{_e(u.text)}</p></div></div>')
+            continue
         sp = u.speaker
         k = group_of[i]
         if k != cur:
             if cur is not None:
                 o.append("</div></div>")
             o += pending
-            g = groups[k]
+            g = runs[k]
             spv = "" if sp is None else sp
-            o.append(f'<div class="grp {g["side"]} {_sp_class(sp)}" data-sp="{spv}">'
-                     f'<div class="ghead"><span class="av" aria-hidden="true">{_e(label(sp)[:1])}</span>'
-                     f'<span class="gwho" data-sp="{spv}">{_e(label(sp))}</span></div><div class="stack">')
+            r = role(sp)
+            grp = gmap.get(r.get("group"))
+            fac = r.get("facilitator")
+            o.append(f'<div class="grp {g["side"]} {_sp_class(sp)}{color_cls(sp)}{" fac" if fac else ""}" '
+                     f'data-sp="{spv}"><div class="ghead">{_gtag(grp) if grp else ""}'
+                     f'<span class="av" aria-hidden="true">{_e(label(sp)[:1])}</span>'
+                     f'<span class="gwho" data-sp="{spv}">{_e(label(sp))}</span>'
+                     f'{FAC_BADGE if fac else ""}</div><div class="stack">')
             cur = k
         else:
             o += pending
-        o.append(f'<div class="bubble {_sp_class(sp)}" data-i="{i}" '
+        o.append(f'<div class="bubble {_sp_class(sp)}{color_cls(sp)}" data-i="{i}" '
                  f'data-sp="{"" if sp is None else sp}" data-t="{_num(u.start)}">'
                  f'<input type="checkbox" class="sel" aria-label="발언 {i + 1} 선택">'
                  f'<div class="body"><div class="meta">{who(sp)}'
