@@ -31,7 +31,11 @@ jobs:
         run: python -m unittest tests.test_packaging -v
       - name: Build Windows executable
         working-directory: pc
-        run: python -m PyInstaller --noconfirm eardrop-pc.spec
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm eardrop-pc.spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item .\dist_files\읽어보세요.txt, .\dist_files\사용설명서.html .\dist\eardrop-pc\
       - name: Smoke test executable
         working-directory: pc
         shell: pwsh
