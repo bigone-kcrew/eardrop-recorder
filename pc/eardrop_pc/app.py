@@ -171,11 +171,24 @@ class App:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="eardrop_pc", description="eardrop 녹음 받기·회의록 만들기")
     ap.add_argument("--version", action="version", version=f"eardrop-pc {__version__}")
+    ap.add_argument("--check-audio", metavar="WAV", help=argparse.SUPPRESS)
     ap.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않음")
     ap.add_argument("--ui-port", type=int, default=None, help="로컬 화면 포트(기본: 설정값)")
     ap.add_argument("--new-cert", action="store_true",
                     help="기기 수신용 인증서를 새로 만듦(지문이 바뀌어 모든 기기에 다시 넣어야 함)")
     args = ap.parse_args(argv)
+
+    if args.check_audio:
+        try:
+            from faster_whisper.audio import decode_audio
+            samples = decode_audio(args.check_audio)
+            if not len(samples):
+                raise ValueError("empty audio")
+            print(f"audio decoder OK ({len(samples)} samples)")
+            return 0
+        except Exception as exc:
+            print(f"audio decoder check failed: {exc}", file=sys.stderr)
+            return 1
 
     try:
         app = App(ui_port=args.ui_port, new_cert=args.new_cert)

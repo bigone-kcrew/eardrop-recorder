@@ -55,6 +55,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $version = & .\dist\eardrop-pc\eardrop-pc.exe --version
           if ($LASTEXITCODE -ne 0 -or "$version" -notmatch '0\.2\.0') { throw "EXE version check failed: $version" }
+          conda run -n eardrop python -c "import wave; w=wave.open('test-audio.wav','wb'); w.setparams((1,2,16000,0,'NONE','not compressed')); w.writeframes(bytes(32000)); w.close()"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create test audio' }
+          & .\dist\eardrop-pc\eardrop-pc.exe --check-audio .\test-audio.wav
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled audio decoder could not read a WAV file' }
           foreach ($path in @('읽어보세요.txt', '사용설명서.html', '_internal\eardrop_pc\ui\style.css', '_internal\eardrop_pc\ui\app.js', '_internal\eardrop_pc\ui\device.js')) {
             if (-not (Test-Path (Join-Path '.\dist\eardrop-pc' $path))) { throw "Missing: $path" }
           }

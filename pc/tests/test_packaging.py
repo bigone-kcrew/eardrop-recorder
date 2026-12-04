@@ -7,6 +7,20 @@ PC = Path(__file__).resolve().parents[1]
 
 
 class Packaging(unittest.TestCase):
+    def test_audio_diagnostic_uses_real_decoder_without_starting_server(self):
+        import contextlib
+        import io
+        import sys
+        from types import ModuleType
+        from unittest.mock import patch
+        from eardrop_pc import app
+        pkg, audio = ModuleType('faster_whisper'), ModuleType('faster_whisper.audio')
+        audio.decode_audio = lambda path: [0.0, 0.5] if path == 'demo.wav' else []
+        with patch.dict(sys.modules, {'faster_whisper': pkg, 'faster_whisper.audio': audio}), \
+             patch.object(app, 'App', side_effect=AssertionError('must not start server')), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(app.main(['--check-audio', 'demo.wav']), 0)
+
     def test_launcher_uses_absolute_import_and_guard(self):
         tree = ast.parse((PC / "run_eardrop.py").read_text(encoding="utf-8"))
         imps = [n for n in tree.body if isinstance(n, ast.ImportFrom)]
