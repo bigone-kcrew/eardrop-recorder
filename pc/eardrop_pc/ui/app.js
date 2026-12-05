@@ -62,7 +62,8 @@
       ev.preventDefault();
       var btn = f.querySelector("button");
       if (btn) btn.disabled = true;
-      fetch(action, { method: "POST", credentials: "same-origin", headers: { "X-CSRF": csrf } })
+      fetch(action, { method: "POST", credentials: "same-origin", headers: { "X-CSRF": csrf },
+        body: new URLSearchParams(new FormData(f)) })
         .then(function (r) {
           if (!r.ok) alert("요청을 처리하지 못했습니다 (상태 " + r.status + ").");
           startPolling();

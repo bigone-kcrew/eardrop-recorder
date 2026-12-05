@@ -4,6 +4,7 @@ import tempfile
 import threading
 import unittest
 import wave
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -308,6 +309,29 @@ class WorkerTest(Base):
     def factory(self, s):
         self.stt = FakeStt()
         return self.stt, NoDiarizer()
+
+    def test_processing_format_does_not_change_source_mode(self):
+        rec = self.add("r1")
+        w = Worker(self.lib, lambda: self.s, self.factory)
+        w.start_one("r1", "lecture")
+        w.join(20)
+        saved = self.lib.get("r1")
+        data = json.loads((Path(saved.out_dir) / "transcript.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved.mode, rec.mode)
+        self.assertEqual((data["mode"], data["personal_style"]), ("personal", "lecture"))
+
+    def test_personal_recording_can_use_meeting_format(self):
+        self.add("r1", mode="personal")
+        seen = []
+        w = Worker(self.lib, lambda: replace(self.s, diar="pyannote", diar_personal="none"),
+                   lambda s: (seen.append(s.diar) or FakeStt(), NoDiarizer()))
+        w.start_one("r1", "meeting")
+        w.join(20)
+        saved = self.lib.get("r1")
+        data = json.loads((Path(saved.out_dir) / "transcript.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved.mode, "personal")
+        self.assertEqual(data["mode"], "meeting")
+        self.assertEqual(seen, ["pyannote"])
 
     def test_recover_marks_processing_as_failed(self):
         self.add("r1")

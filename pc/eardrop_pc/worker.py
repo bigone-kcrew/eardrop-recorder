@@ -62,10 +62,12 @@ class Worker:
         이미 처리 중이면 지금 목록이 끝난 뒤 '받음'을 다시 확인하도록 예약한다."""
         self._start(self._pending(("received", "failed") if include_failed else ("received",)), rescan=True)
 
-    def start_one(self, rid) -> None:
-        self._start([rid])
+    def start_one(self, rid, format_choice=None) -> None:
+        if format_choice not in (None, "memo", "lecture", "meeting"):
+            raise ValueError("알 수 없는 문서 형식입니다.")
+        self._start([rid], format_choice=format_choice)
 
-    def _start(self, rids, rescan=False) -> None:
+    def _start(self, rids, rescan=False, format_choice=None) -> None:
         with self._lock:
             if self._st["running"]:
                 if rescan:
@@ -76,14 +78,14 @@ class Worker:
             self._again = False
             self._cancel.clear()
             self._st = {"running": True, "rid": rids[0], "stage": "", "progress": 0.0}
-            self._thread = threading.Thread(target=self._run, args=(rids,), daemon=True)
+            self._thread = threading.Thread(target=self._run, args=(rids, format_choice), daemon=True)
             self._thread.start()
 
     def _set(self, **kw) -> None:
         with self._lock:
             self._st.update(kw)
 
-    def _run(self, rids) -> None:
+    def _run(self, rids, format_choice=None) -> None:
         tried = set()
         try:
             while True:
@@ -91,7 +93,7 @@ class Worker:
                     if self._cancel.is_set():
                         return
                     tried.add(rid)
-                    self._one(rid)
+                    self._one(rid, format_choice)
                 if self._cancel.is_set():
                     return
                 with self._lock:
@@ -101,19 +103,24 @@ class Worker:
                     self._again = False
                 # 처리 중에 도착한 녹음: '받음'만, 이번 실행에서 이미 다룬 것은 빼고
                 rids = self._pending(("received",), skip=tried)
+                format_choice = None
         finally:
             # 위에서 running=False 를 기록한 직후 새 실행(_start)이 시작됐을 수 있다: 그 상태를 덮어쓰지 않는다
             with self._lock:
                 if self._thread is threading.current_thread():
                     self._st = {"running": False, "rid": "", "stage": "", "progress": 0.0}
 
-    def _one(self, rid) -> None:
+    def _one(self, rid, format_choice=None) -> None:
         rec = self._lib.get(rid)
         if rec is None:
             return
         self._set(rid=rid, stage="", progress=0.0)
         try:
             s = self._settings()
+            if format_choice:
+                rec = replace(rec, mode="meeting" if format_choice == "meeting" else "personal")
+                if format_choice != "meeting":
+                    s = replace(s, personal_style=format_choice)
             try:
                 engine_settings = replace(s, diar=s.diar_personal) if rec.mode == "personal" else s
                 stt, diar = self._factory(engine_settings)

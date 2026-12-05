@@ -530,7 +530,13 @@ def make_ui_server(deps: UiDeps, port: int = 0):
                 rid = unquote(m.group(1))
                 if not _RID.fullmatch(rid) or deps.library.get(rid) is None:
                     raise _Reject(404, "찾을 수 없습니다.")
-                deps.worker.start_one(rid)
+                choice = form.get("format", [""])[0]
+                if choice and choice not in ("memo", "lecture", "meeting"):
+                    raise _Reject(400, "알 수 없는 문서 형식입니다.")
+                if choice:
+                    deps.worker.start_one(rid, choice)
+                else:
+                    deps.worker.start_one(rid)
                 return self.done("/")
             if path == "/cancel":
                 deps.worker.cancel()

@@ -73,7 +73,10 @@ def home(recs, status: dict, csrf: str) -> str:
             f'{e(_status_text(status))}</div>'
             f'<div class="bar" aria-hidden="true"><i id="worker-bar"></i></div>')
     top = card("처리", f'<div class="row">{ctl}</div>{prog}'
-               '<p class="muted">받음·실패 상태의 녹음을 오래된 순서로 하나씩 처리합니다.</p>')
+               '<p class="muted">받음·실패 상태의 녹음을 오래된 순서로 하나씩 처리합니다. '
+               '각 녹음의 문서 형식을 고르려면 아래에서 선택하고 이것만 처리를 누르세요. '
+               '전체 처리와 자동 처리는 녹음의 기본 형식을 사용합니다. '
+               '처리가 끝난 녹음은 여기서 형식을 바꿔 다시 처리할 수 없습니다.</p>')
     counts = {k: sum(1 for r in recs if r.status == k) for k in STATUS_LABEL}
     summary = card("현황", '<dl class="facts">'
                    f'<div><dt>전체</dt><dd>{len(recs)}개</dd></div>'
@@ -90,7 +93,12 @@ def home(recs, status: dict, csrf: str) -> str:
             if r.status == "done":
                 act = f'<a class="btn" href="/rec/{e(r.rid)}/minutes">회의록 열기</a>'
             elif r.status in ("received", "failed") and not running:
-                act = post_button(f"/process/{r.rid}", "이것만 처리", csrf)
+                selected = "meeting" if r.mode == "meeting" else "memo"
+                options = "".join(f'<option value="{key}"{" selected" if key == selected else ""}>{label}</option>'
+                                  for key, label in (("memo", "음성 메모"), ("lecture", "강연"), ("meeting", "회의")))
+                act = (f'<form method="post" action="/process/{e(r.rid)}" class="inline js-post">'
+                       f'{hidden_csrf(csrf)}<label>문서 형식<select name="format">{options}</select></label>'
+                       '<button type="submit">이것만 처리</button></form>')
             err = f'<div class="err">{e(r.error)}</div>' if r.error else ""
             rows.append(
                 f'<tr><td>{e(fmt_date_ko(r.start_iso))}</td><td class="nw">{e(MODE_LABEL.get(r.mode, r.mode))}</td>'

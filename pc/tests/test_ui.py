@@ -31,8 +31,8 @@ class FakeWorker:
     def start_all(self):
         self.calls.append("all")
 
-    def start_one(self, rid):
-        self.calls.append(("one", rid))
+    def start_one(self, rid, format_choice=None):
+        self.calls.append(("one", rid, format_choice) if format_choice else ("one", rid))
 
     def cancel(self):
         self.calls.append("cancel")
@@ -190,6 +190,15 @@ class ApiTests(UiBase):
         self.assertEqual(self.post_json("/process/nope", {})[0], 404)
         st, h, _ = self.post_form("/process", {})
         self.assertEqual(st, 303)
+
+    def test_recording_format_choice(self):
+        self.lib.add({"recording_id": "a", "mode": "personal", "start": "x"}, "a.wav")
+        page = self.get("/")[2]
+        self.assertIn('name="format"', page)
+        self.assertIn('value="lecture"', page)
+        self.assertEqual(self.post_form("/process/a", {"format": "meeting"})[0], 303)
+        self.assertEqual(self.worker.calls, [("one", "a", "meeting")])
+        self.assertEqual(self.post_form("/process/a", {"format": "invalid"})[0], 400)
 
     def test_unknown_or_pathish_rid_rejected(self):
         for rid in ("nope", "..", "..%2F..", "a%2Fb", "%2E%2E"):
