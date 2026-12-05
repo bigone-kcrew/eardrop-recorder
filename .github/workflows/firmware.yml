@@ -81,4 +81,9 @@ jobs:
           if ! gh release view "$FIRMWARE_TAG" >/dev/null 2>&1; then
             gh release create "$FIRMWARE_TAG" --verify-tag --latest=false --title "$FIRMWARE_TAG" --notes 'ESP32-S3 app image and SHA-256 checksum. See docs/BUILD.md for update instructions.'
           fi
-          gh release upload "$FIRMWARE_TAG" firmware-package/firmware.bin firmware-package/firmware.sha256 --clobber
+          # Never replace a published image: users may already have its checksum or kit.
+          if gh release view "$FIRMWARE_TAG" --json assets --jq '.assets[].name' | grep -Eq '^firmware\.(bin|sha256)$'; then
+            echo "Firmware asset already exists; preserving release files."
+          else
+            gh release upload "$FIRMWARE_TAG" firmware-package/firmware.bin firmware-package/firmware.sha256
+          fi

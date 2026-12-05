@@ -44,7 +44,7 @@ python3 -I tools/syntax_check.py   # 기기 코드 구문 점검(모형 헤더 �
 - `firmware.bin`: `recorder.ino.bin` 앱 이미지. **merged 이미지·bootloader·partition 이미지를 SD나 설정 페이지의 갱신 파일로 쓰면 안 된다.** USB 최초 굽기는 위 Arduino CLI upload 명령을 쓴다.
 - `firmware.sha256`: 그 앱 이미지의 SHA-256, 파일명 없이 64자리 소문자 16진수 한 줄.
 
-승인 후 `firmware-v*` 태그를 원격에 push하면 빌드 성공 뒤 같은 태그의 GitHub Release에 두 파일을 첨부한다(릴리즈가 없으면 생성, 재실행하면 같은 이름의 자산 교체). PR·브랜치 push·수동 실행에서는 artifact만 만든다. 빌드 작업은 저장소 읽기 권한만 쓰고, 태그 릴리즈 작업에만 쓰기 권한을 준다. 별도 비밀 키 없이 GitHub가 제공하는 `GITHUB_TOKEN`만 사용한다.
+승인 후 `firmware-v*` 태그를 원격에 push하면 빌드 성공 뒤 같은 태그의 GitHub Release에 두 파일을 첨부한다(릴리즈가 없으면 생성, 이미 펌웨어 자산이 있으면 기존 파일을 보존하고 업로드를 건너뜀). PR·브랜치 push·수동 실행에서는 artifact만 만든다. 빌드 작업은 저장소 읽기 권한만 쓰고, 태그 릴리즈 작업에만 쓰기 권한을 준다. 별도 비밀 키 없이 GitHub가 제공하는 `GITHUB_TOKEN`만 사용한다.
 
 로컬 Linux에서 같은 갱신 파일을 만들려면 저장소 루트에서 실행한다(위 의존성 설치 후):
 
