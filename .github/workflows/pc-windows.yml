@@ -107,6 +107,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not create test audio' }
           $audio = Start-Process -FilePath $exe -ArgumentList @('--check-audio', 'test-audio.wav') -WorkingDirectory (Get-Location).Path -PassThru -Wait
           if ($audio.ExitCode -ne 0) { throw "Bundled audio decoder failed: $($audio.ExitCode)" }
+          conda run -n eardrop ffmpeg -hide_banner -loglevel error -y -i test-audio.wav test-audio.m4a
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create M4A test audio' }
+          $m4a = Start-Process -FilePath $exe -ArgumentList @('--check-audio', 'test-audio.m4a') -WorkingDirectory (Get-Location).Path -PassThru -Wait
+          if ($m4a.ExitCode -ne 0) { throw "Bundled M4A decoder failed: $($m4a.ExitCode)" }
           # Open a real embedded window and close it after its page loads.
           $desktop = Start-Process -FilePath $exe -ArgumentList '--desktop-smoke' -PassThru
           if (-not $desktop.WaitForExit(90000)) { $desktop.Kill(); throw 'Desktop window did not close within 90 seconds' }
