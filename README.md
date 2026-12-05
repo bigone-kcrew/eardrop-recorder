@@ -97,7 +97,7 @@ eardrop 코드는 [MIT](LICENSE)입니다. 함께 들어 있는 드라이버·�
 
 ## 다운로드
 
-[GitHub 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases)에서 펌웨어와 PC 프로그램을 내려받을 수 있습니다. 통합 킷은 함께 시험할 펌웨어와 PC 프로그램을 한 파일에 담아 제공할 예정입니다. 각 릴리즈의 파일 목록, 설치 방법과 검증 상태를 확인하세요.
+[GitHub 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases)에서 펌웨어와 PC 프로그램을 내려받을 수 있습니다. 통합 킷 ZIP에는 펌웨어 v0.4.0과 Windows PC 프로그램 v0.2.0을 함께 담았습니다. 각 릴리즈의 파일 목록, 설치 방법과 검증 상태를 확인하세요. Windows 프로그램에 포함된 FFmpeg와 관련 라이브러리의 소스·빌드 레시피도 같은 릴리즈에서 내려받을 수 있습니다.
 
 펌웨어와 PC 프로그램의 버전 번호는 서로 다릅니다. 펌웨어 갱신 방법은 [펌웨어 굽기 안내](docs/firmware-flash-guide.html), PC 사용법은 [PC 안내](pc/README.md)를 참고하세요.
 
@@ -107,7 +107,7 @@ eardrop 코드는 [MIT](LICENSE)입니다. 함께 들어 있는 드라이버·�
 
 **eardrop** is a two-button voice recorder firmware for the Waveshare ESP32-S3-ePaper-1.54G board (4-color e-paper, ES8311 codec, microSD) plus **eardrop-pc**, a Windows companion that receives recordings and produces local speech-to-text transcripts and meeting minutes (faster-whisper, optional speaker diarization). Recordings are stored on the SD card and uploaded over HTTPS to a receiver you configure (spec: `docs/server-api.md`).
 
-**Status: alpha, partially verified.** Firmware v0.4.0 source compiles and links with the real ESP32 3.2.0 core. An earlier version was flashed and checked on a real board (basic UI, recording, LED). Certificate-pinned TLS (F2) for device → eardrop-pc upload is implemented and host-tested in v0.4.0, but has not been checked on hardware; the published v0.3.0 does not support it. An earlier Windows CI build passed version and WAV decoding smoke tests; the latest changes, device integration and real STT/diarization have not been tested.
+**Status: alpha, partially verified.** Firmware v0.4.0 source compiles and links with the real ESP32 3.2.0 core. An earlier version was flashed and checked on a real board (basic UI, recording, LED). Certificate-pinned TLS (F2) for device → eardrop-pc upload is implemented and host-tested in v0.4.0, but has not been checked on hardware; the published v0.3.0 does not support it. The Windows CI build passed version and WAV decoding smoke tests; device integration and real STT/diarization have not been tested.
 
 Privacy: local-first; an optional LLM endpoint, if configured, receives transcript text. Get consent before recording meetings.
 
