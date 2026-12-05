@@ -23,3 +23,5 @@ Copy-Item $script (Join-Path $testDir 'install.ps1')
 '' | & powershell.exe -NoLogo -NoProfile -File (Join-Path $testDir 'install.ps1')
 if ($LASTEXITCODE -ne 1) { throw 'Missing image did not stop installer' }
 Write-Host 'Installer syntax, official binary, and missing-file safety checks passed.'
+
+exit 0
