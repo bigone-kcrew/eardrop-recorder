@@ -1,0 +1,19 @@
+name: USB installer check
+on:
+  workflow_dispatch:
+  push:
+    branches: ["pc-exe-build-*"]
+    paths: ["tools/first-install/**", ".github/workflows/first-install-test.yml"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check installer and official tool
+        shell: pwsh
+        run: ./tools/first-install/ci-check.ps1
