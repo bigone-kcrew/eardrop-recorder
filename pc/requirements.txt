@@ -2,3 +2,4 @@ cryptography
 huggingface_hub
 faster-whisper==1.2.1
 av>=11,<19
+pywebview==6.2.1; sys_platform == "win32"

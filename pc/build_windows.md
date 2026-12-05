@@ -43,7 +43,7 @@ Compress-Archive -Path dist\eardrop-pc -DestinationPath eardrop-pc.zip
 ## 참고
 - 진입 스크립트는 `run_eardrop.py`(절대 import)입니다. `__main__.py`는 상대 import라 PyInstaller 진입점으로 쓰지 않습니다.
 - exe 아이콘은 `assets\eardrop.ico`이며 `python3 tools/make_icon.py`로 다시 만들 수 있습니다.
-- 실행 시 검은 창(콘솔)이 보이도록 `console=True`로 설정했습니다(로그 확인용).
+- 개발 중인 v0.2.1 Windows EXE는 `console=False`와 WebView2 기반 독립 창을 사용합니다. 창을 닫으면 프로그램과 기기 수신이 종료됩니다. WebView2 런타임이 필요하며 실제 사용자 PC 시험은 남아 있습니다.
 - `ui\style.css`, `ui\app.js`, `ui\device.js`는 spec의 `datas`로 포함합니다. 빠지면 화면 스타일·스크립트가 동작하지 않습니다.
 - `faster_whisper`, `ctranslate2`, `av` 등 숨은 의존성은 spec의 `hiddenimports`/`collect_*`로 넣었습니다. 실행 중 `ModuleNotFoundError`가 나면 해당 이름을 `hiddenimports`에 추가하세요(미확인).
 - **라이선스:** 공식 배포물의 의존성 고지와 LGPL 소스·빌드 레시피는 통합 킷과 릴리즈 첨부 파일을 확인하세요. PyAV의 공식 pip 휠은 GPL 코덱을 포함할 수 있으므로 이 개발용 절차로 만든 파일을 배포하기 전에는 별도 확인이 필요합니다.

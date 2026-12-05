@@ -291,13 +291,13 @@ class SpecAlignmentTest(unittest.TestCase):
 # ---- 6. O4: 버전 ----
 class VersionTest(unittest.TestCase):
     def test_version_constant_cli_and_footer(self):
-        self.assertEqual(eardrop_pc.__version__, "0.2.0")
+        self.assertEqual(eardrop_pc.__version__, "0.2.1")
         out = io.StringIO()
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as cm:
             app.main(["--version"])
         self.assertEqual(cm.exception.code, 0)
-        self.assertIn("0.2.0", out.getvalue())
-        self.assertRegex(pages.layout("t", "", "c"), r"<footer[^>]*>[^<]*eardrop-pc 0\.2\.0")
+        self.assertIn("0.2.1", out.getvalue())
+        self.assertRegex(pages.layout("t", "", "c"), r"<footer[^>]*>[^<]*eardrop-pc 0\.2\.1")
 
 
 # ---- 7. O5: 홈·결과 화면의 한국어 시작 시각 ----

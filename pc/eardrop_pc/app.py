@@ -1,5 +1,6 @@
 """프로그램 조립: 설정·목록·토큰·인증서·기기 수신(HTTPS)·로컬 화면(127.0.0.1)·처리 작업자."""
 import argparse
+import os
 import sys
 import threading
 import time
@@ -20,8 +21,8 @@ DIARIZERS = {  # 키는 settings.DIAR_CHOICES 와 같아야 한다
 }
 
 
-ALREADY_RUNNING = ("eardrop-pc가 이미 실행 중입니다. 먼저 띄운 검은 창의 '로컬 화면' 주소를 브라우저로 여세요. "
-                   "다시 시작하려면 그 창을 닫은 뒤 실행하세요.")
+ALREADY_RUNNING = ("eardrop-pc가 이미 실행 중입니다. 열린 이어들어 창을 확인하세요. "
+                   "다시 시작하려면 기존 프로그램을 종료한 뒤 실행하세요.")
 
 
 class AlreadyRunning(RuntimeError):
@@ -169,9 +170,15 @@ class App:
 
 
 def main(argv=None) -> int:
+    # PyInstaller windowed 빌드에는 표준 출력 스트림이 없을 수 있다.
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w")
     ap = argparse.ArgumentParser(prog="eardrop_pc", description="eardrop 녹음 받기·회의록 만들기")
     ap.add_argument("--version", action="version", version=f"eardrop-pc {__version__}")
     ap.add_argument("--check-audio", metavar="WAV", help=argparse.SUPPRESS)
+    ap.add_argument("--desktop-smoke", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-browser", action="store_true", help="브라우저를 자동으로 열지 않음")
     ap.add_argument("--ui-port", type=int, default=None, help="로컬 화면 포트(기본: 설정값)")
     ap.add_argument("--new-cert", action="store_true",
@@ -190,12 +197,44 @@ def main(argv=None) -> int:
             print(f"audio decoder check failed: {exc}", file=sys.stderr)
             return 1
 
+    desktop_mode = sys.platform == "win32" and getattr(sys, "frozen", False) and not args.no_browser
     try:
         app = App(ui_port=args.ui_port, new_cert=args.new_cert)
     except AlreadyRunning as e:
-        print(str(e), flush=True)
+        if desktop_mode:
+            from .desktop import show_error
+            if not args.desktop_smoke:
+                show_error(str(e))
+        else:
+            print(str(e), flush=True)
         return 1
-    app.start()
+    except Exception as e:
+        if not desktop_mode:
+            raise
+        from .desktop import show_error
+        if not args.desktop_smoke:
+            show_error(f"이어들어 프로그램을 시작하지 못했습니다. ({type(e).__name__})")
+        return 1
+    try:
+        app.start()
+    except Exception as e:
+        if not desktop_mode:
+            raise
+        if not args.desktop_smoke:
+            from .desktop import show_error
+            show_error(f"서버를 시작하지 못했습니다. ({type(e).__name__})")
+        return 1
+    if desktop_mode:
+        from .desktop import run_window, show_error
+        try:
+            run_window(app.ui_url, smoke=args.desktop_smoke)
+        except Exception as e:
+            if not args.desktop_smoke:
+                show_error(f"프로그램 창을 열지 못했습니다. WebView2 설치 상태를 확인하세요. ({type(e).__name__})")
+            return 1
+        finally:
+            app.stop()
+        return 0
     print("eardrop PC 프로그램이 실행 중입니다. 끝내려면 Ctrl+C를 누르세요.", flush=True)
     print(f"  로컬 화면: {app.ui_url}", flush=True)
     for msg in (app.cert_error, app.ingest_error):
