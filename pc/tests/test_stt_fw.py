@@ -120,9 +120,11 @@ class FwTest(unittest.TestCase):
                 def transcribe(self, *a, **k):
                     return iter([]), SimpleNamespace(duration=1.0)
             fake = SimpleNamespace(WhisperModel=FakeWM)
-            with mock.patch.dict(sys.modules, {"faster_whisper": fake}):
+            with mock.patch.dict(sys.modules, {"faster_whisper": fake}), \
+                 mock.patch('eardrop_pc.stt.av_compat.configure') as configure:
                 FasterWhisperEngine("tiny", Path(c), "ko", 5).transcribe(
                     "a.wav", lambda x: None, lambda: False)
+            configure.assert_called_once_with()
             self.assertEqual(got["path"], str(good))
 
     def test_no_complete_snapshot_none_and_error(self):

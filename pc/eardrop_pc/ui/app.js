@@ -7,7 +7,7 @@
   function $(id) { return document.getElementById(id); }
 
   // ---- 상태 폴링: 처리·내려받기가 진행 중일 때만 1.5초마다 ----
-  var timer = null, wasBusy = null;
+  var timer = null, wasBusy = null, previousReceived = null;
 
   function statusText(st) {
     if (!st.running) return "대기 중";
@@ -29,6 +29,18 @@
       .then(function (r) { return r.json(); })
       .then(function (st) {
         var busy = !!(st.running || (st.download && st.download.running));
+        var rs = $("receive-status"), incoming = st.receive || [];
+        // Refresh the recording list once an upload finishes while this page is open.
+        var receivedCount = incoming.filter(function (r) { return r.state === "done"; }).length;
+        if (rs && previousReceived !== null && receivedCount > previousReceived) { location.reload(); return; }
+        previousReceived = receivedCount;
+        if (rs) {
+          rs.textContent = incoming.length ? incoming.slice(0, 3).map(function (r) {
+            var label = r.mode === "meeting" ? "회의" : "음성 메모";
+            var state = {receiving: "수신 중", interrupted: "전송 중단됨 · 재전송 대기", done: "수신 완료", failed: "수신 실패"}[r.state] || "대기";
+            return label + " · " + state + " · " + Math.round((r.received || 0) / 1048576 * 10) / 10 + " / " + Math.round((r.total || 0) / 1048576 * 10) / 10 + " MB";
+          }).join(" / ") : "수신 대기 중";
+        }
         var ws = $("worker-status"), bar = $("worker-bar");
         if (ws) ws.textContent = statusText(st);
         if (bar) bar.style.width = (st.running ? Math.round((Number(st.progress) || 0) * 100) : 0) + "%";
@@ -40,7 +52,7 @@
         // 끝나면 목록(상태·버튼)을 새로 그리기 위해 다시 불러온다
         if (wasBusy && !busy) { location.reload(); return; }
         wasBusy = busy;
-        if (busy) timer = setTimeout(poll, 1500);
+        if (busy || rs) timer = setTimeout(poll, 1500);
       }, function () {
         timer = setTimeout(poll, 5000);
       });

@@ -64,6 +64,7 @@ static void test_list_actions() {
 static void test_single_server_buttons() {
   UiMachine u;
   u.setDualServerButtons(false);
+  CHECK(act(u, 0, Btn::Boot, Gesture::Long).type == ActType::None);
   CHECK(act(u, 0, Btn::Boot, Gesture::Short).type == ActType::StartRecording);
   CHECK(act(u, 0, Btn::Pwr, Gesture::Short).type == ActType::OpenList);
   CHECK(u.state() == UiState::List);

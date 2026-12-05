@@ -22,6 +22,44 @@ _SHA = re.compile(r"[0-9a-fA-F]{64}")
 _UID = re.compile(r"[0-9a-f]{32}")
 
 
+class ReceiveStatus:
+    """Accepted uploads only; progress is transient and never contains credentials."""
+    def __init__(self, clock=time.monotonic, timeout=60):
+        self._clock, self._timeout = clock, timeout
+        self._lock = threading.Lock()
+        self._items = {}
+
+    def start(self, uid, mode, total, received, done):
+        with self._lock:
+            if len(self._items) >= 32 and uid not in self._items:
+                del self._items[min(self._items, key=lambda k: self._items[k]['updated'])]
+            self._items[uid] = {'mode': mode, 'total': total, 'received': received,
+                                'state': 'done' if done else 'receiving', 'updated': self._clock()}
+
+    def progress(self, uid, received):
+        with self._lock:
+            item = self._items.get(uid)
+            if item and item['state'] != 'done':
+                item.update(received=received, state='receiving', updated=self._clock())
+
+    def finish(self, uid, success):
+        with self._lock:
+            item = self._items.get(uid)
+            if item:
+                item.update(state='done' if success else 'failed', updated=self._clock())
+
+    def snapshot(self):
+        with self._lock:
+            now = self._clock()
+            out = []
+            for item in sorted(self._items.values(), key=lambda v: v['updated'], reverse=True):
+                row = {k: item[k] for k in ('mode', 'total', 'received', 'state')}
+                if row['state'] == 'receiving' and now - item['updated'] >= self._timeout:
+                    row['state'] = 'interrupted'
+                out.append(row)
+            return out
+
+
 class Ingest:
     """녹음기 업로드 수신(HTTP 없음). 진행 상태는 root/.partial/<upload_id>.json + .part 에 두고,
     완료되면 root/<mode>/<rid>.json·.wav 로 옮긴 뒤 진행 상태를 지운다. 완료된 건에 다시 온 start·PUT·finish 는
@@ -32,6 +70,7 @@ class Ingest:
         self.tokens = tokens
         self.library = library
         self._lock = threading.Lock()
+        self.receive_status = ReceiveStatus()
         self._clock = clock
         self._token_warned = None  # 마지막 경고 시각
         self._partial = self.root / ".partial"

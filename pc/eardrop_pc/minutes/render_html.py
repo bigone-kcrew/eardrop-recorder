@@ -233,6 +233,7 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
     if has_audio:
         o.append(f'<audio id="player" controls preload="metadata" '
                  f'src="{_e(audio_src)}"></audio>')
+        o.append('<label class="click-play"><input type="checkbox" id="click-play"> 발언 내용을 눌러 해당 부분 재생</label>')
     o.append("</header>")
 
     # 요약 카드
@@ -347,7 +348,7 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
         pending = [marker(k, markers[k]) for k in before.get(i, [])]
         if personal:
             o += pending
-            o.append(f'<div class="bubble paragraph" data-i="{i}" data-sp="" data-t="{_num(u.start)}">'
+            o.append(f'<div class="bubble paragraph" data-i="{i}" data-sp="" data-t="{_num(u.start)}" data-end="{_num(u.end)}">'
                      f'<input type="checkbox" class="sel" aria-label="문단 {i + 1} 선택">'
                      f'<div class="body">{time_el(u.start, fmt_time(u.start))}'
                      f'<p class="text" contenteditable="true" role="textbox" aria-label="문단 {i + 1} 교정" '
@@ -373,7 +374,7 @@ def render(m: Minutes, edits: "Optional[edits_mod.Edits]" = None,
         else:
             o += pending
         o.append(f'<div class="bubble {_sp_class(sp)}{color_cls(sp)}" data-i="{i}" '
-                 f'data-sp="{"" if sp is None else sp}" data-t="{_num(u.start)}">'
+                 f'data-sp="{"" if sp is None else sp}" data-t="{_num(u.start)}" data-end="{_num(u.end)}">'
                  f'<input type="checkbox" class="sel" aria-label="발언 {i + 1} 선택">'
                  f'<div class="body"><div class="meta">{who(sp)}'
                  f'{time_el(u.start, fmt_time(u.start))}</div>'

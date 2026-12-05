@@ -40,7 +40,7 @@ eardrop 자체 코드는 MIT 라이선스입니다(`LICENSE`). 이 문서는 ear
 | huggingface_hub | Apache-2.0 | PyPI 2.5.0 | 의존(PyPI `requires_dist`): click(BSD-3-Clause), filelock(MIT), fsspec(BSD-3-Clause), hf-xet(Apache-2.0), httpx2(BSD-3-Clause), packaging(Apache-2.0 OR BSD-2-Clause), pyyaml(MIT), tqdm(MPL-2.0 AND MIT, faster-whisper도 사용), typing-extensions(PSF-2.0). httpx2의 하위 의존(anyio, httpcore2, idna, truststore)의 라이선스는 **미확인** |
 | tokenizers | Apache-2.0 | PyPI 0.23.3 분류자 | |
 | onnxruntime | MIT | PyPI 1.32.0; GitHub microsoft/onnxruntime `MIT` | |
-| av (PyAV) | BSD-3-Clause | conda-forge `av` 18.1.0 | Windows 시험 빌드는 conda-forge 패키지를 사용합니다. `faster-whisper` 1.2.1과의 호환 때문에 18.1.0을 고정합니다. |
+| av (PyAV) | BSD-3-Clause | conda-forge `av` 19.0.2 | PC v0.2.1 Windows 빌드는 conda-forge 패키지를 사용하며, `faster-whisper` 1.2.1의 오디오 API 차이를 호환 처리합니다. 이전 v0.2.0 빌드는 18.1.0을 사용했습니다. |
 | FFmpeg (Windows 시험 빌드) | LGPL-3.0-or-later (`--enable-version3`) | conda-forge `ffmpeg` 9.0.2 LGPL 빌드의 DLL 구성 문자열 확인 | `--disable-gpl --enable-shared`로 빌드된 DLL이며 시험 압축본에서 x264·x265 DLL이 없는 것을 확인했습니다. FFmpeg와 함께 제공되는 LGPL 구성요소의 소스·패치·빌드 레시피와 라이선스 사본을 별도 제공해야 합니다. 사용자의 호환 DLL 교체와 수정 디버깅을 위한 리버스 엔지니어링을 제한하지 않습니다. 각 배포 빌드의 실제 의존성 및 나머지 라이선스 고지도 대조해야 합니다. |
 | cryptography | Apache-2.0 OR BSD-3-Clause | PyPI 51.0.1 | 의존: cffi(MIT-0), pycparser(BSD-3-Clause). 윈도우 휠에 OpenSSL(Apache-2.0)이 정적으로 들어 있는 것으로 알려져 있음(**미확인**) |
 | certifi | MPL-2.0 | PyPI 2026.11.20 | 수정하지 않고 그대로 포함 |

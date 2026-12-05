@@ -147,6 +147,8 @@ class DeviceUiTests(unittest.TestCase):
         code, raw = self.req("POST", "/tokens", {"label": "current", "mode": "personal", "host": self.ips[0]})
         self.assertEqual(code, 200)
         self.assertIn('id="device-server-form"', raw)
+        self.assertLess(raw.index('id="device-server-form"'), raw.index('data-copy="pair-text"'))
+        self.assertIn('직접 입력하기 (대안)', raw)
         self.assertIn('name="url" value="https://192.168.0.10:8443"', raw)
         self.assertIn('/static/device.js', raw)
         self.assertIn('id="device-fw-download"', raw)

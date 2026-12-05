@@ -48,7 +48,10 @@ bool play(const std::string& wavPath, int volume) {
   g_volume = volume;
   g_stop = false;
   g_playing = true;
-  xTaskCreatePinnedToCore(playTask, "play", 4096, nullptr, 2, nullptr, 1);
+  if (xTaskCreatePinnedToCore(playTask, "play", 4096, nullptr, 2, nullptr, 1) != pdPASS) {
+    g_playing = false;
+    return false;
+  }
   return true;
 }
 

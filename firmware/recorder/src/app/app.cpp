@@ -64,6 +64,7 @@ static const int kRecordCpuMhz = 160;
 static RTC_DATA_ATTR WifiState g_wifi = WifiState::Unknown;
 static bool g_housekeeping = false;  // 녹음으로 깨어났으면 정리·복구는 대기 상태가 될 때까지 미룬다
 static bool g_wasPlaying = false;
+static int g_playingIndex = -1;
 static int g_listPage = 0;
 static std::vector<SdFile> g_list;  // 최신순
 
@@ -225,7 +226,7 @@ static void draw_list_page() {
     times[n] = time_label(f.startEpoch, nowE);
     durs[n] = format_duration(f.size > 44 ? (uint32_t)((f.size - 44) / (g_cfg.sampleRate * 2)) : 0);
     const int state = storage_hal::is_conflict(f.path) ? 3 : (f.sent ? 0 : 1);
-    rows[n] = ListRow{is_meeting(f.path) ? 'm' : 'p', times[n].c_str(), durs[n].c_str(), state};
+    rows[n] = ListRow{is_meeting(f.path) ? 'm' : 'p', times[n].c_str(), durs[n].c_str(), state, i == g_playingIndex};
     n++;
   }
   static std::string stamp;
@@ -248,7 +249,12 @@ static void play_item(int n) {
   const auto idx = page_indices((int)g_list.size(), g_listPage);
   if (n < 1 || n > (int)idx.size()) return;
   feedback::beep(n);
-  if (playback_hal::play(g_list[idx[n - 1]].path, g_cfg.playVolume)) feedback::led_green();
+  if (playback_hal::play(g_list[idx[n - 1]].path, g_cfg.playVolume)) {
+    g_playingIndex = idx[n - 1];
+    g_wasPlaying = true;  // 아주 짧은 재생도 종료 화면을 예약한다
+    feedback::led_green();
+    draw_list_page();
+  }
 }
 
 static void write_activity() {
@@ -367,7 +373,7 @@ static void upload_task(void*) {
   vTaskDelete(nullptr);
 }
 
-// 직접 보낼 때의 진행 화면(약 1분마다): 진행 막대, 전송한 양, 속도, 남은 시간, 몇 번째 녹음
+// 전송 진행 화면(약 1분마다): 진행 막대, 전송한 양, 속도, 남은 시간, 몇 번째 녹음
 static void draw_upload_progress() {
   static char size[40], file[16], line[48];
   static std::string eta, rate;
@@ -402,18 +408,17 @@ static void start_upload(bool manual) {
   g_uploading = true;
   g_uploadDone = false;
   g_uploadManual = manual;
-  if (manual) {
-    g_ui.forceIdle();
-    g_progDone = g_progTotal = 0;
-    g_fileIdx = g_fileCount = 0;
-    draw_uploading(g_frame, texts::UploadingTitle, UploadView{-1, "", "", "", "", "", ""});  // 준비 중(해시 계산·연결)
-    show();
-    g_lastProgDraw = millis();
-  }
+  g_ui.forceIdle();
+  g_progDone = g_progTotal = 0;
+  g_fileIdx = g_fileCount = 0;
+  draw_uploading(g_frame, texts::UploadingTitle, UploadView{-1, "", "", "", "", "", ""});  // 준비 중(해시 계산·연결)
+  show();
+  g_lastProgDraw = millis();
   power_hal::set_cpu_mhz(160);  // Wi-Fi·TLS는 80MHz보다 160MHz가 안정적이고 빠르다
   if (xTaskCreatePinnedToCore(upload_task, "upload", 16384, nullptr, 2, nullptr, 0) != pdPASS) {
     g_uploading = false;
     power_hal::set_cpu_mhz(80);
+    redraw_idle();  // 전송 작업을 시작하지 못했으면 준비 화면을 남기지 않는다
   }
 }
 
@@ -792,13 +797,17 @@ void tick() {
     g_lastRecBattMs = now;
     check_recording_battery();
   }
-  if (g_uploading && g_uploadManual && g_ui.state() == UiState::Idle && g_progTotal > 0 && now - g_lastProgDraw >= 60000 && !display_hal::busy()) {
+  if (g_uploading && g_ui.state() == UiState::Idle && g_progTotal > 0 && now - g_lastProgDraw >= 60000 && !display_hal::busy()) {
     g_lastProgDraw = now;
     draw_upload_progress();  // 약 1분마다 진행 화면 갱신(갱신 한 번이 약 20초)
   }
 
   const bool playing = playback_hal::playing();
-  if (g_wasPlaying && !playing) feedback::led_off();  // 재생이 끝났을 때만 LED를 끈다(녹음 점멸·오류 표시를 건드리지 않는다)
+  if (g_wasPlaying && !playing) {
+    feedback::led_off();
+    g_playingIndex = -1;
+    if (g_ui.state() == UiState::List) draw_list_page();  // 정지·종료 시 재생 표시를 지운다
+  }
   g_wasPlaying = playing;
 
   if (g_uploadDone) {
@@ -810,8 +819,7 @@ void tick() {
         redraw_idle(g_uploadOk);  // 별도의 "전송 완료" 화면 대신 대기 화면에 "방금 N건 전송": 절전 중 오래 남는 화면이 쓸모 있게
         g_sleepAfterUpload = true;  // 끝나면 바로 절전(스펙 5.7.2)
       } else if (g_uploadNoNet || g_uploadFail > 0 || g_uploadConflict > 0) {
-        // 자동 전송이 실패해도 화면은 그대로 둔다(녹음 직후 대기 화면에 "전송 대기 N건"이 이미 보이고, 달라진 것이 없는데
-        // 다시 그리면 약 20초의 갱신과 배터리만 쓴다). 직접 보낸 경우에만 이유를 알려 준다.
+        // 전송이 끝났으므로 자동 전송 실패도 준비·진행 화면에서 벗어나야 한다.
         if (g_uploadManual && g_uploadPinFailure != PinFailure::None) {
           g_ui.forceIdle();
           draw_error_screen(pin_failure_text(g_uploadPinFailure), texts::PinCheckLine, ErrorIcon::Warning);
@@ -819,8 +827,8 @@ void tick() {
           g_ui.forceIdle();
           draw_pending(g_frame, count_pending(), g_cfg.dualServerButtons);
           show();
-        } else if (g_uploadManual || g_uploadOk > 0) {
-          redraw_idle();  // 일부만 올라갔거나 충돌 표시가 바뀌어 대기 건수가 달라졌다
+        } else {
+          redraw_idle();  // 전송 대기·충돌 상태를 다시 표시한다
         }
         g_lastInputMs = now - (300000 - 180000);  // 연결이 안 되면 3분 뒤 절전
       } else {

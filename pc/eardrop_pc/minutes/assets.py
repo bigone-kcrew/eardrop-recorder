@@ -28,6 +28,7 @@ h2{font-size:1rem;margin:0 0 10px}
 a.chip:hover{background:var(--hover)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--c);flex:none;display:inline-block}
 audio{width:100%;margin-top:14px;height:40px}
+.click-play{display:block;font-size:.875rem;margin:8px 0;color:var(--fg)}
 .info{margin-top:14px;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#fcfcfd}
 .info-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .info h2{font-size:.875rem;margin:0}
@@ -957,11 +958,26 @@ JS = r"""
       this.textContent = on ? "말풍선으로 보기" : "표로 보기";
     });
 
-    // 시각 클릭 → 오디오 이동
+    // 발언 클릭 재생은 그 발언의 끝에서 멈춘다. 시각 버튼은 기존처럼 계속 재생한다.
+    var playUntil = null;
+    if (player) player.addEventListener("timeupdate", function () {
+      if (playUntil !== null && player.currentTime >= playUntil) {
+        player.pause();
+        playUntil = null;
+      }
+    });
     document.addEventListener("click", function (ev) {
       var t = ev.target.closest && ev.target.closest("button.time, button.mtime");
+      var toggle = $("click-play");
+      if (!t && toggle && toggle.checked && ev.target.closest && ev.target.closest(".bubble .text")) {
+        if (window.getSelection && String(window.getSelection())) return;
+        t = ev.target.closest(".bubble");
+      }
       if (!t || !player) return;
-      player.currentTime = Number(t.getAttribute("data-t")) || 0;
+      var start = Number(t.getAttribute("data-t")) || 0;
+      var end = t.classList.contains("bubble") ? Number(t.getAttribute("data-end")) : 0;
+      playUntil = end > start ? end : null;
+      player.currentTime = start;
       var p = player.play();
       if (p && p.catch) p.catch(function () {});
     });

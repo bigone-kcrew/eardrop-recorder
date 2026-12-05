@@ -5,7 +5,7 @@ from .pages import e, layout, card, hidden_csrf
 def transfer_form(mode, url, token, fingerprint, csrf):
     fields = {"mode": mode, "url": url, "token": token, "pin": fingerprint}
     hidden = "".join(f'<input type="hidden" name="{e(k)}" value="{e(v)}">' for k, v in fields.items())
-    return card("PC에서 녹음기로 설정 보내기",
+    return card("PC에서 녹음기로 설정 보내기 (권장)",
                 '<p>이 화면을 열어 둔 채 녹음기를 설정 모드(BOOT+PWR 함께 3초)로 켜고, '
                 'PC의 Wi-Fi를 화면에 나온 EARDROP-XXXX로 바꾸세요. 암호도 기기 화면에 있습니다.</p>'
                 f'<p>보낼 주소: <strong>{e(url)}</strong> · 용도: {"음성 메모·강연" if mode == "personal" else "회의"}</p>'

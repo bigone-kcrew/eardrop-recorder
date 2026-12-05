@@ -152,16 +152,16 @@ std::string setup_page_html(const Config& c, const std::string& message, const s
     h += "<label>비밀번호</label><input name=\"np\" type=\"password\" maxlength=\"63\" placeholder=\"비밀번호 없는 Wi‑Fi면 비워 두세요\">";
     h += "<small>이미 저장된 이름을 다시 고르면 비밀번호만 바뀝니다(비워 두면 그대로).</small>";
   }
-  h += "</div><div class=\"card\"><h2 class=\"step\">② 녹음을 보낼 서버</h2><small>토큰은 다시 보이지 않아요. 칸을 비워 두면 기존 값이 유지됩니다.</small>";
-  h += "<h3>음성 메모 서버</h3>" + text_input("pu", c.personal.url, "https://...") + secret_input("pt") + pin_input("pp", c.personal.pin);
-  h += "<h3>회의 서버</h3>" + text_input("mu", c.meeting.url, "https://...") + secret_input("mt") + pin_input("mp", c.meeting.pin);
+  h += "</div><div class=\"card\"><h2 class=\"step\">② 버튼과 서버</h2>";
+  h += "<label for=buttons>버튼 방식</label><select id=buttons name=buttons>";
+  h += std::string("<option value=single") + (!c.dualServerButtons ? " selected" : "") + ">일반: BOOT 녹음 / PWR 목록</option>";
+  h += std::string("<option value=dual") + (c.dualServerButtons ? " selected" : "") + ">두 서버: BOOT 음성 메모 / PWR 회의</option></select>";
+  h += "<small>토큰은 다시 보이지 않아요. 칸을 비워 두면 기존 값이 유지됩니다.</small>";
+  h += "<h3 id=personal-server-title>녹음 서버 (두 서버 방식에서는 음성 메모)</h3>" + text_input("pu", c.personal.url, "https://...") + secret_input("pt") + pin_input("pp", c.personal.pin);
+  h += "<div id=meeting-server><h3>회의 서버 (두 서버 방식 전용)</h3>" + text_input("mu", c.meeting.url, "https://...") + secret_input("mt") + pin_input("mp", c.meeting.pin) + "</div>";
   h += "</div><div class=\"card\"><h2 class=\"step\">③ 저장</h2><details><summary>녹음·보관 기간·기기 이름 (보통은 그대로 두세요)</summary>";
   static const int gains[] = {0, 6, 12, 18, 24, 30, 36, 42};
   static const int rates[] = {16000, 32000, 48000};
-  h += "<h3>버튼 방식</h3><label for=buttons>녹음과 목록 조작</label><select id=buttons name=buttons>";
-  h += std::string("<option value=single") + (!c.dualServerButtons ? " selected" : "") + ">일반: BOOT 녹음 / PWR 목록</option>";
-  h += std::string("<option value=dual") + (c.dualServerButtons ? " selected" : "") + ">두 서버: BOOT 음성 메모 / PWR 회의</option></select>";
-  h += "<small>일반 방식의 녹음은 음성 메모 서버로 전송합니다.</small>";
   h += "<h3>녹음</h3><label>마이크 게인(dB)</label>" + select("gain", gains, 8, c.micGainDb);
   h += "<label>샘플레이트(Hz)</label>" + select("rate", rates, 3, (int)c.sampleRate);
   h += std::string("<label><input type=\"checkbox\" name=\"agc\" value=\"on\"") + (c.agc ? " checked" : "") + " style=\"width:auto\"> 자동 음량 조절(AGC)</label>";
@@ -170,6 +170,9 @@ std::string setup_page_html(const Config& c, const std::string& message, const s
        "<label>회의</label><input name=\"kdm\" type=\"number\" min=\"0\" max=\"3650\" value=\"" + std::to_string(c.keepDaysMeeting) + "\">";
   h += "<h3>기기 이름</h3>" + text_input("id", c.deviceId, "rec-01") + "</details>";
   h += "<p><button type=\"submit\">저장</button></p></div></form>";
+  h += "<script>(function(){var buttons=document.getElementById(\"buttons\"),meeting=document.getElementById(\"meeting-server\"),title=document.getElementById(\"personal-server-title\");"
+       "function update(){meeting.hidden=buttons.value!==\"dual\";title.textContent=buttons.value===\"dual\"?\"음성 메모 서버\":\"녹음을 보낼 서버\";}"
+       "buttons.addEventListener(\"change\",update);update();})()</script>";
   h += "<div id=\"recordings\"><h2>녹음 관리</h2>";
   if (!message.empty()) h += "<p class=\"msg\" role=\"status\">" + html_escape(message) + "</p>";
   if (!recs.empty()) {

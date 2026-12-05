@@ -125,6 +125,7 @@ class App:
             else:
                 why = f"인증서 파일을 읽지 못했습니다({type(e).__name__})."
             self.cert_error = "기기 수신을 끕니다. " + why
+        ingest = None
         if ctx is not None:
             ingest = _AutoIngest(self.data / "recordings", self.tokens, self.library, self._on_received)
             try:
@@ -136,7 +137,8 @@ class App:
         deps = UiDeps(library=self.library, get_settings=self.settings.get, set_settings=self.settings.set,
                       tokens=self.tokens, worker=self.worker, data_dir=self.data,
                       fingerprint=self.fingerprint, models_dir=self.models_dir, diarizers=DIARIZERS,
-                      alerts=lambda: [m for m in (self.cert_error, self.ingest_error) if m])
+                      alerts=lambda: [m for m in (self.cert_error, self.ingest_error) if m],
+                      receive_status=ingest.receive_status.snapshot if ingest else list)
         port = self.settings.get().ui_port if ui_port is None else ui_port
         try:
             self.ui_srv = make_ui_server(deps, port=port)
@@ -187,6 +189,8 @@ def main(argv=None) -> int:
 
     if args.check_audio:
         try:
+            from .stt.av_compat import configure
+            configure()
             from faster_whisper.audio import decode_audio
             samples = decode_audio(args.check_audio)
             if not len(samples):

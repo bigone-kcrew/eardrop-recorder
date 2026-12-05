@@ -12,7 +12,7 @@ Action UiMachine::onGesture(uint32_t nowMs, Btn b, Gesture g) {
         if (dualServerButtons_) { a.type = ActType::StartRecording; a.mode = Mode::Meeting; }
         else { a.type = ActType::OpenList; state_ = UiState::List; }
       }
-      else if (b == Btn::Boot && g == Gesture::Long) { a.type = ActType::OpenList; state_ = UiState::List; }
+      else if (b == Btn::Boot && g == Gesture::Long && dualServerButtons_) { a.type = ActType::OpenList; state_ = UiState::List; }
       else if (b == Btn::Pwr && g == Gesture::Long) { a.type = ActType::PowerOff; }
       break;
     case UiState::Recording:

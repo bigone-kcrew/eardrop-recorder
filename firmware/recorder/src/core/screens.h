@@ -33,6 +33,7 @@ struct ListRow {
   const char* time;
   const char* dur;
   int state;  // 0 완료, 1 대기, 2 전송중, 3 충돌(서버와 recording_id 충돌, SD에 보관)
+  bool playing = false;
 };
 enum class ErrorIcon { Sd, Battery, Warning };
 

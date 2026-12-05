@@ -2,7 +2,7 @@
 
 [통합 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/firmware-v0.4.0)에서 Windows EXE를 받을 수 있습니다. Windows CI에서 EXE 실행과 WAV 디코딩은 확인했지만 실제 PC와 기기 연결은 미검증입니다.
 
-공개 EXE의 재현 가능한 빌드 설정과 의존성 고지 수집 절차는 `.github/workflows/pc-windows.yml`을 참고하세요. conda-forge의 PyAV 18.1.0과 LGPL FFmpeg 9.0.2를 사용합니다. 아래 pip 가상환경 절차는 개발용이며, 공식 배포물과 다른 FFmpeg가 포함될 수 있습니다.
+공개 EXE의 재현 가능한 빌드 설정과 의존성 고지 수집 절차는 `.github/workflows/pc-windows.yml`을 참고하세요. PC v0.2.1 빌드는 conda-forge의 PyAV 19.0.2와 LGPL FFmpeg 9.0.2를 사용하도록 준비 중입니다. 이전 v0.2.0은 PyAV 18.1.0을 사용했습니다. 아래 pip 가상환경 절차는 개발용이며, 공식 배포물과 다른 FFmpeg가 포함될 수 있습니다.
 
 ## 준비
 - Windows 10/11 64비트

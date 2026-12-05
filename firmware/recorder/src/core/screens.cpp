@@ -204,10 +204,11 @@ void draw_list(Frame4& f, const ListRow* rows, int n, int total, const char* tim
     f.drawText(46, y + 12, rows[i].time, list_time_px(f, rows[i].time, rows[i].dur), Black);
     f.drawText(148, y + 12, rows[i].dur, 12, Black, Align::Right);
     const int stt = rows[i].state;
-    const char* st = stt == 1 ? "대기" : stt == 2 ? "전송 중" : stt == 3 ? "충돌" : "완료";
-    if (stt == 1 || stt == 2) f.fillRect(152, y + 3, 40, 18, Yellow);
+    const char* st = rows[i].playing ? "재생 중" : stt == 1 ? "대기" : stt == 2 ? "전송 중" : stt == 3 ? "충돌" : "완료";
+    if (rows[i].playing) f.fillRect(152, y + 3, 40, 18, Black);
+    else if (stt == 1 || stt == 2) f.fillRect(152, y + 3, 40, 18, Yellow);
     else if (stt == 3) f.fillRect(152, y + 3, 40, 18, Red);
-    f.drawText(172, y + 12, st, 12, stt == 3 ? White : Black, Align::Center);
+    f.drawText(172, y + 12, st, 12, rows[i].playing || stt == 3 ? White : Black, Align::Center);
   }
   f.drawLine(0, 182, 199, 182, Black);
   f.drawText(100, 191, dualServerButtons ? texts::ListHint : "PWR n번 재생 · BOOT 다음·2번 이전", 12, Black, Align::Center);

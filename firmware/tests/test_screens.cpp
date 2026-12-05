@@ -382,6 +382,20 @@ static void test_error_screens_red_header() {
   CHECK_EQ(a.missingGlyphs() + b.missingGlyphs() + c.missingGlyphs(), 0u);
 }
 
+static void test_list_playing_row_and_restore() {
+  ListRow rows[2] = {{'p', "09:10", "41:08", 1}, {'m', "08:52", "03:21", 0}};
+  Frame4 original, playing, restored;
+  draw_list(original, rows, 2, 2);
+  rows[1].playing = true;
+  draw_list(playing, rows, 2, 2);
+  CHECK(std::memcmp(original.data(), playing.data(), 10000) != 0);
+  CHECK_EQ(playing.missingGlyphs(), 0u);
+  CHECK(playing.get(153, 54) == Black);
+  rows[1].playing = false;
+  draw_list(restored, rows, 2, 2);
+  CHECK_EQ(std::memcmp(original.data(), restored.data(), 10000), 0);
+}
+
 int main() {
   test_idle_pending_band_yellow_only_when_pending();
   test_idle_clock_only_in_status_bar();
@@ -404,6 +418,7 @@ int main() {
   test_idle_sd_warning_is_yellow();
   test_idle_just_sent_text_fits();
   test_setup_screen_wording_fits();
+  test_list_playing_row_and_restore();
   test_list_screen();
   test_list_page_indicator_and_hint_fit();
   test_list_time_and_duration_never_overlap();

@@ -66,6 +66,10 @@ th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); vertical-ali
 th.nw, td.nw { white-space: nowrap; width: 1%; }
 th.act, td.act { white-space: nowrap; width: 1%; text-align: right; }
 td.act .btn + .btn { margin-left: 4px; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.record-action { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.record-action label { display: flex; align-items: center; gap: 6px; }
+.record-action select { width: auto; min-width: 110px; }
 tr:last-child td { border-bottom: 0; }
 .badge {
   display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px;

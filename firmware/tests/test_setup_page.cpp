@@ -269,6 +269,24 @@ static void test_fw_upload_check() {
 static void test_done_page() {
   CHECK(has(setup_done_html(), "charset=utf-8"));
 }
+static void test_server_fields_follow_button_mode() {
+  for (bool dual : {false, true}) {
+    Config c = cfg();
+    c.dualServerButtons = dual;
+    const std::string h = setup_page_html(c, "");
+    CHECK(h.find("id=buttons") < h.find("id=meeting-server"));
+    CHECK(has(h, "id=personal-server-title"));
+    CHECK(has(h, "id=meeting-server"));
+    CHECK(has(h, "name=buttons"));
+    CHECK(has(h, "name=\"pu\""));
+    CHECK(has(h, "name=\"mu\""));
+    CHECK(has(h, "meeting.hidden=buttons.value!==\"dual\""));
+    CHECK(has(h, "buttons.addEventListener(\"change\""));
+    CHECK(!has(h, "id=meeting-server hidden")); // JS 비활성화 시 두 서버 모두 접근 가능
+    CHECK(has(h, dual ? "value=dual selected" : "value=single selected"));
+  }
+}
+
 static void test_setup_names() {
   CHECK_EQ(setup_ssid(0x1234abcd), std::string("EARDROP-ABCD"));
   const std::string a = setup_password(0u, 0u), b = setup_password(123456789u, 987654321u), c = setup_password(0xFFFFFFFFu, 0xFFFFFFFFu);
@@ -309,6 +327,7 @@ int main() {
   test_forms_carry_session_token();
   test_fw_upload_check();
   test_done_page();
+  test_server_fields_follow_button_mode();
   test_setup_names();
   test_token_field_allows_long_tokens();
   return g_failures ? 1 : 0;

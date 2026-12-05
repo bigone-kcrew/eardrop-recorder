@@ -1,5 +1,6 @@
 """녹음기 업로드 HTTP(S) 어댑터. 검증·저장은 Ingest 가 하고, 여기서는 URL·본문·JSON 만 다룬다."""
 import json
+import logging
 import re
 import socket
 import ssl
@@ -99,11 +100,22 @@ def make_server(host, port, ingest, ctx, timeout=REQUEST_TIMEOUT):
             except ValueError:
                 return None
 
+        @staticmethod
+        def observe(method, *args):
+            # Status is diagnostic: a display failure must not break accepted uploads.
+            try:
+                getattr(ingest.receive_status, method)(*args)
+            except Exception:
+                logging.getLogger("eardrop_pc").exception("수신 상태 표시를 갱신하지 못했습니다")
+
         def do_start(self, mode):
             n = self.admit(mode, MAX_JSON)
             if n is None:
                 return
-            code, body = ingest.start(mode, self.token(), self.parse_json(self.read_exact(n)))
+            doc = self.parse_json(self.read_exact(n))
+            code, body = ingest.start(mode, self.token(), doc)
+            if code == 200:
+                self.observe("start", body["upload_id"], mode, int(doc["total_bytes"]), body["offset"], body["done"])
             self.reply(code, body)
 
         def do_finish(self, mode, uid):
@@ -113,6 +125,8 @@ def make_server(host, port, ingest, ctx, timeout=REQUEST_TIMEOUT):
             doc = self.parse_json(self.read_exact(n))
             sha = doc.get("sha256") if isinstance(doc, dict) else None
             code, body = ingest.finish(mode, self.token(), uid, sha)
+            if code in (200, 422):
+                self.observe("finish", uid, code == 200)
             self.reply(code, body)
 
         def do_put(self, mode, uid, q):
@@ -125,6 +139,8 @@ def make_server(host, port, ingest, ctx, timeout=REQUEST_TIMEOUT):
             except ValueError:
                 off = -1
             code, body = ingest.put(mode, self.token(), uid, off, raw)
+            if code == 200:
+                self.observe("progress", uid, body["received"])
             self.reply(code, body)
 
     class Server(ThreadingHTTPServer):

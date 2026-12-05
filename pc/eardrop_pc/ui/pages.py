@@ -96,7 +96,7 @@ def home(recs, status: dict, csrf: str) -> str:
                 selected = "meeting" if r.mode == "meeting" else "memo"
                 options = "".join(f'<option value="{key}"{" selected" if key == selected else ""}>{label}</option>'
                                   for key, label in (("memo", "음성 메모"), ("lecture", "강연"), ("meeting", "회의")))
-                act = (f'<form method="post" action="/process/{e(r.rid)}" class="inline js-post">'
+                act = (f'<form method="post" action="/process/{e(r.rid)}" class="record-action js-post">'
                        f'{hidden_csrf(csrf)}<label>문서 형식<select name="format">{options}</select></label>'
                        '<button type="submit">이것만 처리</button></form>')
             err = f'<div class="err">{e(r.error)}</div>' if r.error else ""
@@ -104,10 +104,10 @@ def home(recs, status: dict, csrf: str) -> str:
                 f'<tr><td>{e(fmt_date_ko(r.start_iso))}</td><td class="nw">{e(MODE_LABEL.get(r.mode, r.mode))}</td>'
                 f'<td class="nw">{e(_dur(r.duration_s))}</td><td class="nw">{badge(label, kind)}{err}</td>'
                 f'<td class="act">{act}</td></tr>')
-        table = ('<table><thead><tr><th>시작</th><th class="nw">구분</th><th class="nw">길이</th>'
+        table = ('<div class="table-scroll"><table><thead><tr><th>시작</th><th class="nw">구분</th><th class="nw">길이</th>'
                  '<th class="nw">상태</th><th class="act"></th></tr></thead>'
-                 f'<tbody>{"".join(rows)}</tbody></table>')
-    return layout("받은 녹음", f'<div class="grid home">{top}{summary}</div>' + card("목록", table), csrf, "/")
+                 f'<tbody>{"".join(rows)}</tbody></table></div>')
+    return layout("받은 녹음", card("기기 전송", '<p id="receive-status" aria-live="polite">수신 대기 중</p>') + f'<div class="grid home">{top}{summary}</div>' + card("목록", table), csrf, "/")
 
 
 def _status_text(st: dict) -> str:
@@ -307,10 +307,14 @@ def devices(tokens, ips, fingerprint: str, port: int, csrf: str, issued: str = "
     out = "".join(notice(a) for a in alerts if a)  # 인증서·수신 포트 문제(시작할 때 생김)
     out += notice(error) if error else ""
     if issued:
-        out += card("새 기기 설정값",
-                    '<p>아래 값은 <strong>지금 한 번만</strong> 보입니다. 이 화면을 열어 둔 채 아래 전송 안내를 따르세요.</p>'
+        # 준비한 토큰이 들어 있는 전송 폼을 수동 입력 안내보다 먼저 보여 준다.
+        out += device_panel
+        device_panel = ""
+        out += card("직접 입력하기 (대안)",
+                    '<p>PC에서 전송할 수 없으면 설정값을 복사해 휴대폰에서 직접 입력하세요. '
+                    '<strong>이 값은 지금 한 번만</strong> 보입니다.</p>'
                     f'<textarea id="pair-text" class="mono" rows="7" readonly>{e(issued)}</textarea>'
-                    '<div class="row"><button type="button" class="primary" data-copy="pair-text">기기 설정값 복사</button>'
+                    '<div class="row"><button type="button" data-copy="pair-text">기기 설정값 복사</button>'
                     '<span id="copy-msg" class="muted" aria-live="polite"></span></div>'
                     + _TRANSFER_STEPS, "hl")
 
@@ -322,8 +326,8 @@ def devices(tokens, ips, fingerprint: str, port: int, csrf: str, issued: str = "
              '<option value="meeting">회의</option></select></label>'
              f'<label>이 PC 주소<select name="host">{host_opts}</select></label>'
              '<div class="row"><button type="submit" class="primary">토큰 발급</button></div></form>'
-             '<p class="muted">녹음기 설정 페이지는 휴대폰에서 엽니다. 토큰을 발급하면 설정값 글을 '
-             '복사해 휴대폰으로 보낸 뒤 붙여 넣는 방법이 나옵니다.</p>')
+             '<p class="muted">발급 후 PC를 녹음기의 설정 Wi-Fi에 연결해 전송할 수 있습니다. '
+             '연결할 수 없으면 휴대폰으로 복사해 직접 입력할 수 있습니다.</p>')
     left = card("기기 추가", issue)
 
     if tokens:

@@ -56,6 +56,7 @@ class UiDeps:
     local_ips: Callable = pairing.local_ipv4
     device_client: Callable = DeviceClient
     firmware_download: Callable = download_release
+    receive_status: Callable = list
     alerts: Callable = list  # 시작할 때 생긴 인증서·수신 포트 문제(한국어 문장 목록)
 
 
@@ -381,6 +382,7 @@ def make_ui_server(deps: UiDeps, port: int = 0):
                 counts[r.status] = counts.get(r.status, 0) + 1
             st["counts"] = counts
             st["download"] = downloads.status()
+            st["receive"] = deps.receive_status()
             return st
 
         # ---- GET ----

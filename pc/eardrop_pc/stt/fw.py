@@ -21,6 +21,8 @@ class FasterWhisperEngine:
             raise RuntimeError(
                 f"모델 '{self.model_id}'이(가) 다운로드되지 않았습니다. "
                 "설정에서 모델을 먼저 다운로드해 주세요.")
+        from .av_compat import configure
+        configure()  # faster-whisper 1.2.1 / PyAV 19 호환
         from faster_whisper import WhisperModel  # 지연 import
         return WhisperModel(str(snap), device="cpu", compute_type="int8",
                             cpu_threads=self.threads,  # 0 = faster-whisper 기본값
