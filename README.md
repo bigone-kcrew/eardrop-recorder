@@ -63,14 +63,14 @@
 
 | 항목 | 상태 |
 |---|---|
-| 펌웨어 컴파일 | v0.4.0 소스를 실제 ESP32 코어 3.2.0으로 컴파일·링크 확인 |
-| 펌웨어 굽기(실제 보드) | 이전 버전에서 확인함(관리자 기기 1대). v0.4.0은 아직 |
+| 펌웨어 컴파일 | v0.4.1 소스를 실제 ESP32 코어 3.2.0으로 컴파일·링크 확인 |
+| 펌웨어 굽기(실제 보드) | 한 기기에서 SD로 v0.2.0 → v0.4.0 갱신 확인. v0.4.1은 아직 |
 | 기본 화면·녹음·LED | 확인함(관리자 기기 1대). 세부 항목은 [`docs/FIELD_CHECKLIST.md`](docs/FIELD_CHECKLIST.md) |
 | 펌웨어 호스트 테스트(`firmware/tests`), PC 프로그램 자동 테스트(리눅스) | 통과 |
 | 기기 → 공인 CA 인증서 서버 업로드 | 코드는 있음. 실제 서버로 장시간 시험은 아직 |
-| 기기 → eardrop-pc 업로드 | v0.4.0 소스에 인증서 지문 고정 TLS(F2) 구현, 컴파일·호스트 시험 통과. **실기기 연결은 미확인.** 공개 v0.3.0은 지원하지 않음 |
-| Windows EXE 시험 | 배포된 v0.2.0이 Windows CI에서 빌드·버전 확인·WAV 디코딩을 통과. 실제 기기 연결은 미확인 |
-| 실제 음성 STT·화자분리 품질·속도 | **아직 안 함** |
+| 기기 → eardrop-pc 업로드 | 한 기기에서 v0.4.0 설정 전송 및 녹음 3건의 PC 수신 확인. 지문 불일치 거부와 v0.4.1은 미확인 |
+| Windows EXE 시험 | v0.2.1 Windows CI에서 독립 창과 WAV·M4A 디코딩 통과. 실제 사용자 PC의 독립 창은 미확인 |
+| 실제 음성 STT·화자분리 품질·속도 | Linux CPU에서 실제 녹음 전사·화자 분리 실행. 정확도와 Windows EXE 실음성 처리는 미검증 |
 | 배터리 시간·대기 전류 | 미측정 |
 
 ## 구성
@@ -97,7 +97,7 @@ eardrop 코드는 [MIT](LICENSE)입니다. 함께 들어 있는 드라이버·�
 
 ## 다운로드
 
-[GitHub 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases)에서 펌웨어와 PC 프로그램을 내려받을 수 있습니다. 통합 킷 ZIP에는 펌웨어 v0.4.0과 Windows PC 프로그램 v0.2.0을 함께 담았습니다. 각 릴리즈의 파일 목록, 설치 방법과 검증 상태를 확인하세요. Windows 프로그램에 포함된 FFmpeg와 관련 라이브러리의 소스·빌드 레시피도 같은 릴리즈에서 내려받을 수 있습니다.
+[GitHub 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases)에서 펌웨어와 PC 프로그램을 내려받을 수 있습니다. 통합 킷 ZIP에는 함께 사용할 펌웨어와 Windows PC 프로그램을 담았습니다. 각 릴리즈의 파일 목록, 설치 방법과 검증 상태를 확인하세요. Windows 프로그램에 포함된 FFmpeg와 관련 라이브러리의 소스·빌드 레시피도 같은 릴리즈에서 내려받을 수 있습니다.
 
 새 기기의 USB 최초 설치와 기존 기기의 SD 갱신은 [펌웨어 설치 안내](docs/firmware-install.html)를 참고하세요. USB 최초 설치 도구는 실제 기기에서 아직 시험하지 못했습니다.
 
@@ -109,7 +109,7 @@ eardrop 코드는 [MIT](LICENSE)입니다. 함께 들어 있는 드라이버·�
 
 **eardrop** is a two-button voice recorder firmware for the Waveshare ESP32-S3-ePaper-1.54G board (4-color e-paper, ES8311 codec, microSD) plus **eardrop-pc**, a Windows companion that receives recordings and produces local speech-to-text transcripts and meeting minutes (faster-whisper, optional speaker diarization). Recordings are stored on the SD card and uploaded over HTTPS to a receiver you configure (spec: `docs/server-api.md`).
 
-**Status: alpha, partially verified.** Firmware v0.4.0 source compiles and links with the real ESP32 3.2.0 core. An earlier version was flashed and checked on a real board (basic UI, recording, LED). Certificate-pinned TLS (F2) for device → eardrop-pc upload is implemented and host-tested in v0.4.0, but has not been checked on hardware; the published v0.3.0 does not support it. The Windows CI build passed version and WAV decoding smoke tests; device integration and real STT/diarization have not been tested.
+**Status: alpha, partially verified.** Firmware v0.4.1 source compiles and links with the real ESP32 3.2.0 core. An earlier version was flashed and checked on a real board (basic UI, recording, LED). Certificate-pinned TLS (F2) for device → eardrop-pc upload is implemented and host-tested in v0.4.0, and three recordings were received on one device with v0.4.0; the published v0.3.0 does not support it. The Windows CI build passed version and WAV decoding smoke tests; v0.2.1 desktop UI has not been tested on a user PC. Local CPU STT and diarization ran on a real recording, but accuracy has not been evaluated.
 
 Privacy: local-first; an optional LLM endpoint, if configured, receives transcript text. Get consent before recording meetings.
 

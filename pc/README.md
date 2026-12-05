@@ -38,7 +38,7 @@ py -m eardrop_pc
 
 ### Windows EXE 실행
 
-[통합 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/firmware-v0.4.0)에서 Windows 킷 ZIP을 내려받습니다.
+[통합 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases)에서 Windows 킷 ZIP을 내려받습니다.
 
 1. 받은 통합 킷 ZIP을 원하는 폴더에 **압축 풀기**합니다. (zip 안에서 바로 실행하지 마세요.)
 2. 압축을 푼 `eardrop-pc` 폴더 안의 `eardrop-pc.exe`를 더블클릭합니다. v0.2.1은 프로그램 창이 열리며, 창을 닫으면 프로그램과 기기 녹음 수신이 종료됩니다. 이전 v0.2.0은 검은 창과 기본 브라우저를 사용합니다.
