@@ -162,7 +162,10 @@ static void test_page_lists_recordings_with_delete_form() {  // 설정 페이지
   CHECK(has(h, "전송 안 됨"));  // 지우면 서버에도 없는 녹음임을 알린다
   CHECK(has(h, "충돌"));
   CHECK(!has(h, "<b>x</b>"));    // 이스케이프
-  CHECK(has(h, "confirm("));     // 되돌릴 수 없으므로 확인창
+  CHECK(has(h, "id=\"recordings\""));
+  CHECK(has(h, "<summary>선택한 녹음 지우기</summary>"));
+  CHECK(has(h, "정말 지우기"));
+  CHECK(!has(h, "return confirm('선택한 녹음"));  // 캡티브 브라우저의 대화상자 없이 확인
   CHECK(!has(setup_page_html(cfg(), ""), "action=\"/delete\""));  // 녹음이 없으면 삭제 칸도 없다
 }
 static void test_delete_ids_only_accept_known_recordings() {  // 요청한 경로가 실제 목록에 있는 것만 지운다(경로 조작 차단)

@@ -15,6 +15,7 @@ struct IdleInfo {
   const char* lastText;  // 예: "마지막 08:52"
   const char* sdText;    // 예: "SD 14.7GB · 약 137시간" (format_capacity)
   bool sdWarn = false;   // 남은 공간 300MB 미만: 용량 줄을 노란 띠로
+  bool dualServerButtons = true;
   WifiState wifi = WifiState::Unknown;  // 상단 Wi-Fi 아이콘: Unknown=막대 3개 윤곽선, Ok=막대 3개(채움), Failed=막대 3개+빨간 사선
 };
 // 전송 중 화면에 보여 줄 값(약 1분마다 갱신). pct<0이면 아직 진행 정도를 모름(준비 중).
@@ -44,14 +45,15 @@ struct RecordingView {
   int markerCount;
   const char* warnTitle;
   const char* warnLine;
+  bool dualServerButtons = true;
 };
 void draw_recording(Frame4&, const RecordingView& v);
 void draw_uploading(Frame4&, const char* title, const UploadView& v);
 void draw_uploaded(Frame4&, int count);
-void draw_pending(Frame4&, int count);
+void draw_pending(Frame4&, int count, bool dualServerButtons = true);
 // 목록 줄의 시각 글자 크기(14 또는 12): 길이 글자(12px, 오른쪽 148 정렬)와 겹치지 않는 가장 큰 크기
 int list_time_px(const Frame4& f, const char* time, const char* dur);
-void draw_list(Frame4&, const ListRow* rows, int n, int total, const char* timeText = "", int page = 0, int pages = 1);  // 머리에 "09:35 기준 · 3/23쪽"  // 한 화면 최대 6줄
+void draw_list(Frame4&, const ListRow* rows, int n, int total, const char* timeText = "", int page = 0, int pages = 1, bool dualServerButtons = true);  // 머리에 "09:35 기준 · 3/23쪽"  // 한 화면 최대 6줄
 constexpr int kSetupQrX = 12, kSetupQrY = 36, kSetupQrScale = 3;  // QR 위치·확대(모듈 1개 = 3픽셀)
 void draw_setup(Frame4&, const char* ssid, const char* pass, const char* url);  // 설정 모드 안내
 void draw_error(Frame4&, const char* title, const char* line, ErrorIcon icon);  // line의 '\n'은 두 줄

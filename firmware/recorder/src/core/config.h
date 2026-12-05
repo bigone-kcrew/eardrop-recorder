@@ -18,6 +18,7 @@ struct Config {
   uint32_t sampleRate = 16000;
   int micGainDb = 36;
   bool agc = true;
+  bool dualServerButtons = true;
   int keepDays = 0, keepDaysMeeting = 0;  // 전송 완료본 보존 일수(0=끔, 개인/회의 따로)
   int playVolume = 70;  // 기기 재생 음량(10~100)
   std::string deviceId;
@@ -30,6 +31,7 @@ struct SetupForm {
   std::string personalUrl, personalToken, personalPin, meetingUrl, meetingToken, meetingPin, deviceId;
   int micGainDb = 36;
   bool agc = true;
+  bool dualServerButtons = true;
   uint32_t sampleRate = 16000;
   int keepDays = 0, keepDaysMeeting = 0;
 };

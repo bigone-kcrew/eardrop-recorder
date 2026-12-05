@@ -41,6 +41,50 @@ jobs:
       - name: Check packaging
         working-directory: pc
         run: conda run -n eardrop python -m unittest tests.test_packaging -v
+      - name: Collect installed package license notices
+        shell: pwsh
+        run: |
+          @'
+          import importlib.metadata as md
+          import json, pathlib, shutil, sys
+
+          root = pathlib.Path("pc/dist-licenses")
+          root.mkdir(parents=True, exist_ok=True)
+          report = {"conda": [], "python": []}
+          for meta_path in sorted((pathlib.Path(sys.prefix) / "conda-meta").glob("*.json")):
+              meta = json.loads(meta_path.read_text(encoding="utf-8"))
+              name = meta.get("name", meta_path.stem)
+              dest = root / "conda" / (name + "-" + meta.get("version", "unknown") + "-" + meta.get("build", "unknown"))
+              dest.mkdir(parents=True, exist_ok=True)
+              (dest / "package-metadata.json").write_text(json.dumps({k: meta.get(k) for k in ("name", "version", "build", "license", "license_family", "url")}, ensure_ascii=False, indent=2), encoding="utf-8")
+              source = pathlib.Path((meta.get("link") or {}).get("source", "")) / "info" / "licenses"
+              found = source.is_dir() and any(x.is_file() for x in source.rglob("*"))
+              if found:
+                  shutil.copytree(source, dest / "licenses", dirs_exist_ok=True)
+              report["conda"].append({"name": name, "version": meta.get("version"), "build": meta.get("build"), "license": meta.get("license"), "license_files_found": found})
+          for dist in md.distributions():
+              name = dist.metadata.get("Name", "unknown")
+              dest = root / "python" / (name.replace("/", "_").replace("\\", "_") + "-" + dist.version)
+              count = 0
+              for path in dist.files or []:
+                  parts = pathlib.PurePosixPath(str(path)).parts
+                  if any(part == ".." for part in parts):
+                      continue
+                  if not (parts[-1].upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE")) or "licenses" in parts):
+                      continue
+                  source = pathlib.Path(dist.locate_file(path))
+                  if source.is_file():
+                      target = dest.joinpath(*parts)
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(source, target)
+                      count += 1
+              report["python"].append({"name": name, "version": dist.version, "license_files": count})
+          (root / "manifest.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+          print("Conda packages:", len(report["conda"]), "without cached license files:", sum(not p["license_files_found"] for p in report["conda"]))
+          print("Python packages:", len(report["python"]), "without recorded license files:", sum(not p["license_files"] for p in report["python"]))
+          '@ | Set-Content -Encoding utf8 "$env:RUNNER_TEMP\collect-licenses.py"
+          conda run -n eardrop python "$env:RUNNER_TEMP\collect-licenses.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build Windows executable
         working-directory: pc
         shell: pwsh
@@ -65,6 +109,7 @@ jobs:
           $gpl = Get-ChildItem .\dist\eardrop-pc -Recurse -File | Where-Object { $_.Name -match '(?i)^(lib)?(x264|x265)(-|\.)' }
           if ($gpl) { throw "GPL codec DLLs found: $($gpl.Name -join ', ')" }
           Copy-Item ..\conda-packages.txt .\dist\eardrop-pc\
+          Copy-Item -Recurse .\dist-licenses .\dist\eardrop-pc\third-party-notices
           Compress-Archive -Path .\dist\eardrop-pc -DestinationPath .\eardrop-pc-windows-test.zip
       - uses: actions/upload-artifact@v7.0.2
         with:

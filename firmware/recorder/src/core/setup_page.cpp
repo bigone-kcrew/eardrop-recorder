@@ -21,7 +21,7 @@ std::string html_escape(const std::string& s) {
 }
 
 // 사용법(접이식). 버튼 규칙은 ui_state.cpp, 목록 안내는 texts.h와 같은 내용이어야 한다
-static std::string setup_manual_html() {
+static std::string setup_manual_html(bool dualServerButtons) {
   return "<details><summary>사용법 보기</summary>"
          "<h3>이 설정 페이지는?</h3><ul><li>설정 모드에서 <b>기기가 임시 Wi-Fi(EARDROP-XXXX)를 만들고, 폰이 그 Wi-Fi에 접속</b>해서 이 페이지를 연 것입니다. 이 Wi-Fi에는 인터넷이 없어요</li>"
          "<li>끝내려면 기기 버튼을 아무거나 누르세요. 5분 동안 아무것도 하지 않으면 저절로 끝납니다</li></ul>"
@@ -29,12 +29,16 @@ static std::string setup_manual_html() {
          "<li>목록은 설정 모드를 켤 때 한 번 찾은 것이에요. 방금 켠 핫스팟이 없으면 설정 모드를 다시 켜거나 '직접 입력'에 이름을 적으세요</li>"
          "<li>기기는 2.4GHz Wi‑Fi만 씁니다. 5GHz 전용 Wi‑Fi와, '호환성 극대화'를 끈 아이폰 핫스팟은 보이지 않아요</li>"
          "<li>지우려면 저장된 이름 옆 '삭제'에 체크하고 저장하세요</li></ul>"
-         "<h3>버튼</h3><ul>"
-         "<li><b>대기 중</b>: BOOT 짧게 = 음성 메모 녹음 시작, PWR 짧게 = 회의 녹음 시작, BOOT 길게 = 녹음 목록, PWR 길게 = 전원 끄기, BOOT와 PWR를 함께 3초 누르면 설정 모드</li>"
+         "<h3>버튼</h3><ul>" + std::string(dualServerButtons
+         ? "<li><b>대기 중</b>: BOOT 짧게 = 음성 메모, PWR 짧게 = 회의 녹음, BOOT 길게 = 목록, PWR 길게 = 전원 끄기</li>"
+         : "<li><b>대기 중</b>: BOOT 짧게 = 녹음, PWR 짧게 = 목록, PWR 길게 = 전원 끄기</li>") +
+         "<li>BOOT와 PWR를 함께 3초 누르면 설정 모드</li>"
          "<li><b>녹음 중</b>(개인·회의 같음): BOOT 짧게 = 정지(시작 후 3초는 무시), PWR 짧게 = 마커(중요 표시). 길게 누르기는 무시합니다</li>"
-         "<li><b>목록</b>: BOOT를 번호만큼 눌렀다가 잠깐 기다리면 그 녹음 재생(재생 중 아무 버튼 = 정지), PWR 한 번 = 다음 쪽, 두 번 = 이전 쪽, PWR 길게 = 지금 전송, BOOT 길게 = 돌아가기</li></ul>"
+         + std::string(dualServerButtons
+         ? "<li><b>목록</b>: BOOT를 번호만큼 눌러 재생, PWR 한 번 = 다음 쪽, 두 번 = 이전 쪽, PWR 길게 = 지금 전송, BOOT 길게 = 돌아가기</li></ul>"
+         : "<li><b>목록</b>: PWR을 번호만큼 눌러 재생, BOOT 한 번 = 다음 쪽, 두 번 = 이전 쪽, BOOT 길게 = 지금 전송, PWR 길게 = 돌아가기</li></ul>") +
          "<h3>LED와 소리</h3><ul><li>초록 느린 점멸(1초 주기) = 녹음 중, 빠른 점멸 = 배터리 부족 경고, 초록이 빠르게 3번 번쩍 = 마커가 찍힘(또는 오류), 초록 계속 켜짐 = 재생 중. USB를 꽂았을 때 보이는 빨간 불은 충전 표시등입니다</li>"
-         "<li>정지 비프 1번 = 정상, 2번 = 녹음 중 빠진 소리가 있었음</li></ul>"
+         "<li>녹음 시작은 낮은 음 다음 높은 음, 종료는 높은 음 다음 낮은 음으로 알려줍니다. 종료 후 추가 소리가 나면 녹음 중 빠진 소리가 있었던 것입니다</li></ul>"
          "<h3>화면</h3><ul><li>화면은 저절로 갱신되지 않습니다. '기준' 시각은 마지막으로 화면을 그린 때입니다</li>"
          "<li>노란 띠 = 전송 대기 또는 SD 남은 공간 300MB 미만. 목록의 칩: 대기 / 전송중 / 충돌 / 완료</li>"
          "<li>화면을 한 번 그리는 데 약 20초 걸립니다</li>"
@@ -120,7 +124,7 @@ std::string setup_page_html(const Config& c, const std::string& message, const s
     if (!status->cfgErr.empty()) h += row("설정 문제", status->cfgErr);
     h += "</table><p><a href=\"/log\">기기 기록(로그) 보기</a></p>";
   }
-  h += setup_manual_html();
+  h += setup_manual_html(c.dualServerButtons);
   const std::string hidden = tok.empty() ? std::string() : "<input type=\"hidden\" name=\"t\" value=\"" + html_escape(tok) + "\">";
   h += "<form method=\"post\" action=\"/save\">" + hidden;
   h += "<div class=\"card\"><h2 class=\"step\">① 이 기기가 쓸 Wi‑Fi</h2><small>녹음을 서버로 보낼 때 기기가 연결합니다. 위에 있는 것부터 먼저 연결해요.</small>";
@@ -154,6 +158,10 @@ std::string setup_page_html(const Config& c, const std::string& message, const s
   h += "</div><div class=\"card\"><h2 class=\"step\">③ 저장</h2><details><summary>녹음·보관 기간·기기 이름 (보통은 그대로 두세요)</summary>";
   static const int gains[] = {0, 6, 12, 18, 24, 30, 36, 42};
   static const int rates[] = {16000, 32000, 48000};
+  h += "<h3>버튼 방식</h3><label for=buttons>녹음과 목록 조작</label><select id=buttons name=buttons>";
+  h += std::string("<option value=single") + (!c.dualServerButtons ? " selected" : "") + ">일반: BOOT 녹음 / PWR 목록</option>";
+  h += std::string("<option value=dual") + (c.dualServerButtons ? " selected" : "") + ">두 서버: BOOT 음성 메모 / PWR 회의</option></select>";
+  h += "<small>일반 방식의 녹음은 음성 메모 서버로 전송합니다.</small>";
   h += "<h3>녹음</h3><label>마이크 게인(dB)</label>" + select("gain", gains, 8, c.micGainDb);
   h += "<label>샘플레이트(Hz)</label>" + select("rate", rates, 3, (int)c.sampleRate);
   h += std::string("<label><input type=\"checkbox\" name=\"agc\" value=\"on\"") + (c.agc ? " checked" : "") + " style=\"width:auto\"> 자동 음량 조절(AGC)</label>";
@@ -162,16 +170,22 @@ std::string setup_page_html(const Config& c, const std::string& message, const s
        "<label>회의</label><input name=\"kdm\" type=\"number\" min=\"0\" max=\"3650\" value=\"" + std::to_string(c.keepDaysMeeting) + "\">";
   h += "<h3>기기 이름</h3>" + text_input("id", c.deviceId, "rec-01") + "</details>";
   h += "<p><button type=\"submit\">저장</button></p></div></form>";
+  h += "<div id=\"recordings\"><h2>녹음 관리</h2>";
+  if (!message.empty()) h += "<p class=\"msg\" role=\"status\">" + html_escape(message) + "</p>";
   if (!recs.empty()) {
-    h += "<form method=\"post\" action=\"/delete\" onsubmit=\"return confirm('선택한 녹음을 지울까요? 되돌릴 수 없어요.')\">" + hidden;
-    h += "<h2>녹음 관리</h2><small>최근 녹음입니다. 전송이 끝난 것은 기기가 공간이 모자랄 때 알아서 지웁니다. '전송 안 됨'을 지우면 어디에도 남지 않아요.</small>";
+    h += "<form method=\"post\" action=\"/delete\">" + hidden;
+    h += "<small>최근 녹음입니다. 전송이 끝난 것은 기기가 공간이 모자랄 때 알아서 지웁니다. '전송 안 됨'을 지우면 어디에도 남지 않아요.</small>";
     for (const auto& r : recs) {
       const char* st = r.conflict ? "충돌" : (r.sent ? "전송 완료" : "전송 안 됨");
       h += "<label style=\"display:block;margin:6px 0\"><input type=\"checkbox\" name=\"d\" value=\"" + html_escape(r.id) + "\" style=\"width:auto\"> " + html_escape(r.label) + " · " + st +
            "</label> <a href=\"/rec?f=" + url_encode(r.id) + "\">받기</a>";
     }
-    h += "<p><button type=\"submit\">선택한 녹음 지우기</button></p></form>";
+    h += "<details><summary>선택한 녹음 지우기</summary><p>선택한 녹음을 지우면 되돌릴 수 없어요.</p>"
+         "<p><button type=\"submit\">정말 지우기</button></p></details></form>";
+  } else {
+    h += "<p>저장된 녹음이 없어요.</p>";
   }
+  h += "</div>";
   h += "<h2>펌웨어 올리기</h2><small>새 firmware.bin을 올려 기기를 갱신합니다. 잘못된 파일이면 기기가 안 켜질 수 있어 USB로 다시 굽어야 합니다. 배터리 3.8V 이상에서 하세요. "
        "PC에서 <code>sha256sum firmware.bin</code>(Windows: <code>certutil -hashfile firmware.bin SHA256</code>)으로 나온 64자리 값을 아래에 같이 적어야 올릴 수 있습니다.</small>"
        "<form method=\"post\" action=\"/fw" + (tok.empty() ? std::string() : "?t=" + url_encode(tok)) + "\" enctype=\"multipart/form-data\" onsubmit=\"return confirm('펌웨어를 갱신할까요?')\">"

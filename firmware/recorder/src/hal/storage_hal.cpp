@@ -66,6 +66,7 @@ bool load_config(Config& out, std::string& err, bool devHttp) {
   const char* cfgPath = (g_mounted && !SD_MMC.exists("/config.json") && SD_MMC.exists("/config.json.tmp")) ? "/config.json.tmp" : "/config.json";
   File f = g_mounted ? SD_MMC.open(cfgPath, FILE_READ) : File();
   if (!f) {
+    if (g_mounted && !SD_MMC.exists("/config.json") && !SD_MMC.exists("/config.json.tmp")) out.dualServerButtons = false;
     err = "config.json not found";
     ok = false;
   } else {
@@ -86,6 +87,7 @@ bool load_config(Config& out, std::string& err, bool devHttp) {
       out.sampleRate = doc["sample_rate"] | 16000;
       out.micGainDb = doc["mic_gain_db"] | 36;
       out.agc = doc["agc"] | true;
+      out.dualServerButtons = doc["dual_server_buttons"] | true;
       out.playVolume = doc["play_volume"] | 70;
       out.keepDays = doc["keep_days"] | 0;
       out.keepDaysMeeting = doc["keep_days_meeting"] | 0;
@@ -205,6 +207,7 @@ bool remove_recording(const std::string& p) {
   if (!g_mounted) return false;
   const std::string base = base_of(p);
   const bool ok = SD_MMC.remove(p.c_str());
+  if (!ok) return false;
   SD_MMC.remove((base + ".json").c_str());
   SD_MMC.remove((base + ".sent").c_str());
   SD_MMC.remove((base + ".sha").c_str());

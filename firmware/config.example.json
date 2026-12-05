@@ -9,6 +9,7 @@
   "sample_rate": 16000,
   "mic_gain_db": 36,
   "agc": true,
+  "dual_server_buttons": false,
   "play_volume": 70,
   "keep_days": 0,
   "keep_days_meeting": 0

@@ -97,6 +97,16 @@ static void test_idle_wifi_icon_only_in_its_region() {
   CHECK(u.textWidth("09:10 기준", 12) + 6 < 114);  // 시각 글자와 겹치지 않는다
   CHECK(170 - u.textWidth("100%", 12) >= 136);      // 배터리 % 글자와 겹치지 않는다
 }
+static void test_single_button_screens_fit() {
+  Frame4 f;
+  IdleInfo in = idle_info(0);
+  in.dualServerButtons = false;
+  draw_idle(f, in);
+  CHECK_EQ(f.missingGlyphs(), 0u);
+  draw_list(f, nullptr, 0, 0, "", 0, 1, false);
+  CHECK_EQ(f.missingGlyphs(), 0u);
+  CHECK(f.textWidth("PWR n번 재생 · BOOT 다음·2번 이전", 12) <= 196);
+}
 static void test_recording_screen_top_band_red() {
   Frame4 f;
   draw_recording(f, rec_view(Mode::Personal));
@@ -377,6 +387,7 @@ int main() {
   test_idle_clock_only_in_status_bar();
   test_idle_shows_sd_capacity_line();
   test_idle_wifi_icon_only_in_its_region();
+  test_single_button_screens_fit();
   test_recording_screen_top_band_red();
   test_recording_shows_elapsed_and_clock_info();
   test_list_and_upload_show_refresh_time();

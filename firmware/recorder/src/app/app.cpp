@@ -194,7 +194,7 @@ static void redraw_idle(int justSent = 0) {  // justSent>0이면 마지막 줄�
   static std::string sdText;
   const uint64_t sdFree = storage_hal::free_bytes();  // 느리므로 한 번만 읽는다
   sdText = format_capacity(sdFree, g_cfg.sampleRate);
-  draw_idle(g_frame, IdleInfo{pending, battery_percent(power_hal::battery_mv()), date, week, time, last, sdText.c_str(), sd_state(sdFree) != SdState::Ok, g_cfg.uploadEnabled ? g_wifi : WifiState::Unknown});
+  draw_idle(g_frame, IdleInfo{pending, battery_percent(power_hal::battery_mv()), date, week, time, last, sdText.c_str(), sd_state(sdFree) != SdState::Ok, g_cfg.dualServerButtons, g_cfg.uploadEnabled ? g_wifi : WifiState::Unknown});
   show();
   feedback::led_off();
   g_drawnDay = valid ? tm_to_epoch(t) / 86400 : 0;
@@ -230,11 +230,12 @@ static void draw_list_page() {
   }
   static std::string stamp;
   stamp = clock_text();
-  draw_list(g_frame, rows, n, (int)g_list.size(), stamp == "--:--" ? "" : stamp.c_str(), g_listPage, pages);
+  draw_list(g_frame, rows, n, (int)g_list.size(), stamp == "--:--" ? "" : stamp.c_str(), g_listPage, pages, g_cfg.dualServerButtons);
   show();
 }
 
 static void open_list() {
+  feedback::open_list_sound();  // 두 버튼 방식 모두 목록 진입을 소리로 알린다
   g_list = storage_hal::scan();
   std::sort(g_list.begin(), g_list.end(), [](const SdFile& a, const SdFile& b) { return a.startEpoch > b.startEpoch; });
   g_listPage = 0;
@@ -433,7 +434,7 @@ static void draw_recording_now() {
   info = std::string(texts::StartWord) + " " + g_rec.startText + texts::Separator + clock_text() + texts::AsOf;
   const char* warnTitle = g_recBattLevel == BattLevel::Ok ? nullptr : texts::BatteryWarnTitle;
   const char* warnLine = g_recBattLevel == BattLevel::Critical ? texts::BatteryWarnCritical : (g_recBattLevel == BattLevel::Low ? texts::BatteryWarnLow : nullptr);
-  draw_recording(g_frame, RecordingView{g_rec.mode, elapsed.c_str(), info.c_str(), (int)recorder_hal::markerCount(), warnTitle, warnLine});
+  draw_recording(g_frame, RecordingView{g_rec.mode, elapsed.c_str(), info.c_str(), (int)recorder_hal::markerCount(), warnTitle, warnLine, g_cfg.dualServerButtons});
   show();
 }
 
@@ -491,7 +492,8 @@ static void start_recording(Mode mode) {
   g_rec.meta.agcOn = g_cfg.agc;
   g_rec.meta.micGainDb = g_cfg.micGainDb;
   g_rec.meta.fwVersion = FW_VERSION;
-  feedback::led_green();  // 시작 피드백은 LED(비프는 코덱을 열어 시작이 늦어진다). 정지할 때 비프
+  feedback::led_green();
+  feedback::recording_start_sound();  // 안내음이 끝난 다음 마이크를 연다.
   if (!recorder_hal::start(g_rec.wavPath, g_cfg.sampleRate, g_cfg.micGainDb, g_cfg.agc, freeBytes)) {
     draw_error_screen(texts::SdMissing, texts::CannotRecord, ErrorIcon::Sd);
     return;
@@ -525,7 +527,7 @@ static void stop_recording(bool lowBattery = false) {
   storage_hal::write_meta(g_rec.base, g_rec.meta);
   logev("rec stop " + g_rec.base + " dur=" + std::to_string(r.durationS) + " dropped=" + std::to_string(r.droppedBytes) + (r.sdFull ? " sdfull" : "") + (r.sdError ? " sderr" : "") + (lowBattery ? " lowbatt" : ""));
   write_activity();
-  feedback::beep(r.droppedBytes > 0 ? 2 : 1);  // 두 번 = 녹음 중 빠진 샘플이 있었다(메타·로그에 dropped_bytes)
+  feedback::recording_stop_sound(r.droppedBytes > 0);  // 샘플이 빠졌다면 종료음 뒤에 경고음을 덧붙인다.
   g_lastInputMs = millis();
   if (lowBattery) {  // 배터리가 바닥나기 전에 파일을 마무리했다: 알리고 끈다(전송·정리는 하지 않는다)
     draw_error_screen(texts::BatteryLow, texts::BatteryStopped, ErrorIcon::Battery);
@@ -660,6 +662,7 @@ static void enter_setup_mode() {
     storage_hal::load_config(g_cfg, g_cfgErr, kDevHttp);  // 재시작하지 않고 SD의 새 설정을 다시 읽는다(배터리 전원 유지 핀 문제 방지)
     logev("setup saved");
   }
+  g_ui.setDualServerButtons(g_cfg.dualServerButtons);
   power_hal::set_cpu_mhz(80);
   write_activity();  // 설정을 만진 것도 사용 기록(폰 시각으로 시계가 크게 바뀌어도 7일 규칙이 바로 걸리지 않게)
   g_awaitRelease = true;
@@ -703,6 +706,7 @@ void begin() {
   g_state.bootNo++;
   if (power_hal::wake_cause() == WakeCause::PowerOn) fwupdate_hal::try_sd_update(power_hal::battery_mv());  // 파일이 있을 때만 동작
   storage_hal::load_config(g_cfg, g_cfgErr, kDevHttp);
+  g_ui.setDualServerButtons(g_cfg.dualServerButtons);
   display_hal::begin();
   const WakeCause c = power_hal::wake_cause();
   logev(std::string("boot ") + FW_VERSION + " wake=" + std::to_string((int)c));
@@ -722,20 +726,23 @@ void begin() {
     }
     if (g_seenBoot || g_seenPwr) {  // 화면을 갱신하는 동안 버튼을 눌렀다면 잠들지 않고 녹음을 시작한다
       g_awaitRelease = digitalRead(hw::kBtnBoot) == LOW || digitalRead(hw::kBtnPwr) == LOW;
-      start_recording(g_seenBoot ? Mode::Personal : Mode::Meeting);
+      if (!g_seenBoot && !g_cfg.dualServerButtons) handle(g_ui.onGesture(millis(), Btn::Pwr, Gesture::Short));
+      else start_recording(g_seenBoot ? Mode::Personal : Mode::Meeting);
       g_housekeeping = true;
       return;
     }
     if (digitalRead(hw::kBtnBoot) == LOW || digitalRead(hw::kBtnPwr) == LOW) {  // 화면 갱신이 없던 날에도 지금 눌려 있으면 녹음을 시작한다
       g_awaitRelease = true;
-      start_recording(digitalRead(hw::kBtnBoot) == LOW ? Mode::Personal : Mode::Meeting);
+      if (digitalRead(hw::kBtnBoot) != LOW && !g_cfg.dualServerButtons) handle(g_ui.onGesture(millis(), Btn::Pwr, Gesture::Short));
+      else start_recording(digitalRead(hw::kBtnBoot) == LOW ? Mode::Personal : Mode::Meeting);
       g_housekeeping = true;
       return;
     }
     power_hal::deep_sleep(24 * 3600);
   }
   if (c == WakeCause::Boot || c == WakeCause::Pwr) {
-    start_recording(c == WakeCause::Boot ? Mode::Personal : Mode::Meeting);  // 깨운 즉시 녹음
+    if (c == WakeCause::Pwr && !g_cfg.dualServerButtons) handle(g_ui.onGesture(millis(), Btn::Pwr, Gesture::Short));
+    else start_recording(c == WakeCause::Boot ? Mode::Personal : Mode::Meeting);
     storage_hal::write_state(g_state);
     g_housekeeping = true;  // 파일 목록 훑기는 녹음이 끝난 뒤에
   } else {
@@ -810,7 +817,7 @@ void tick() {
           draw_error_screen(pin_failure_text(g_uploadPinFailure), texts::PinCheckLine, ErrorIcon::Warning);
         } else if (g_uploadManual && g_uploadNoNet) {
           g_ui.forceIdle();
-          draw_pending(g_frame, count_pending());
+          draw_pending(g_frame, count_pending(), g_cfg.dualServerButtons);
           show();
         } else if (g_uploadManual || g_uploadOk > 0) {
           redraw_idle();  // 일부만 올라갔거나 충돌 표시가 바뀌어 대기 건수가 달라졌다

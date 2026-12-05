@@ -16,6 +16,7 @@ struct Action {
 
 class UiMachine {
  public:
+  void setDualServerButtons(bool enabled) { dualServerButtons_ = enabled; }
   Action onGesture(uint32_t nowMs, Btn b, Gesture g);
   void onRecordingStarted(uint32_t nowMs);  // 앱이 녹음 시작을 확인했을 때
   void onRecordingStopped();
@@ -23,6 +24,7 @@ class UiMachine {
   UiState state() const { return state_; }
 
  private:
+  bool dualServerButtons_ = true;
   UiState state_ = UiState::Idle;
   uint32_t startedAt_ = 0;
 };

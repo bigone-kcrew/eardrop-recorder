@@ -131,6 +131,7 @@ Result run(Config& cfg, bool devHttp, const std::function<void(const char*, cons
     f.deviceId = arg("id");
     f.micGainDb = server.arg("gain").toInt();
     f.agc = server.hasArg("agc");
+    f.dualServerButtons = !server.hasArg("buttons") ? cfg.dualServerButtons : arg("buttons") == "dual";
     f.keepDays = server.arg("kd").toInt();
     f.keepDaysMeeting = server.arg("kdm").toInt();
     f.sampleRate = (uint32_t)server.arg("rate").toInt();
@@ -158,8 +159,11 @@ Result run(Config& cfg, bool devHttp, const std::function<void(const char*, cons
     for (int i = 0; i < server.args(); i++)
       if (std::string(server.argName(i).c_str()) == "d") ids.push_back(std::string(server.arg(i).c_str()));
     const int n = hooks && hooks->remove ? hooks->remove(ids) : 0;
-    message = std::to_string(n) + "개를 지웠어요";
-    server.sendHeader("Location", "/");
+    message = ids.empty() ? "지울 녹음을 먼저 선택해 주세요" :
+              n == 0 ? "녹음을 지우지 못했어요. 목록과 SD카드를 확인해 주세요" :
+              n < (int)ids.size() ? std::to_string(n) + "개를 지웠지만 일부는 지우지 못했어요. 목록과 SD카드를 확인해 주세요" :
+              std::to_string(n) + "개를 지웠어요";
+    server.sendHeader("Location", "/#recordings");
     server.send(303, "text/plain", "");
   });
   server.on("/rec", HTTP_GET, [&]() {  // 녹음 받기(목록에 있는 것만)

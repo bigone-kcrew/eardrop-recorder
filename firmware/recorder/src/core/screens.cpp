@@ -76,12 +76,13 @@ void draw_idle(Frame4& f, const IdleInfo& in) {
   const int x0 = (200 - (dw + 6 + ww)) / 2;
   f.drawText(x0, 50, in.dateText, 48, Black);
   f.drawText(x0 + dw + 6, 60, in.weekText, 24, Black);
-  const char* labels[2] = {"음성 메모", "회의 녹음"};
+  const char* labels[2] = {in.dualServerButtons ? "음성 메모" : "녹음 시작", in.dualServerButtons ? "회의 녹음" : "녹음 목록"};
   const char* keys[2] = {"BOOT", "PWR"};
   for (int i = 0; i < 2; i++) {
     const int y = 84 + i * 28;
     f.drawRect(10, y, 181, 25, Black);
-    f.fillCircle(24, y + 12, 6, Red);
+    if (i == 1 && !in.dualServerButtons) f.drawRect(18, y + 6, 12, 12, Black);
+    else f.fillCircle(24, y + 12, 6, Red);
     f.drawText(40, y + 13, labels[i], 16, Black);
     const int w = f.textWidth(keys[i], 12) + 8;
     chip(f, 188 - 8 - w, y + 4, keys[i], Black, White, 12);
@@ -104,7 +105,7 @@ void draw_recording(Frame4& f, const RecordingView& v) {
   f.fillRect(0, 0, 200, 63, Red);
   f.fillCircle(23, 31, 11, White);
   f.drawText(44, 31, "녹음 중", 24, White);
-  f.drawText(188, 31, v.mode == Mode::Personal ? "개인" : "회의", 20, White, Align::Right);
+  if (v.dualServerButtons) f.drawText(188, 31, v.mode == Mode::Personal ? "개인" : "회의", 20, White, Align::Right);
   f.drawText(10, 78, "경과", 12, Black);
   f.drawText(10, 102, v.elapsedText, 48, Black);
   f.drawText(190, 90, "마커", 12, Black, Align::Right);
@@ -163,7 +164,7 @@ void draw_uploaded(Frame4& f, int count) {
   f.drawText(100, 180, "서버가 받았어요", 12, Black, Align::Center);
 }
 
-void draw_pending(Frame4& f, int count) {
+void draw_pending(Frame4& f, int count, bool dualServerButtons) {
   f.clear(White);
   warning_triangle(f, 100, 28, 106, 50, true);
   char b[32];
@@ -171,7 +172,7 @@ void draw_pending(Frame4& f, int count) {
   f.drawText(100, 130, b, 20, Black, Align::Center);
   f.drawText(100, 154, "Wi-Fi를 찾지 못했어요", 14, Black, Align::Center);
   f.fillRect(0, 172, 200, 28, Black);
-  f.drawText(100, 186, "핫스팟을 켜고 목록에서 PWR 길게", 12, White, Align::Center);
+  f.drawText(100, 186, dualServerButtons ? "핫스팟을 켜고 목록에서 PWR 길게" : "핫스팟을 켜고 목록에서 BOOT 길게", 12, White, Align::Center);
 }
 
 int list_time_px(const Frame4& f, const char* time, const char* dur) {
@@ -179,7 +180,7 @@ int list_time_px(const Frame4& f, const char* time, const char* dur) {
   return f.textWidth(time, 14) <= avail ? 14 : 12;
 }
 
-void draw_list(Frame4& f, const ListRow* rows, int n, int total, const char* timeText, int page, int pages) {
+void draw_list(Frame4& f, const ListRow* rows, int n, int total, const char* timeText, int page, int pages, bool dualServerButtons) {
   f.clear(White);
   f.fillRect(0, 0, 200, 22, Black);
   f.drawText(8, 12, "녹음 목록", 14, White);
@@ -209,7 +210,7 @@ void draw_list(Frame4& f, const ListRow* rows, int n, int total, const char* tim
     f.drawText(172, y + 12, st, 12, stt == 3 ? White : Black, Align::Center);
   }
   f.drawLine(0, 182, 199, 182, Black);
-  f.drawText(100, 191, texts::ListHint, 12, Black, Align::Center);
+  f.drawText(100, 191, dualServerButtons ? texts::ListHint : "PWR n번 재생 · BOOT 다음·2번 이전", 12, Black, Align::Center);
 }
 
 void draw_error(Frame4& f, const char* title, const char* line, ErrorIcon icon) {

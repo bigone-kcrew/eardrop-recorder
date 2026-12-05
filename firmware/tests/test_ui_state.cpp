@@ -61,6 +61,19 @@ static void test_list_actions() {
   CHECK(u.state() == UiState::Idle);
 }
 
+static void test_single_server_buttons() {
+  UiMachine u;
+  u.setDualServerButtons(false);
+  CHECK(act(u, 0, Btn::Boot, Gesture::Short).type == ActType::StartRecording);
+  CHECK(act(u, 0, Btn::Pwr, Gesture::Short).type == ActType::OpenList);
+  CHECK(u.state() == UiState::List);
+  CHECK(act(u, 0, Btn::Pwr, Gesture::Short).type == ActType::SelectItem);
+  CHECK(act(u, 0, Btn::Boot, Gesture::Short).type == ActType::PageKey);
+  CHECK(act(u, 0, Btn::Boot, Gesture::Long).type == ActType::SendNow);
+  CHECK(act(u, 0, Btn::Pwr, Gesture::Long).type == ActType::CloseList);
+  CHECK(act(u, 0, Btn::Pwr, Gesture::Long).type == ActType::PowerOff);
+}
+
 static void test_force_idle_from_list() {  // I10: 목록에서 다른 화면이 그려졌다면 상태도 대기로
   UiMachine u;
   act(u, 0, Btn::Boot, Gesture::Long);  // 목록 열기
@@ -114,6 +127,7 @@ int main() {
   test_marker_allowed_in_first_3_seconds();
   test_recording_stopped_returns_idle();
   test_list_actions();
+  test_single_server_buttons();
   test_force_idle_from_list();
   test_force_idle_does_not_end_recording();
   test_press_counter();

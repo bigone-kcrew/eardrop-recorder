@@ -24,6 +24,17 @@ static void test_missing_config_defaults_record_only() {
   CHECK(!c.uploadEnabled);
   CHECK(!c.deviceId.empty());
 }
+static void test_button_mode_persists_and_legacy_defaults() {
+  Config old;
+  CHECK(old.dualServerButtons);
+  SetupForm f;
+  f.dualServerButtons = false;
+  Config single = apply_form(old, f);
+  CHECK(!single.dualServerButtons);
+  CHECK(has(config_to_json(single), "\"dual_server_buttons\":false"));
+  f.dualServerButtons = true;
+  CHECK(apply_form(single, f).dualServerButtons);
+}
 static void test_good_config_enables_upload() {
   Config c = good();
   std::string err;
@@ -161,7 +172,7 @@ static void test_config_to_json_exact() {
   const std::string want =
       "{\"device_id\":\"rec-01\",\"wifi\":[{\"ssid\":\"home\",\"pass\":\"pw\"},{\"ssid\":\"phone\",\"pass\":\"\"}],"
       "\"personal\":{\"url\":\"https://a/x\",\"token\":\"T1\",\"pin\":\"\"},\"meeting\":{\"url\":\"https://b/y\",\"token\":\"T2\",\"pin\":\"\"},"
-      "\"sample_rate\":32000,\"mic_gain_db\":42,\"agc\":false,\"play_volume\":70,\"keep_days\":0,\"keep_days_meeting\":0}";
+      "\"sample_rate\":32000,\"mic_gain_db\":42,\"agc\":false,\"dual_server_buttons\":true,\"play_volume\":70,\"keep_days\":0,\"keep_days_meeting\":0}";
   CHECK_EQ(config_to_json(c), want);
 }
 static Config current_cfg() {
@@ -399,6 +410,7 @@ int main() {
   test_apply_form_numbers_and_device_id();
   test_form_result_is_validated_like_config();
   test_missing_config_defaults_record_only();
+  test_button_mode_persists_and_legacy_defaults();
   test_good_config_enables_upload();
   test_play_volume_defaults_and_clamps();
   test_keep_days_default_off_and_range();

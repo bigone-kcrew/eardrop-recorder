@@ -2,36 +2,62 @@
 
 # 이어들어 녹음기 (Eardrop)
 
-**버튼 두 개로 담고, 글로 이어 보는 음성 기록 도구.** 음성 메모·강연·회의를 녹음하고 글로 옮기는 데 쓰는 **ESP32-S3 전자종이 음성 녹음기 펌웨어**와 **윈도우 프로그램(eardrop-pc)** 입니다. 음성 메모·강연은 시간순 본문으로, 회의는 화자별 대화 형식으로 정리합니다. 실제 음성 인식 품질과 윈도우 실행은 아직 검증하지 않았습니다.
+**버튼 두 개로 담고, 글로 이어 보는 음성 기록 도구.** 음성 메모·강연·회의를 녹음하고 글로 옮기는 데 쓰는 **ESP32-S3 전자종이 음성 녹음기 펌웨어**와 **윈도우 프로그램(eardrop-pc)** 입니다. 음성 메모·강연은 시간순 본문으로, 회의는 대화 형식으로 정리합니다. 화자 구분은 선택 사항입니다. 실제 음성 인식 품질과 일반 사용자 환경에서의 전체 사용 과정은 아직 검증하지 않았습니다.
 
 - 하드웨어: [Waveshare ESP32-S3-ePaper-1.54G](https://github.com/waveshareteam/ESP32-S3-ePaper-1.54G) (1.54인치 4색 전자종이, ES8311 코덱·마이크, microSD, RTC, 배터리)
-- 녹음은 두 종류입니다: **음성 메모**(BOOT 버튼)와 **회의**(PWR 버튼). 녹음은 SD카드에 WAV로 저장되고, Wi‑Fi가 되면 용도별로 설정한 수신 서버(HTTPS)로 올라갑니다.
-- 강연은 **음성 메모** 모드로 녹음할 수 있습니다. 별도 강연 모드는 없으며, PC의 화자 구분은 기본으로 꺼져 있습니다.
+- 녹음은 SD카드에 WAV로 저장되고, Wi‑Fi가 되면 설정한 수신 서버(HTTPS)로 올라갑니다. 기본 버튼 방식에서는 BOOT로 녹음하고 PWR로 목록을 엽니다. 일반 녹음은 음성 메모 서버로 전송됩니다.
+- 강연은 **일반 녹음**으로 기록할 수 있습니다. 별도 강연 모드는 없으며, PC의 화자 구분은 기본으로 꺼져 있습니다.
 - 수신 쪽은 직접 만든 서버(규격: [`docs/server-api.md`](docs/server-api.md))이거나 eardrop-pc 입니다.
 
 ## 화면
 
-![녹음기 화면: 대기, 녹음 중, 전송 중, 목록, 설정 QR, 전송 완료](docs/images/device-screens.png)
+녹음기 화면과 PC 화면은 아래에서 펼쳐 볼 수 있습니다. 화면 이미지는 개발 코드로 만든 예시이며 실제 기기의 색이나 음성 인식 결과와 다를 수 있습니다.
 
-*녹음기 화면(왼쪽 위부터 대기, 녹음 중, 전송 중, 목록, 설정 QR, 전송 완료). 펌웨어의 화면 그리기 코드를 PC에서 돌려 만든 **호스트 렌더링**이고 내용은 예시입니다. 실제 전자종이의 색과 대비는 다릅니다. 실기 사진은 추후 추가합니다.*
+<details>
+<summary>녹음기 화면 보기</summary>
 
-### 기기에 접속한 설정 화면
+<img src="docs/images/device-screens.png" alt="녹음기 화면: 대기, 녹음 중, 전송 중, 목록, 설정 QR, SD 카드 없음" width="640">
 
-기기에서 BOOT와 PWR를 함께 3초 눌러 설정 모드를 켜고, 휴대폰이나 PC를 화면에 나온 `EARDROP-XXXX` Wi-Fi에 연결한 뒤 `192.168.4.1`을 열면 다음 설정 화면이 나타납니다.
+펌웨어 화면 그리기 코드로 생성한 예시입니다. 실기기 사진은 아직 없습니다.
 
-<img src="docs/images/device-setup-page.png" alt="녹음기 설정 페이지: 기기 상태, Wi-Fi, 음성 메모·회의 서버, 저장과 펌웨어 올리기" width="420">
+</details>
 
-*펌웨어 v0.4.0 개발 코드로 생성한 예시 화면입니다. 기기 이름·Wi-Fi 이름·상태는 가상 값이며 실제 기기에서 촬영한 화면은 아닙니다. 실제 기기의 Wi-Fi 암호와 서버 토큰은 공개하지 마세요.*
+<details>
+<summary>기기 설정 화면 보기</summary>
 
-![eardrop-pc 받은 녹음 목록 화면](docs/images/pc-home.png)
+<img src="docs/images/device-setup-page.png" alt="녹음기 설정 페이지" width="420">
 
-![eardrop-pc 회의록 화면: 화자별 대화와 회의 정보](docs/images/pc-minutes.png)
+기기 설정 페이지를 개발 코드로 생성한 예시입니다. 기기 이름과 설정값은 가상 값입니다.
 
-![휴대폰 너비(390px)의 eardrop-pc 회의록 화면](docs/images/pc-minutes-mobile.png)
+</details>
 
-![음성 메모·강연 기록의 시간순 문단 화면](docs/images/pc-personal.png)
+<details>
+<summary>PC 화면 보기</summary>
 
-*eardrop-pc 화면(받은 녹음 목록, 회의록, 휴대폰 너비의 회의록). 가짜 음성 인식 결과로 만든 예시 자료이며 실제 녹음이 아닙니다. 설정·기기 연결 화면은 [`pc-settings.png`](docs/images/pc-settings.png), [`pc-devices.png`](docs/images/pc-devices.png)에 있습니다(토큰·인증서 지문은 시험용 임시 값).*
+<img src="docs/images/pc-home.png" alt="받은 녹음 목록" width="640">
+<img src="docs/images/pc-minutes.png" alt="회의록 화면" width="640">
+<img src="docs/images/pc-personal.png" alt="음성 메모 기록 화면" width="640">
+
+화면에는 가상의 음성 인식 결과를 사용했습니다. [휴대폰 화면](docs/images/pc-minutes-mobile.png) · [PC 설정](docs/images/pc-settings.png) · [기기 연결](docs/images/pc-devices.png)
+
+</details>
+
+## 버튼과 기기 설정
+
+버튼 방식은 기기 설정 페이지의 **③ 저장 → 녹음·보관 기간·기기 이름 → 버튼 방식**에서 선택합니다. 변경 후 저장하면 기기에 바로 적용됩니다. 설정 파일이 없는 새 기기는 일반 방식이며, 기존 설정 파일에 이 항목이 없으면 기존 두 서버 방식을 유지합니다.
+
+| 방식 | 대기 중 BOOT | 대기 중 PWR | 목록과 재생 |
+|---|---|---|---|
+| 일반 | 녹음 시작 | 목록 열기 | PWR을 번호만큼 눌러 재생, BOOT로 페이지 이동 |
+| 두 서버 | 음성 메모 녹음 | 회의 녹음 | BOOT 길게 목록 열기, BOOT를 번호만큼 눌러 재생, PWR로 페이지 이동 |
+
+두 방식 모두 녹음 중 BOOT는 정지, PWR은 중요 표시입니다. 일반 방식 녹음은 음성 메모 서버로 전송하며, 목록 화면에서 재생 버튼을 길게 누르면 돌아갑니다. 반대쪽 버튼을 길게 누르면 지금 전송합니다. 새 버튼 방식은 아직 실기기 검증이 필요합니다.
+
+녹음 시작은 낮은 음 다음 높은 음(동딩), 종료는 높은 음 다음 낮은 음(띵동)으로 알려줍니다. 시작 확인음이 끝난 뒤 녹음이 시작되므로 소리가 끝나면 말하세요. 음량과 음색은 실기기에서 아직 확인하지 않았습니다.
+
+전자종이 화면은 절전 중에도 마지막 화면을 그대로 보여 줍니다. 절전 상태에서 일반 방식의 BOOT는 녹음, PWR은 목록을 열며, 깨어 있는 때와 같은 역할입니다. 이는 완전히 전원이 꺼진 상태와는 다릅니다. 절전 복귀 동작은 실기기 검증이 필요합니다.
+
+기기에서 BOOT와 PWR를 함께 3초 눌러 설정 모드를 켜고, 휴대폰이나 PC를 화면에 나온 `EARDROP-XXXX` Wi-Fi에 연결한 뒤 `192.168.4.1`을 열면 설정 화면이 나타납니다. 화면 예시는 위의 **기기 설정 화면 보기**에서 확인할 수 있습니다.
 
 ## 상태: alpha — 일부만 검증됨
 
@@ -43,7 +69,7 @@
 | 펌웨어 호스트 테스트(`firmware/tests`), PC 프로그램 자동 테스트(리눅스) | 통과 |
 | 기기 → 공인 CA 인증서 서버 업로드 | 코드는 있음. 실제 서버로 장시간 시험은 아직 |
 | 기기 → eardrop-pc 업로드 | v0.4.0 소스에 인증서 지문 고정 TLS(F2) 구현, 컴파일·호스트 시험 통과. **실기기 연결은 미확인.** 공개 v0.3.0은 지원하지 않음 |
-| eardrop-pc를 실제 윈도우에서 실행 | **아직 안 함**(exe 빌드도 미확인) |
+| Windows EXE 시험 | 이전 개발판이 Windows CI에서 빌드·버전 확인·WAV 디코딩을 통과. 최신 변경과 실제 기기 연결은 미확인 |
 | 실제 음성 STT·화자분리 품질·속도 | **아직 안 함** |
 | 배터리 시간·대기 전류 | 미측정 |
 
@@ -69,16 +95,11 @@
 
 eardrop 코드는 [MIT](LICENSE)입니다. 함께 들어 있는 드라이버·글꼴(Noto Sans CJK KR, SIL OFL 1.1)과 의존 패키지·모델의 라이선스는 [`THIRD_PARTY.md`](THIRD_PARTY.md)에 있습니다.
 
-## 릴리즈
+## 다운로드
 
-펌웨어와 PC 프로그램은 따로 릴리즈합니다.
+[GitHub 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases)에서 펌웨어와 PC 프로그램을 내려받을 수 있습니다. 통합 킷은 함께 시험할 펌웨어와 PC 프로그램을 한 파일에 담아 제공할 예정입니다. 각 릴리즈의 파일 목록, 설치 방법과 검증 상태를 확인하세요.
 
-처음 설치할 때는 펌웨어 갱신 파일과 PC 프로그램 소스, 안내 문서를 함께 담은 **통합 킷 ZIP** 하나로 받을 수 있도록 준비합니다. PC 실행에는 Python 설치가 필요하며 exe는 아직 없습니다. 통합 킷에는 함께 시험할 펌웨어·PC 버전을 표시합니다.
-
-개별 펌웨어와 PC 릴리즈도 유지합니다. 두 버전 번호는 독립적이며, 각 릴리즈에는 호환되는 상대편 버전을 명시합니다.
-
-- 펌웨어: 태그 `firmware-vX.Y.Z`
-- PC 프로그램: 태그 `pc-vX.Y.Z`
+펌웨어와 PC 프로그램의 버전 번호는 서로 다릅니다. 펌웨어 갱신 방법은 [펌웨어 굽기 안내](docs/firmware-flash-guide.html), PC 사용법은 [PC 안내](pc/README.md)를 참고하세요.
 
 ---
 
@@ -86,8 +107,8 @@ eardrop 코드는 [MIT](LICENSE)입니다. 함께 들어 있는 드라이버·�
 
 **eardrop** is a two-button voice recorder firmware for the Waveshare ESP32-S3-ePaper-1.54G board (4-color e-paper, ES8311 codec, microSD) plus **eardrop-pc**, a Windows companion that receives recordings and produces local speech-to-text transcripts and meeting minutes (faster-whisper, optional speaker diarization). Recordings are stored on the SD card and uploaded over HTTPS to a receiver you configure (spec: `docs/server-api.md`).
 
-**Status: alpha, partially verified.** Firmware v0.4.0 source compiles and links with the real ESP32 3.2.0 core. An earlier version was flashed and checked on a real board (basic UI, recording, LED). Certificate-pinned TLS (F2) for device → eardrop-pc upload is implemented and host-tested in v0.4.0, but has not been checked on hardware; the published v0.3.0 does not support it. eardrop-pc has not yet been run on Windows, and real STT/diarization runs have not been done.
+**Status: alpha, partially verified.** Firmware v0.4.0 source compiles and links with the real ESP32 3.2.0 core. An earlier version was flashed and checked on a real board (basic UI, recording, LED). Certificate-pinned TLS (F2) for device → eardrop-pc upload is implemented and host-tested in v0.4.0, but has not been checked on hardware; the published v0.3.0 does not support it. An earlier Windows CI build passed version and WAV decoding smoke tests; the latest changes, device integration and real STT/diarization have not been tested.
 
 Privacy: local-first; an optional LLM endpoint, if configured, receives transcript text. Get consent before recording meetings.
 
-License: MIT (see `LICENSE`); third-party notices in `THIRD_PARTY.md`. Releases are tagged separately as `firmware-vX.Y.Z` and `pc-vX.Y.Z`.
+License: MIT (see `LICENSE`); third-party notices in `THIRD_PARTY.md`. See the GitHub releases page for downloads and compatibility notes.

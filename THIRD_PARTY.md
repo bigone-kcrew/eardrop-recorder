@@ -40,8 +40,8 @@ eardrop 자체 코드는 MIT 라이선스입니다(`LICENSE`). 이 문서는 ear
 | huggingface_hub | Apache-2.0 | PyPI 2.5.0 | 의존(PyPI `requires_dist`): click(BSD-3-Clause), filelock(MIT), fsspec(BSD-3-Clause), hf-xet(Apache-2.0), httpx2(BSD-3-Clause), packaging(Apache-2.0 OR BSD-2-Clause), pyyaml(MIT), tqdm(MPL-2.0 AND MIT, faster-whisper도 사용), typing-extensions(PSF-2.0). httpx2의 하위 의존(anyio, httpcore2, idna, truststore)의 라이선스는 **미확인** |
 | tokenizers | Apache-2.0 | PyPI 0.23.3 분류자 | |
 | onnxruntime | MIT | PyPI 1.32.0; GitHub microsoft/onnxruntime `MIT` | |
-| av (PyAV) | BSD-3-Clause | PyPI 19.0.2 | **윈도우 휠에 FFmpeg 9.0.2 DLL이 함께 들어 있습니다**(아래 참고) |
-| FFmpeg (PyAV 휠에 포함) | `libavcodec license: LGPL version 3 or later` (`--enable-version3`, `--enable-gpl` 없음) | `av-19.0.2-cp312-abi3-win_amd64.whl` 을 받아 `av.libs/avcodec-*.dll` 의 구성 문자열 확인 | 같은 휠에 **libx264, libx265 DLL(GPL-2.0-or-later)**, libdav1d(BSD-2), libvpx(BSD-3), libopus(BSD-3), SVT-AV1, libwebp, libvmaf, libvpl, zlib, libiconv(LGPL), MinGW 런타임(libgcc_s/libstdc++/libwinpthread) 등이 들어 있습니다. 각 라이브러리의 정확한 라이선스·소스 제공 조건은 **미확인**. **PyAV(av) 공식 윈도우 휠에는 GPL 라이선스의 libx264/libx265 DLL이 들어 있고 avcodec이 이를 직접 링크한다. 이 휠로 만든 exe를 배포하면 GPL 조건이 붙으므로 exe 배포 전에 결정이 필요하다(소스 배포에는 해당 없음).** |
+| av (PyAV) | BSD-3-Clause | conda-forge `av` 18.1.0 | Windows 시험 빌드는 conda-forge 패키지를 사용합니다. `faster-whisper` 1.2.1과의 호환 때문에 18.1.0을 고정합니다. |
+| FFmpeg (Windows 시험 빌드) | LGPL-3.0-or-later (`--enable-version3`) | conda-forge `ffmpeg` 9.0.2 LGPL 빌드의 DLL 구성 문자열 확인 | `--disable-gpl --enable-shared`로 빌드된 DLL이며 시험 압축본에서 x264·x265 DLL이 없는 것을 확인했습니다. FFmpeg와 함께 제공되는 LGPL 구성요소의 소스·패치·빌드 레시피와 라이선스 사본을 별도 제공해야 합니다. 사용자의 호환 DLL 교체와 수정 디버깅을 위한 리버스 엔지니어링을 제한하지 않습니다. 각 배포 빌드의 실제 의존성 및 나머지 라이선스 고지도 대조해야 합니다. |
 | cryptography | Apache-2.0 OR BSD-3-Clause | PyPI 51.0.1 | 의존: cffi(MIT-0), pycparser(BSD-3-Clause). 윈도우 휠에 OpenSSL(Apache-2.0)이 정적으로 들어 있는 것으로 알려져 있음(**미확인**) |
 | certifi | MPL-2.0 | PyPI 2026.11.20 | 수정하지 않고 그대로 포함 |
 | Python 런타임 (PyInstaller 압축본에 포함) | PSF-2.0 | python.org 라이선스(일반 지식, 이번에 원문 재확인 안 함 — **미확인**) | |

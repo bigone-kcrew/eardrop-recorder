@@ -8,6 +8,7 @@
 
 #include "audio_hw.h"
 #include "hw.h"
+#include "notification_tone.h"
 
 namespace feedback {
 static TimerHandle_t g_timer = nullptr;
@@ -60,20 +61,25 @@ void led_blink_period(unsigned ms) {
   if (g_timer) xTimerChangePeriod(g_timer, pdMS_TO_TICKS(ms), 0);
 }
 
-void beep(int count) {
+static void play_tones(int count, int first, int second = 0, int alert = 0) {
   if (!audio_hw::open(16000, 0, true)) {
     audio_hw::close();
     return;
   }
   es8311_voice_mute(audio_hw::codec(), false);
-  es8311_voice_volume_set(audio_hw::codec(), 60, nullptr);
-  static int16_t sine[4800];  // 300ms @16kHz
-  for (int i = 0; i < 4800; i++) sine[i] = (int16_t)(12000 * sin(2 * M_PI * 1000.0 * i / 16000.0));
-  for (int k = 0; k < count; k++) {
-    audio_hw::i2s().write((uint8_t*)sine, sizeof(sine));
-    delay(150);
+  es8311_voice_volume_set(audio_hw::codec(), 30, nullptr);
+  static int16_t samples[kNotificationToneSamples];
+  for (int k = 0; k < count; ++k) {
+    const int frequency = second ? (k == 0 ? first : (k == 1 ? second : alert)) : first;
+    for (int i = 0; i < kNotificationToneSamples; ++i) samples[i] = notification_tone_sample(i, frequency);
+    audio_hw::i2s().write((uint8_t*)samples, sizeof(samples));
+    delay(200);  // DMA에 남은 소리가 끝난 뒤 다음 소리 또는 코덱 전환.
   }
-  delay(120);  // DMA에 남은 소리가 끝까지 나오도록
   audio_hw::close();
 }
+
+void beep(int count) { play_tones(count, 320); }
+void recording_start_sound() { play_tones(2, 360, 520); }
+void recording_stop_sound(bool dropped) { play_tones(dropped ? 3 : 2, 520, 360, 320); }
+void open_list_sound() { play_tones(1, 440); }
 }  // namespace feedback

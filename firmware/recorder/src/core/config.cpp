@@ -97,6 +97,7 @@ std::string config_to_json(const Config& c) {
   o += ",\"meeting\":{\"url\":" + q(c.meeting.url) + ",\"token\":" + q(c.meeting.token) + ",\"pin\":" + q(c.meeting.pin) + "}";
   o += ",\"sample_rate\":" + std::to_string(c.sampleRate) + ",\"mic_gain_db\":" + std::to_string(c.micGainDb);
   o += std::string(",\"agc\":") + (c.agc ? "true" : "false");
+  o += std::string(",\"dual_server_buttons\":") + (c.dualServerButtons ? "true" : "false");
   o += ",\"play_volume\":" + std::to_string(c.playVolume);
   o += ",\"keep_days\":" + std::to_string(c.keepDays) + ",\"keep_days_meeting\":" + std::to_string(c.keepDaysMeeting) + "}";
   return o;
@@ -129,6 +130,7 @@ Config apply_form(const Config& cur, const SetupForm& f) {
   n.meeting = merge_server(f.meetingUrl, f.meetingToken, f.meetingPin, cur.meeting);
   n.micGainDb = f.micGainDb;
   n.agc = f.agc;
+  n.dualServerButtons = f.dualServerButtons;
   n.sampleRate = f.sampleRate;
   n.keepDays = f.keepDays;
   n.keepDaysMeeting = f.keepDaysMeeting;

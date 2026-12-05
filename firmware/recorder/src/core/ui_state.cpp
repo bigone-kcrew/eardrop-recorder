@@ -8,7 +8,10 @@ Action UiMachine::onGesture(uint32_t nowMs, Btn b, Gesture g) {
   switch (state_) {
     case UiState::Idle:
       if (b == Btn::Boot && g == Gesture::Short) { a.type = ActType::StartRecording; a.mode = Mode::Personal; }
-      else if (b == Btn::Pwr && g == Gesture::Short) { a.type = ActType::StartRecording; a.mode = Mode::Meeting; }
+      else if (b == Btn::Pwr && g == Gesture::Short) {
+        if (dualServerButtons_) { a.type = ActType::StartRecording; a.mode = Mode::Meeting; }
+        else { a.type = ActType::OpenList; state_ = UiState::List; }
+      }
       else if (b == Btn::Boot && g == Gesture::Long) { a.type = ActType::OpenList; state_ = UiState::List; }
       else if (b == Btn::Pwr && g == Gesture::Long) { a.type = ActType::PowerOff; }
       break;
@@ -21,10 +24,13 @@ Action UiMachine::onGesture(uint32_t nowMs, Btn b, Gesture g) {
       }
       break;
     case UiState::List:
-      if (b == Btn::Boot && g == Gesture::Short) a.type = ActType::SelectItem;
-      else if (b == Btn::Boot && g == Gesture::Long) { a.type = ActType::CloseList; state_ = UiState::Idle; }
-      else if (b == Btn::Pwr && g == Gesture::Short) a.type = ActType::PageKey;
-      else if (b == Btn::Pwr && g == Gesture::Long) a.type = ActType::SendNow;
+      if ((b == Btn::Boot) == dualServerButtons_) {
+        if (g == Gesture::Short) a.type = ActType::SelectItem;
+        else if (g == Gesture::Long) { a.type = ActType::CloseList; state_ = UiState::Idle; }
+      } else {
+        if (g == Gesture::Short) a.type = ActType::PageKey;
+        else if (g == Gesture::Long) a.type = ActType::SendNow;
+      }
       break;
   }
   return a;
