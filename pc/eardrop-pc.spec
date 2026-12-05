@@ -6,6 +6,8 @@ datas = [
     ("eardrop_pc/ui/style.css", "eardrop_pc/ui"),
     ("eardrop_pc/ui/app.js", "eardrop_pc/ui"),
     ("eardrop_pc/ui/device.js", "eardrop_pc/ui"),
+    # pywebview 6.2.1 wheel excludes this upstream WebView2 redistribution notice.
+    ("third_party/Microsoft.Web.WebView2.LICENSE.md", "webview/lib"),
 ]
 datas += collect_data_files("faster_whisper")  # VAD 등 패키지 안 데이터 파일
 datas += collect_data_files("certifi")         # huggingface_hub(requests/httpx) 의 HTTPS 인증서 묶음
