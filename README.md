@@ -69,7 +69,7 @@
 | 펌웨어 호스트 테스트(`firmware/tests`), PC 프로그램 자동 테스트(리눅스) | 통과 |
 | 기기 → 공인 CA 인증서 서버 업로드 | 코드는 있음. 실제 서버로 장시간 시험은 아직 |
 | 기기 → eardrop-pc 업로드 | 한 기기에서 v0.4.0 설정 전송 및 녹음 3건의 PC 수신 확인. 지문 불일치 거부와 v0.4.1은 미확인 |
-| Windows EXE 시험 | v0.2.1 Windows CI에서 독립 창과 WAV·M4A 디코딩 통과. 실제 사용자 PC의 독립 창은 미확인 |
+| Windows EXE 시험 | Windows CI에서 독립 창과 WAV·M4A 디코딩 통과. 사용자 PC 한 대에서 v0.2.1 독립 창 실행 실패; v0.2.2의 브라우저 대체는 해당 PC에서 미확인 |
 | 실제 음성 STT·화자분리 품질·속도 | Linux CPU에서 실제 녹음 전사·화자 분리 실행. 정확도와 Windows EXE 실음성 처리는 미검증 |
 | 배터리 시간·대기 전류 | 미측정 |
 
@@ -116,7 +116,7 @@ eardrop 코드는 [MIT](LICENSE)입니다. 함께 들어 있는 드라이버·�
 
 **eardrop** is a two-button voice recorder firmware for the Waveshare ESP32-S3-ePaper-1.54G board (4-color e-paper, ES8311 codec, microSD) plus **eardrop-pc**, a Windows companion that receives recordings and produces local speech-to-text transcripts and meeting minutes (faster-whisper, optional speaker diarization). Recordings are stored on the SD card and uploaded over HTTPS to a receiver you configure (spec: `docs/server-api.md`).
 
-**Status: alpha, partially verified.** Firmware v0.4.1 source compiles and links with the real ESP32 3.2.0 core. An earlier version was flashed and checked on a real board (basic UI, recording, LED). Certificate-pinned TLS (F2) for device → eardrop-pc upload is implemented and host-tested in v0.4.0, and three recordings were received on one device with v0.4.0; the published v0.3.0 does not support it. The Windows CI build passed version and WAV decoding smoke tests; v0.2.1 desktop UI has not been tested on a user PC. Local CPU STT and diarization ran on a real recording, but accuracy has not been evaluated.
+**Status: alpha, partially verified.** Firmware v0.4.1 source compiles and links with the real ESP32 3.2.0 core. An earlier version was flashed and checked on a real board (basic UI, recording, LED). Certificate-pinned TLS (F2) for device → eardrop-pc upload is implemented and host-tested in v0.4.0, and three recordings were received on one device with v0.4.0; the published v0.3.0 does not support it. The Windows CI build passed version and WAV decoding smoke tests; v0.2.1 desktop UI failed on one user PC; the v0.2.2 browser fallback has not yet been tested there. Local CPU STT and diarization ran on a real recording, but accuracy has not been evaluated.
 
 Privacy: local-first; an optional LLM endpoint, if configured, receives transcript text. Get consent before recording meetings.
 
