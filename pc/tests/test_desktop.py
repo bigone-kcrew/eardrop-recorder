@@ -85,6 +85,19 @@ class DesktopModeTests(unittest.TestCase):
         self.assertIn('확인 안 됨', diag)
         self.assertNotIn('secret', diag)
 
+    def test_diagnostic_includes_cause_type_without_messages(self):
+        try:
+            try:
+                raise OSError('private path')
+            except OSError as cause:
+                raise RuntimeError('secret') from cause
+        except RuntimeError as exc:
+            with mock.patch.object(desktop, 'webview2_runtime', return_value='확인됨'):
+                diag = desktop.diagnostic(exc)
+        self.assertIn('RuntimeError → OSError', diag)
+        self.assertNotIn('private path', diag)
+        self.assertNotIn('secret', diag)
+
     def test_runtime_detection_accepts_per_user_install(self):
         import contextlib
         registry = types.SimpleNamespace(HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2,

@@ -28,7 +28,13 @@ def webview2_runtime():
 
 def diagnostic(exc):
     # Exception text may contain local paths or credentials; never show it.
-    return f'오류 유형: {type(exc).__name__}\nWebView2 런타임: {webview2_runtime()}'
+    names = []
+    seen = set()
+    while exc is not None and id(exc) not in seen and len(names) < 5:
+        seen.add(id(exc))
+        names.append(type(exc).__name__)
+        exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+    return f'오류 유형: {" → ".join(names)}\nWebView2 런타임: {webview2_runtime()}'
 
 
 def ask_browser_fallback(details):
