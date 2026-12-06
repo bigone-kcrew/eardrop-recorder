@@ -97,11 +97,18 @@ eardrop 코드는 [MIT](LICENSE)입니다. 함께 들어 있는 드라이버·�
 
 ## 다운로드
 
-[GitHub 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases)에서 펌웨어와 PC 프로그램을 내려받을 수 있습니다. 통합 킷 ZIP에는 함께 사용할 펌웨어와 Windows PC 프로그램을 담았습니다. 각 릴리즈의 파일 목록, 설치 방법과 검증 상태를 확인하세요. Windows 프로그램에 포함된 FFmpeg와 관련 라이브러리의 소스·빌드 레시피도 같은 릴리즈에서 내려받을 수 있습니다.
+[최신 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases/latest)에서 변경점과 검증 상태를 확인하고 필요한 파일을 받으세요. Windows에서 처음 사용한다면 **통합 킷 ZIP 하나**를 받으면 됩니다.
 
-새 기기의 USB 최초 설치와 기존 기기의 SD 갱신은 [펌웨어 설치 안내](docs/firmware-install.html)를 참고하세요. USB 최초 설치 도구는 실제 기기에서 아직 시험하지 못했습니다.
+| 파일 | 용도 |
+|---|---|
+| `eardrop-kit-windows-…zip` | **일반 사용자용.** Windows PC 프로그램, 기기 갱신 파일, USB 최초 설치 도구, HTML 안내서를 함께 담았습니다. 압축을 푼 뒤 `펌웨어-설치안내.html`을 여세요. |
+| `eardrop-usb-first-install-windows-…zip` | PC 프로그램은 빼고 **새 보드의 USB 최초 설치 도구와 안내서만** 필요한 경우. 설치할 때 인터넷이 필요합니다. |
+| `firmware.bin` + `firmware.sha256` | **기존 이어들어 기기의 SD카드 갱신용.** 두 파일을 함께 받아 SD카드 최상위에 둡니다. 빈 보드의 USB 최초 설치용 파일은 아닙니다. |
+| `SHA256SUMS.txt` | 받은 파일이 게시된 파일과 일치하는지 확인하는 해시 목록입니다. 설치 프로그램이 아닙니다. |
+| `windows-lgpl-sources-and-recipes.zip` | 배포된 Windows 프로그램의 LGPL 라이브러리 소스와 빌드 자료입니다. 일반 설치에는 필요하지 않습니다. |
+| `Source code (zip/tar.gz)` | GitHub가 자동으로 제공하는 **프로젝트 소스**입니다. 실행 파일이 들어 있는 통합 킷이 아닙니다. |
 
-펌웨어와 PC 프로그램의 버전 번호는 서로 다릅니다. 펌웨어 갱신 방법은 [펌웨어 굽기 안내](docs/firmware-flash-guide.html), PC 사용법은 [PC 안내](pc/README.md)를 참고하세요.
+펌웨어와 PC 프로그램의 버전 번호는 서로 다릅니다. 새 기기의 USB 최초 설치와 기존 기기의 SD 갱신은 [펌웨어 설치 안내](docs/firmware-install.html), PC 사용법은 [PC 안내](pc/README.md)를 참고하세요. USB 최초 설치 도구와 최신 버전의 실기기 동작은 아직 시험하지 못했습니다.
 
 ---
 
