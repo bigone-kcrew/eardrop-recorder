@@ -1,0 +1,43 @@
+name: PC CLR diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['pc-clr-diagnostic-*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: eardrop
+          python-version: '3.12'
+          channels: conda-forge
+          channel-priority: strict
+      - name: Install same WebView and CLR packages as 0.2.2
+        run: conda run -n eardrop python -m pip install pywebview==6.2.1 pythonnet==3.2.1 clr-loader==0.3.1 pyinstaller
+      - name: Test and build diagnostic
+        working-directory: pc
+        shell: pwsh
+        run: |
+          conda run -n eardrop python -m unittest tests.test_clr_diagnostic -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          conda run -n eardrop python -m PyInstaller --noconfirm --onefile --windowed --name eardrop-clr-diagnostic --collect-all pythonnet --collect-all clr_loader tools/clr_diagnostic.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $check = Start-Process -FilePath (Resolve-Path .\dist\eardrop-clr-diagnostic.exe).Path -ArgumentList '--smoke' -PassThru -Wait
+          if ($check.ExitCode -ne 0) { throw "CLR diagnostic smoke failed: $($check.ExitCode)" }
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-clr-diagnostic
+          path: pc/dist/eardrop-clr-diagnostic.exe
+          if-no-files-found: error
+          retention-days: 7
