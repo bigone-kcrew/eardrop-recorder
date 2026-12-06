@@ -7,6 +7,47 @@ def show_error(message):
     ctypes.windll.user32.MessageBoxW(None, message, '이어들어 녹음기', 0x10)
 
 
+def webview2_runtime():
+    """Check the documented per-machine and per-user runtime registry keys."""
+    try:
+        import winreg
+        key = r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+        for hive, flags in ((winreg.HKEY_LOCAL_MACHINE, winreg.KEY_READ | winreg.KEY_WOW64_32KEY),
+                            (winreg.HKEY_CURRENT_USER, winreg.KEY_READ)):
+            try:
+                with winreg.OpenKey(hive, key, 0, flags) as entry:
+                    version, _ = winreg.QueryValueEx(entry, 'pv')
+                if version and str(version) != '0.0.0.0':
+                    return '확인됨'
+            except OSError:
+                continue
+        return '확인되지 않음'
+    except (ImportError, OSError, AttributeError):
+        return '확인할 수 없음'
+
+
+def diagnostic(exc):
+    # Exception text may contain local paths or credentials; never show it.
+    return f'오류 유형: {type(exc).__name__}\nWebView2 런타임: {webview2_runtime()}'
+
+
+def ask_browser_fallback(details):
+    import ctypes
+    message = ('독립 창을 열지 못했습니다.\n' + details +
+               '\n\n기본 브라우저에서 이어서 사용하시겠습니까?'
+               '\n브라우저로 실행하면 별도 종료 창에서 프로그램을 종료할 수 있습니다.')
+    return ctypes.windll.user32.MessageBoxW(None, message, '이어들어 녹음기', 0x24) == 6
+
+
+def wait_for_browser_shutdown(url):
+    import ctypes
+    message = ('브라우저에서 이어들어가 열려 있습니다.\n' + url +
+               '\n\n이 창을 열어 둔 동안 녹음을 받을 수 있습니다.'
+               '\n프로그램을 끝내려면 확인을 누르세요. 그러면 녹음 수신도 중지됩니다.'
+               '\n브라우저 탭만 닫아서는 프로그램이 종료되지 않습니다.')
+    ctypes.windll.user32.MessageBoxW(None, message, '이어들어 종료', 0x40)
+
+
 def run_window(url, smoke=False):
     import webview
     webview.settings['ALLOW_DOWNLOADS'] = True

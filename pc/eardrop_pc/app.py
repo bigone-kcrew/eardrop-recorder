@@ -229,13 +229,20 @@ def main(argv=None) -> int:
             show_error(f"서버를 시작하지 못했습니다. ({type(e).__name__})")
         return 1
     if desktop_mode:
-        from .desktop import run_window, show_error
+        from .desktop import run_window, show_error, diagnostic, ask_browser_fallback, wait_for_browser_shutdown
         try:
             run_window(app.ui_url, smoke=args.desktop_smoke)
         except Exception as e:
-            if not args.desktop_smoke:
-                show_error(f"프로그램 창을 열지 못했습니다. WebView2 설치 상태를 확인하세요. ({type(e).__name__})")
-            return 1
+            if args.desktop_smoke or not ask_browser_fallback(diagnostic(e)):
+                return 1
+            try:
+                opened = webbrowser.open(app.ui_url)
+            except Exception:
+                opened = False
+            if not opened:
+                show_error("브라우저를 열지 못해 프로그램을 종료합니다. 기본 브라우저 설정을 확인하세요.")
+                return 1
+            wait_for_browser_shutdown(app.ui_url)
         finally:
             app.stop()
         return 0

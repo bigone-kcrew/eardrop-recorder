@@ -41,9 +41,9 @@ py -m eardrop_pc
 [통합 릴리즈](https://github.com/bigone-kcrew/eardrop-recorder/releases)에서 Windows 킷 ZIP을 내려받습니다.
 
 1. 받은 통합 킷 ZIP을 원하는 폴더에 **압축 풀기**합니다. (zip 안에서 바로 실행하지 마세요.)
-2. 압축을 푼 `eardrop-pc` 폴더 안의 `eardrop-pc.exe`를 더블클릭합니다. v0.2.1은 프로그램 창이 열리며, 창을 닫으면 프로그램과 기기 녹음 수신이 종료됩니다. 이전 v0.2.0은 검은 창과 기본 브라우저를 사용합니다.
+2. 압축을 푼 `eardrop-pc` 폴더 안의 `eardrop-pc.exe`를 더블클릭합니다. v0.2.2는 프로그램 창이 열리며, 창을 닫으면 프로그램과 기기 녹음 수신이 종료됩니다. 이전 v0.2.0은 검은 창과 기본 브라우저를 사용합니다.
 
-독립 창에는 Microsoft Edge WebView2 런타임이 필요합니다. 이 EXE는 서명되지 않아 Windows 보안 경고가 나올 수 있습니다.
+독립 창에는 Microsoft Edge WebView2 런타임이 필요합니다. 독립 창이 실패하면 확인 후 브라우저로 대체할 수 있으며, 별도 종료 안내 창의 확인을 눌러 프로그램과 수신을 종료합니다. 브라우저 탭만 닫아서는 종료되지 않습니다. 이 EXE는 서명되지 않아 Windows 보안 경고가 나올 수 있습니다.
 
 zip 안에는 `eardrop-pc.exe`(아이콘 있음), `읽어보세요.txt`(한 화면짜리 안내), `사용설명서.html`(이 문서를 풀어 쓴 안내)이 함께 들어 있습니다. 이 파일들의 원본은 `pc/dist_files/`이며 만드는 방법은 `build_windows.md`에 있습니다.
 

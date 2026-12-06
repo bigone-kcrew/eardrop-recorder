@@ -97,8 +97,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          conda run -n eardrop python -c "from eardrop_pc import __version__; assert __version__ == '0.2.1', __version__"
-          if ($LASTEXITCODE -ne 0) { throw 'Source version is not 0.2.1' }
+          conda run -n eardrop python -c "from eardrop_pc import __version__; assert __version__ == '0.2.2', __version__"
+          if ($LASTEXITCODE -ne 0) { throw 'Source version is not 0.2.2' }
           # GUI subsystem programs have no console stdout and PowerShell may not wait.
           $exe = (Resolve-Path .\dist\eardrop-pc\eardrop-pc.exe).Path
           $version = Start-Process -FilePath $exe -ArgumentList '--version' -PassThru -Wait
