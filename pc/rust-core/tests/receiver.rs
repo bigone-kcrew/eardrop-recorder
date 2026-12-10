@@ -1,0 +1,170 @@
+use eardrop_compat::receiver::Receiver;
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{fs, path::Path};
+use tempfile::tempdir;
+
+fn fixture(p: &Path) -> Receiver {
+    fs::write(p.join("tokens.json"), json!([
+        {"mode":"personal","sha256":format!("{:x}", Sha256::digest(b"secret"))},
+        {"mode":"meeting","sha256":format!("{:x}", Sha256::digest(b"other"))}
+    ]).to_string()).unwrap();
+    let db = Connection::open(p.join("library.db")).unwrap();
+    db.execute_batch("CREATE TABLE recordings (rid TEXT PRIMARY KEY, mode TEXT, start_iso TEXT, duration_s REAL, wav_path TEXT, status TEXT, error TEXT, meta TEXT, out_dir TEXT DEFAULT '');").unwrap();
+    drop(db);
+    Receiver::new(p.join("recordings"), p.join("tokens.json"), p.join("library.db")).unwrap()
+}
+fn meta() -> Value {
+    json!({"recording_id":"abc", "sha256": format!("{:x}", Sha256::digest(b"test audio")), "total_bytes":10,
+           "mode":"personal", "start":"2026-12-01T10:00:00+09:00", "duration_s":2.0, "time_valid":true})
+}
+#[test]
+fn resume_after_restart_and_repeat_completion_are_idempotent() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let start = recv.start("personal", "secret", &meta());
+    assert_eq!(start.status, 200);
+    let uid = start.body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test ").body["received"], 5);
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test ").body["received"], 5);
+    drop(recv);
+    let recv = Receiver::new(dir.path().join("recordings"), dir.path().join("tokens.json"), dir.path().join("library.db")).unwrap();
+    assert_eq!(recv.start("personal", "secret", &meta()).body["offset"], 5);
+    assert_eq!(recv.put("personal", "secret", &uid, 5, b"audio").body["received"], 10);
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    assert_eq!(recv.start("personal", "secret", &meta()).body["done"], true);
+    assert_eq!(fs::read(dir.path().join("recordings/personal/abc.wav")).unwrap(), b"test audio");
+    let db = Connection::open(dir.path().join("library.db")).unwrap();
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM recordings", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+}
+#[test]
+fn wrong_auth_bad_ids_conflicting_offsets_and_hashes_fail_safely() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    assert_eq!(recv.start("personal", "wrong", &meta()).status, 401);
+    assert_eq!(recv.start("personal", "other", &meta()).status, 403);
+    let mut bad = meta(); bad["recording_id"] = json!("../outside");
+    assert_eq!(recv.start("personal", "secret", &bad).status, 400);
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 2, b"x").status, 409);
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 409);
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"bad bytes!").status, 200);
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 422);
+    assert!(!dir.path().join("recordings/personal/abc.wav").exists());
+    assert_eq!(recv.start("personal", "secret", &meta()).body["offset"], 0);
+}
+
+#[test]
+fn missing_device_clock_gets_receive_time() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let mut m = meta(); m["time_valid"] = json!(false);
+    let uid = recv.start("personal", "secret", &m).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    assert_eq!(recv.finish("personal", "secret", &uid, m["sha256"].as_str().unwrap()).status, 200);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.path().join("recordings/personal/abc.json")).unwrap()).unwrap();
+    assert!(!saved["received_at"].as_str().unwrap().is_empty());
+}
+
+#[test]
+fn restart_recovers_wav_moved_before_done_state() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    fs::create_dir_all(dir.path().join("recordings/personal")).unwrap();
+    fs::write(dir.path().join("recordings/personal/abc.json"), meta().to_string()).unwrap();
+    fs::rename(dir.path().join(format!("recordings/.partial/{uid}.part")), dir.path().join("recordings/personal/abc.wav")).unwrap();
+    drop(recv);
+    let recv = Receiver::new(dir.path().join("recordings"), dir.path().join("tokens.json"), dir.path().join("library.db")).unwrap();
+    assert_eq!(recv.start("personal", "secret", &meta()).body["done"], true);
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    assert_eq!(fs::read(dir.path().join("recordings/personal/abc.wav")).unwrap(), b"test audio");
+}
+
+#[test]
+fn corrupted_partial_state_is_not_overwritten() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test ").status, 200);
+    let state = dir.path().join(format!("recordings/.partial/{uid}.json"));
+    fs::write(&state, b"broken").unwrap();
+    assert_eq!(recv.start("personal", "secret", &meta()).status, 503);
+    assert_eq!(fs::read(state).unwrap(), b"broken");
+    assert_eq!(fs::read(dir.path().join(format!("recordings/.partial/{uid}.part"))).unwrap(), b"test ");
+}
+
+#[test]
+fn simultaneous_retries_on_one_receiver_do_not_duplicate_bytes() {
+    let dir = tempdir().unwrap();
+    let recv = std::sync::Arc::new(fixture(dir.path()));
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    let a = recv.clone(); let b = recv.clone(); let ua = uid.clone(); let ub = uid.clone();
+    let first = std::thread::spawn(move || a.put("personal", "secret", &ua, 0, b"test "));
+    let second = std::thread::spawn(move || b.put("personal", "secret", &ub, 0, b"test "));
+    assert_eq!(first.join().unwrap().body["received"], 5);
+    assert_eq!(second.join().unwrap().body["received"], 5);
+    assert_eq!(fs::read(dir.path().join(format!("recordings/.partial/{uid}.part"))).unwrap(), b"test ");
+}
+
+#[test]
+fn finish_retry_recovers_after_file_move_interruption() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    fs::create_dir_all(dir.path().join("recordings/personal")).unwrap();
+    fs::write(dir.path().join("recordings/personal/abc.json"), meta().to_string()).unwrap();
+    fs::rename(dir.path().join(format!("recordings/.partial/{uid}.part")), dir.path().join("recordings/personal/abc.wav")).unwrap();
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    assert_eq!(fs::read(dir.path().join("recordings/personal/abc.wav")).unwrap(), b"test audio");
+}
+
+#[test]
+fn reads_python_partial_state_format() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let uid = "0123456789abcdef0123456789abcdef";
+    let state = json!({"mode":"personal", "rid":"abc", "sha256":meta()["sha256"], "total":10, "done":false, "meta":meta()});
+    fs::write(dir.path().join(format!("recordings/.partial/{uid}.json")), state.to_string()).unwrap();
+    fs::write(dir.path().join(format!("recordings/.partial/{uid}.part")), b"test ").unwrap();
+    let resumed = recv.start("personal", "secret", &meta());
+    assert_eq!(resumed.body["upload_id"], uid);
+    assert_eq!(resumed.body["offset"], 5);
+    assert_eq!(recv.put("personal", "secret", uid, 5, b"audio").status, 200);
+    assert_eq!(recv.finish("personal", "secret", uid, meta()["sha256"].as_str().unwrap()).status, 200);
+}
+
+#[test]
+fn conflicting_hash_is_rejected_but_same_id_in_other_mode_is_distinct() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let first = recv.start("personal", "secret", &meta());
+    assert_eq!(first.status, 200);
+    let mut conflicting = meta(); conflicting["sha256"] = json!("f".repeat(64));
+    assert_eq!(recv.start("personal", "secret", &conflicting).status, 409);
+    let second = recv.start("meeting", "other", &meta());
+    assert_eq!(second.status, 200);
+    assert_ne!(first.body["upload_id"], second.body["upload_id"]);
+    for (mode, token, response) in [("personal", "secret", first), ("meeting", "other", second)] {
+        let uid = response.body["upload_id"].as_str().unwrap();
+        assert_eq!(recv.put(mode, token, uid, 0, b"test audio").status, 200);
+        assert_eq!(recv.finish(mode, token, uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    }
+    let db = Connection::open(dir.path().join("library.db")).unwrap();
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM recordings", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+    assert_eq!(db.query_row("SELECT mode FROM recordings WHERE rid='meeting-abc'", [], |r| r.get::<_, String>(0)).unwrap(), "meeting");
+}
+
+#[test]
+fn preflight_authentication_does_not_mutate_uploads() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    assert_eq!(recv.check("personal", "bad").unwrap().status, 401);
+    assert_eq!(recv.check("personal", "other").unwrap().status, 403);
+    assert!(recv.check("personal", "secret").is_none());
+    assert_eq!(fs::read_dir(dir.path().join("recordings/.partial")).unwrap().count(), 0);
+}

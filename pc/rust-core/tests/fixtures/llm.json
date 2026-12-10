@@ -1,0 +1,117 @@
+[
+  {
+    "name": "meeting",
+    "mode": "meeting",
+    "style": "memo",
+    "utterances": [
+      {
+        "start": 1.2,
+        "end": 3,
+        "speaker": 1,
+        "text": "발언"
+      },
+      {
+        "start": 3661,
+        "end": 3662,
+        "speaker": null,
+        "text": "합성"
+      }
+    ],
+    "extra": {
+      "reasoning_effort": "low",
+      "model": "ignore"
+    },
+    "expected_body": {
+      "reasoning_effort": "low",
+      "model": "fixture",
+      "temperature": 0.2,
+      "messages": [
+        {
+          "role": "system",
+          "content": "당신은 회의록 작성 도우미입니다. 사용자가 주는 전사를 읽고 반드시 엄격한 JSON 객체 하나만 출력하세요. 키는 정확히 title(문자열), summary(문자열), decisions(문자열 배열), todos(문자열 배열) 네 개입니다. 한국어로 작성하고 JSON 외의 설명은 쓰지 마세요."
+        },
+        {
+          "role": "user",
+          "content": "다음은 회의 전사입니다.\n\n[00:01] 화자 1: 발언\n[61:01] 화자 미상: 합성"
+        }
+      ]
+    }
+  },
+  {
+    "name": "memo",
+    "mode": "personal",
+    "style": "memo",
+    "utterances": [
+      {
+        "start": 0,
+        "end": 1,
+        "speaker": null,
+        "text": "개인 기록"
+      }
+    ],
+    "extra": {},
+    "expected_body": {
+      "model": "fixture",
+      "temperature": 0.2,
+      "messages": [
+        {
+          "role": "system",
+          "content": "당신은 음성 메모 정리 도우미입니다. 전사를 시간 흐름과 문맥에 맞게 정리하세요. 반드시 JSON 객체만 답하세요: title(제목 문자열), summary(요약 문자열), decisions(핵심 포인트 문자열 배열), todos(할 일 문자열 배열). 회의 참석자나 합의·결정 사항을 만들어 내지 마세요. 내용에 없는 할 일은 빈 배열로 쓰세요."
+        },
+        {
+          "role": "user",
+          "content": "다음은 회의 전사입니다.\n\n[00:00] 화자 미상: 개인 기록"
+        }
+      ]
+    }
+  },
+  {
+    "name": "lecture",
+    "mode": "personal",
+    "style": "lecture",
+    "utterances": [
+      {
+        "start": 2,
+        "end": 3,
+        "speaker": 0,
+        "text": "강연 내용"
+      }
+    ],
+    "extra": {},
+    "expected_body": {
+      "model": "fixture",
+      "temperature": 0.2,
+      "messages": [
+        {
+          "role": "system",
+          "content": "당신은 강연 기록 정리 도우미입니다. 전사를 시간 흐름과 문맥에 맞게 정리하세요. 반드시 JSON 객체만 답하세요: title(제목 문자열), summary(요약 문자열), decisions(핵심 포인트 문자열 배열), todos(할 일 문자열 배열). 회의 참석자나 합의·결정 사항을 만들어 내지 마세요. 내용에 없는 할 일은 빈 배열로 쓰세요."
+        },
+        {
+          "role": "user",
+          "content": "다음은 회의 전사입니다.\n\n[00:02] 화자 0: 강연 내용"
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty",
+    "mode": "meeting",
+    "style": "memo",
+    "utterances": [],
+    "extra": {},
+    "expected_body": {
+      "model": "fixture",
+      "temperature": 0.2,
+      "messages": [
+        {
+          "role": "system",
+          "content": "당신은 회의록 작성 도우미입니다. 사용자가 주는 전사를 읽고 반드시 엄격한 JSON 객체 하나만 출력하세요. 키는 정확히 title(문자열), summary(문자열), decisions(문자열 배열), todos(문자열 배열) 네 개입니다. 한국어로 작성하고 JSON 외의 설명은 쓰지 마세요."
+        },
+        {
+          "role": "user",
+          "content": "다음은 회의 전사입니다.\n\n"
+        }
+      ]
+    }
+  }
+]
