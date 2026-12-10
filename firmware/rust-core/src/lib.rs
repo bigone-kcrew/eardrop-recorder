@@ -201,3 +201,5 @@ pub mod power_hold;
 pub mod audio_config;
 
 pub mod es8311;
+
+pub mod storage_name;

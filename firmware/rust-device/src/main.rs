@@ -2,6 +2,7 @@
 mod audio;
 mod buttons;
 mod power;
+mod storage;
 
 fn main() -> Result<(), esp_idf_svc::sys::EspError> {
     esp_idf_svc::sys::link_patches();
