@@ -195,3 +195,7 @@ pub mod ui_state;
 pub mod upload_plan;
 
 pub mod progress;
+
+pub mod power_hold;
+
+pub mod audio_config;
