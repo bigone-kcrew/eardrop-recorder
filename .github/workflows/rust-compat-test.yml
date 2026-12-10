@@ -1,0 +1,13 @@
+name: Rust compatibility test
+on:
+  push:
+    branches: ['rust-compat-test-*']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path pc/rust-core/Cargo.toml
