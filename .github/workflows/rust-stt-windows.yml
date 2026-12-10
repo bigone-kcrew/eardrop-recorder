@@ -13,13 +13,21 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     env:
-      WHISPER_DONT_GENERATE_BINDINGS: '1'
       CARGO_BUILD_JOBS: '2'
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+      - name: Locate Windows libclang for target bindings
+        shell: pwsh
+        run: |
+          $llvm = 'C:\Program Files\LLVM\bin\libclang.dll'
+          if (-not (Test-Path $llvm)) {
+            $llvm = (Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\2022' -Filter libclang.dll -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName)
+          }
+          if (-not $llvm -or -not (Test-Path $llvm)) { throw 'Windows libclang.dll not found' }
+          "LIBCLANG_PATH=$([System.IO.Path]::GetDirectoryName($llvm))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Unit tests (no model)
         run: cargo test --locked --manifest-path pc/rust-stt/Cargo.toml
       - name: Download and verify public test assets

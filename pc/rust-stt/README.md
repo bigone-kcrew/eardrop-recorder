@@ -24,4 +24,4 @@ WHISPER_DONT_GENERATE_BINDINGS=1 cargo test --locked --manifest-path pc/rust-stt
 
 원하는 파일을 직접 전사하는 실험 명령은 `cargo run --manifest-path pc/rust-stt/Cargo.toml -- <GGML 모델 경로> <음성 파일 경로> [언어 코드]`입니다. 결과는 명령창에 표시되므로 다른 사람과 화면 또는 로그를 공유할 때 주의하세요. 기본 언어는 한국어입니다.
 
-Windows x64 CPU 빌드는 별도 CI로 확인합니다. Windows 사용자 PC에서의 실행과 출력 품질은 그 시험만으로 보장되지 않습니다. `whisper-rs`는 Unlicense, 함께 빌드되는 `whisper.cpp`는 MIT이며 모델 제공처는 MIT로 표시합니다. 배포 전 모든 빌드 구성 요소의 고지와 모델 조건을 다시 확인해야 합니다.
+Windows x64는 위 Linux 사전 생성 바인딩을 쓰지 않고 `libclang`으로 Windows 바인딩을 생성해야 합니다. 별도 CI에서 Windows CPU 빌드와 실행을 확인합니다. 사용자 PC에서의 실행과 출력 품질은 그 시험만으로 보장되지 않습니다. `whisper-rs`는 Unlicense, 함께 빌드되는 `whisper.cpp`는 MIT이며 모델 제공처는 MIT로 표시합니다. 배포 전 모든 빌드 구성 요소의 고지와 모델 조건을 다시 확인해야 합니다.
