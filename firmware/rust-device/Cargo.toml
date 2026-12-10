@@ -1,0 +1,19 @@
+[package]
+name = "eardrop-device-scaffold"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[dependencies]
+eardrop-firmware-core = { path = "../rust-core" }
+esp-idf-svc = { version = "=0.54.0", default-features = false, features = ["std", "binstart"] }
+
+[build-dependencies]
+embuild = "=0.33.7"
+
+[profile.dev]
+debug = true
+opt-level = "z"
+
+[profile.release]
+opt-level = "s"

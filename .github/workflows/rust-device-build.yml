@@ -1,0 +1,52 @@
+name: Rust ESP32-S3 build experiment
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rust-device-build-*']
+    paths:
+      - 'firmware/rust-device/**'
+      - 'firmware/rust-core/**'
+      - '.github/workflows/rust-device-build.yml'
+  pull_request:
+    paths:
+      - 'firmware/rust-device/**'
+      - 'firmware/rust-core/**'
+      - '.github/workflows/rust-device-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build python3 python3-pip python3-venv libclang-dev libudev-dev libssl-dev libffi-dev pkg-config flex bison gperf unzip curl
+      - name: Install pinned ESP Rust tooling
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/eardrop-esp" "$HOME/.cargo/bin"
+          cd "$RUNNER_TEMP/eardrop-esp"
+          curl --fail --location --retry 3 -o espup.zip https://github.com/esp-rs/espup/releases/download/v0.19.0/espup-x86_64-unknown-linux-gnu.zip
+          echo 'e7ebeaa9085a9a4c0d4eedb6cd4d6e030d9a17c64c3534004f7b444dc5212a5e  espup.zip' | sha256sum -c -
+          curl --fail --location --retry 3 -o ldproxy.zip https://github.com/esp-rs/embuild/releases/download/ldproxy-v0.3.2/ldproxy-x86_64-unknown-linux-gnu.zip
+          echo 'fb7792b951ef5540bea3d840b6f38545dc202f78fcd73009d384c14c3f0a1ad2  ldproxy.zip' | sha256sum -c -
+          unzip -o espup.zip -d "$HOME/.cargo/bin"
+          unzip -o ldproxy.zip -d "$HOME/.cargo/bin"
+          chmod +x "$HOME/.cargo/bin/espup" "$HOME/.cargo/bin/ldproxy"
+          "$HOME/.cargo/bin/espup" install --targets esp32s3 --std --toolchain-version 1.100.0.0 --export-file "$RUNNER_TEMP/eardrop-esp/export.sh"
+      - name: Compile only (no flash and no firmware artifact)
+        working-directory: firmware/rust-device
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/eardrop-esp/export.sh"
+          bash ci/build.sh
