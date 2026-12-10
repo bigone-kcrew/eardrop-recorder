@@ -10,6 +10,37 @@ spec.loader.exec_module(diagnostic)
 
 
 class ClrDiagnosticTests(unittest.TestCase):
+    def test_shows_only_allowlisted_failure_location_and_category(self):
+        source = "def initialize():\n    raise RuntimeError('Failed to resolve Python.Runtime.Loader.Initialize from C:/Users/private/token')\ninitialize()"
+        try:
+            exec(compile(source, '/private/path/netfx.py', 'exec'), {'__name__': 'clr_loader.netfx'})
+        except RuntimeError as error:
+            result = diagnostic.describe_exception(error)
+        self.assertIn('clr_loader.netfx.initialize:2', result)
+        self.assertIn('managed_function', result)
+        self.assertNotIn('private', result)
+        self.assertNotIn('token', result)
+        self.assertNotIn('/private/path', result)
+
+    def test_does_not_expose_untrusted_modules_or_function_names(self):
+        try:
+            exec(compile('def private_token():\n    raise RuntimeError("private secret")\nprivate_token()', '/secret/path.py', 'exec'), {'__name__': 'private_module'})
+        except RuntimeError as error:
+            result = diagnostic.describe_exception(error)
+        for secret in ('private_module', 'private_token', '/secret', 'private secret'):
+            self.assertNotIn(secret, result)
+
+    def test_runtime_selection_reports_only_known_values(self):
+        with mock.patch.dict('os.environ', {'PYTHONNET_RUNTIME': 'coreclr', 'PYTHONNET_CORECLR_RUNTIME_CONFIG': 'private-path'}, clear=True):
+            result = diagnostic.runtime_configuration()
+        self.assertIn('coreclr', result)
+        self.assertIn('설정됨', result)
+        self.assertNotIn('private-path', result)
+        with mock.patch.dict('os.environ', {'PYTHONNET_RUNTIME': 'private-value'}, clear=True):
+            result = diagnostic.runtime_configuration()
+        self.assertNotIn('private-value', result)
+        self.assertIn('기타', result)
+
     def test_failure_shows_only_types_and_numeric_codes(self):
         try:
             try:
