@@ -89,7 +89,16 @@ jobs:
         working-directory: pc
         shell: pwsh
         run: |
+          cargo test --locked --manifest-path rust-window/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --manifest-path rust-window/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           conda run -n eardrop python -m PyInstaller --noconfirm eardrop-pc.spec
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item .\rust-window\target\release\eardrop-window.exe .\dist\eardrop-pc\
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc --manifest-path rust-window/Cargo.toml | Out-File -Encoding utf8 .\dist-licenses\rust-cargo-metadata.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          conda run -n eardrop python tools/collect_rust_licenses.py dist-licenses/rust-cargo-metadata.json dist-licenses/rust
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item .\dist_files\읽어보세요.txt, .\dist_files\사용설명서.html .\dist\eardrop-pc\
       - name: Smoke test executable
@@ -115,10 +124,11 @@ jobs:
           $desktop = Start-Process -FilePath $exe -ArgumentList '--desktop-smoke' -PassThru
           if (-not $desktop.WaitForExit(90000)) { $desktop.Kill(); throw 'Desktop window did not close within 90 seconds' }
           if ($desktop.ExitCode -ne 0) { throw "Desktop window smoke test failed: $($desktop.ExitCode)" }
-          foreach ($path in @('읽어보세요.txt', '사용설명서.html', '_internal\eardrop_pc\ui\style.css', '_internal\eardrop_pc\ui\app.js', '_internal\eardrop_pc\ui\device.js')) {
+          conda run -n eardrop python tools/test_rust_download.py (Resolve-Path .\dist\eardrop-pc\eardrop-window.exe).Path
+          if ($LASTEXITCODE -ne 0) { throw 'WebView2 download smoke test failed' }
+          foreach ($path in @('eardrop-window.exe', '읽어보세요.txt', '사용설명서.html', '_internal\third_party\Microsoft.Web.WebView2.LICENSE.md', '_internal\eardrop_pc\ui\style.css', '_internal\eardrop_pc\ui\app.js', '_internal\eardrop_pc\ui\device.js')) {
             if (-not (Test-Path (Join-Path '.\dist\eardrop-pc' $path))) { throw "Missing: $path" }
           }
-          if (-not (Get-ChildItem .\dist\eardrop-pc\_internal\webview -Recurse -Filter 'Microsoft.Web.WebView2.LICENSE.md' -ErrorAction SilentlyContinue)) { throw 'Missing bundled WebView2 license notice' }
           $gpl = Get-ChildItem .\dist\eardrop-pc -Recurse -File | Where-Object { $_.Name -match '(?i)^(lib)?(x264|x265)(-|\.)' }
           if ($gpl) { throw "GPL codec DLLs found: $($gpl.Name -join ', ')" }
           Copy-Item ..\conda-packages.txt .\dist\eardrop-pc\

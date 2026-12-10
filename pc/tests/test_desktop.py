@@ -98,6 +98,17 @@ class DesktopModeTests(unittest.TestCase):
         self.assertNotIn('private path', diag)
         self.assertNotIn('secret', diag)
 
+    def test_diagnostic_handles_cycles_and_invalid_numeric_codes(self):
+        first, second = RuntimeError('secret'), OSError('private')
+        first.__cause__ = second
+        second.__cause__ = first
+        second.winerror = 'secret-code'
+        with mock.patch.object(desktop, 'webview2_runtime', return_value='확인 안 됨'):
+            diag = desktop.diagnostic(first)
+        self.assertLess(len(diag), 1500)
+        self.assertNotIn('secret', diag)
+        self.assertNotIn('private', diag)
+
     def test_runtime_detection_accepts_per_user_install(self):
         import contextlib
         registry = types.SimpleNamespace(HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2,
@@ -125,14 +136,6 @@ class DesktopModeTests(unittest.TestCase):
              mock.patch.object(desktop, 'show_error') as show:
             self.assertEqual(app.main([]), 1)
         show.assert_called_once_with('already running')
-
-    def test_webview_downloads_and_modern_renderer(self):
-        module = types.SimpleNamespace(settings={}, create_window=mock.Mock(), start=mock.Mock())
-        with mock.patch.dict(sys.modules, {'webview': module}):
-            desktop.run_window('http://127.0.0.1:1234/')
-        self.assertTrue(module.settings['ALLOW_DOWNLOADS'])
-        self.assertEqual(module.create_window.call_args.args[1], 'http://127.0.0.1:1234/')
-        module.start.assert_called_once_with(gui='edgechromium')
 
     def test_smoke_does_not_show_blocking_error_dialog(self):
         fake = mock.Mock()

@@ -1,18 +1,17 @@
 # PyInstaller spec (one-folder). 사용: pyinstaller eardrop-pc.spec  (pc 폴더에서)
-# Windows에서는 pywebview의 PyInstaller 훅으로 WebView2 의존성을 수집한다.
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 datas = [
     ("eardrop_pc/ui/style.css", "eardrop_pc/ui"),
     ("eardrop_pc/ui/app.js", "eardrop_pc/ui"),
     ("eardrop_pc/ui/device.js", "eardrop_pc/ui"),
-    # pywebview 6.2.1 wheel excludes this upstream WebView2 redistribution notice.
-    ("third_party/Microsoft.Web.WebView2.LICENSE.md", "webview/lib"),
+    # WebView2 loader redistribution notice for the Rust desktop window.
+    ("third_party/Microsoft.Web.WebView2.LICENSE.md", "third_party"),
 ]
 datas += collect_data_files("faster_whisper")  # VAD 등 패키지 안 데이터 파일
 datas += collect_data_files("certifi")         # huggingface_hub(requests/httpx) 의 HTTPS 인증서 묶음
 
-hiddenimports = ["webview"]
+hiddenimports = []
 for pkg in ("faster_whisper", "ctranslate2", "av", "huggingface_hub", "cryptography"):
     hiddenimports += collect_submodules(pkg)
 
