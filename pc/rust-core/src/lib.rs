@@ -68,3 +68,5 @@ pub use recordings::list_recordings;
 pub mod audio;
 #[cfg(feature = "synthetic-receiver-tests")]
 pub mod synthetic_storage;
+#[cfg(feature = "synthetic-receiver-tests")]
+pub mod synthetic_listener;

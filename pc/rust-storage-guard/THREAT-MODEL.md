@@ -91,13 +91,17 @@ other processes can consume space after the check. Unknown or damaged partials
 block new uploads and are never removed by quota handling. There is no automatic
 expiry or deletion; even very old partials remain available for recovery.
 
-There is no production listener. Before introducing one, enforce a global
-connection semaphore before spawning workers, close excess connections without
-reading a request, and use an absolute deadline covering TLS handshake, headers,
-body and response. Per-read socket timeouts alone allow a slow client to keep a
-connection alive indefinitely. Test slow sends, stalled TLS handshakes, saturated
-connections and deadline release with a controlled clock and loopback peers.
-Network deadlines and concurrent-connection limits are not implemented here.
+There is no production listener. A feature-gated synthetic listener binds only
+an ephemeral IPv4 loopback port, caps active worker connections, and applies
+one absolute network-I/O deadline across TLS handshake, headers, body and reply.
+It uses test-supplied certificates and disposable receiver fixtures. Tests cover
+stalled handshakes, slow headers, admission after timeout and shutdown with an
+unfinished recording. It is not linked to the native GUI or real devices.
+The deadline cannot interrupt a blocked filesystem operation or processing step;
+a stuck worker can delay shutdown and retain a connection slot. Production use
+still requires cancellation, robust worker supervision and tests for saturation,
+disk stalls and crashes. SQLite, token directory permissions and recording path
+races remain unsafe, and the normal receiver constructor remains disabled.
 
 An experimental Windows test opens each parent without delete sharing and
 confirms another process cannot rename it to substitute a junction while the
