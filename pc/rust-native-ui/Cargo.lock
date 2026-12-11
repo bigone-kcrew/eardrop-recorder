@@ -351,6 +351,7 @@ dependencies = [
  "native-windows-gui",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "url",
 ]

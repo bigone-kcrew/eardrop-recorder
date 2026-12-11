@@ -99,7 +99,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     nwg::Notice::builder().parent(&ui.window).build(&mut ui.probe_notice)?;
     ui.results.set_visible(false); ui.settings.set_visible(false);
     let smoke_worker = std::env::args().any(|arg| arg == "--smoke-worker");
-    let smoke = smoke_worker || std::env::args().any(|arg| arg == "--smoke");
+    #[cfg(feature = "public-fixture-demo")]
+    let smoke_public = std::env::args().any(|arg| arg == "--smoke-public-worker");
+    #[cfg(not(feature = "public-fixture-demo"))]
+    let smoke_public = false;
+    let smoke = smoke_worker || smoke_public || std::env::args().any(|arg| arg == "--smoke");
     if !smoke {
         if let Ok(rows) = eardrop_compat::recordings::data_dir().and_then(|root| eardrop_compat::list_recordings(&root)) {
             for row in rows {
@@ -142,6 +146,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dirty = Cell::new(false);
     let probe_running = Cell::new(false);
     let closing = Cell::new(false);
+    #[cfg(feature = "public-fixture-demo")]
+    let demo = RefCell::new(if smoke_public {
+        Demo::public_fixture(std::env::var_os("EARDROP_TEST_PUBLIC_WAV").ok_or("fixture WAV missing")?.into(), std::env::var_os("EARDROP_TEST_WHISPER_MODEL").ok_or("fixture model missing")?.into())
+    } else { Demo::new() });
+    #[cfg(not(feature = "public-fixture-demo"))]
     let demo = RefCell::new(Demo::new());
     let smoke_ticks = Cell::new(0u32);
     let (probe_sender, probe_receiver) = mpsc::channel::<Result<(), String>>();
@@ -171,6 +180,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let ticks = smoke_ticks.get(); smoke_ticks.set(ticks + 1);
                 if ticks == 0 { assert!(demo.borrow_mut().start()); }
                 if ticks == 2 { ui.window.close(); }
+            }
+            #[cfg(feature = "public-fixture-demo")]
+            if smoke_public && !closing.get() {
+                use eardrop_worker_experiment::Stage;
+                let ticks=smoke_ticks.get();
+                if ticks == 0 { assert!(demo.borrow_mut().start()); smoke_ticks.set(1); }
+                match demo.borrow().stage() {
+                    Some(Stage::Completed) => { assert!(demo.borrow().fixture_text_verified()); ui.window.close(); }
+                    Some(Stage::Failed | Stage::Cancelled) => panic!("public fixture processing failed"),
+                    _ => {}
+                }
             }
             if closing.get() {
                 if demo.borrow().close_finished() { nwg::stop_thread_dispatch(); }
@@ -288,7 +308,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dirty.set(true);
         }
     });
-    if !smoke || smoke_worker { nwg::dispatch_thread_events(); }
+    if !smoke || smoke_worker || smoke_public { nwg::dispatch_thread_events(); }
     nwg::unbind_event_handler(&handler);
     Ok(())
 }
