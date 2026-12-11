@@ -191,6 +191,24 @@ fn symlinked_database_file_fails_without_losing_audio() {
     assert_eq!(db.query_row("SELECT COUNT(*) FROM recordings", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
 }
 
+#[test]
+fn invalid_catalog_sidecars_are_preserved_until_registration_can_retry() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let start = recv.start("personal", "secret", &meta());
+    let uid = start.body["upload_id"].as_str().unwrap();
+    assert_eq!(recv.put("personal", "secret", uid, 0, b"test audio").status, 200);
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let sidecar = dir.path().join(format!("library.db{suffix}"));
+        fs::create_dir(&sidecar).unwrap();
+        assert_eq!(recv.finish("personal", "secret", uid, meta()["sha256"].as_str().unwrap()).status, 503);
+        assert!(sidecar.is_dir());
+        assert_eq!(fs::read(dir.path().join("recordings/personal/abc.wav")).unwrap(), b"test audio");
+        fs::remove_dir(sidecar).unwrap();
+    }
+    assert_eq!(recv.finish("personal", "secret", uid, meta()["sha256"].as_str().unwrap()).status, 200);
+}
+
 #[cfg(windows)]
 #[test]
 fn symlinked_token_file_is_not_followed() {
@@ -344,6 +362,56 @@ fn conflicting_hash_is_rejected_but_same_id_in_other_mode_is_distinct() {
     let db = Connection::open(dir.path().join("library.db")).unwrap();
     assert_eq!(db.query_row("SELECT COUNT(*) FROM recordings", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
     assert_eq!(db.query_row("SELECT mode FROM recordings WHERE rid='meeting-abc'", [], |r| r.get::<_, String>(0)).unwrap(), "meeting");
+}
+
+#[test]
+fn prefixed_recording_id_remains_distinct_from_another_recordings_list_key() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let db = Connection::open(dir.path().join("library.db")).unwrap();
+    for (mode, token, rid) in [
+        ("personal", "secret", "abc"),
+        ("meeting", "other", "abc"),
+        ("meeting", "other", "meeting-abc"),
+    ] {
+        let mut m = meta();
+        m["recording_id"] = json!(rid);
+        let start = recv.start(mode, token, &m);
+        let uid = start.body["upload_id"].as_str().unwrap();
+        assert_eq!(recv.put(mode, token, uid, 0, b"test audio").status, 200);
+        assert_eq!(recv.finish(mode, token, uid, m["sha256"].as_str().unwrap()).status, 200);
+        let path = dir.path().join("recordings").join(mode).join(format!("{rid}.wav"));
+        let count: u64 = db.query_row("SELECT COUNT(*) FROM recordings WHERE wav_path=?1",
+            [path.to_str().unwrap()], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1, "acknowledged recording should appear once");
+    }
+}
+
+#[test]
+fn a_conflicting_catalog_entry_survives_finish_without_a_false_ack() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let db = Connection::open(dir.path().join("library.db")).unwrap();
+    db.execute("INSERT INTO recordings (rid,mode,status,wav_path,meta,out_dir)
+        VALUES ('abc','personal','done','saved.wav',?1,'previous-result')", [meta().to_string()]).unwrap();
+    let start = recv.start("personal", "secret", &meta());
+    let uid = start.body["upload_id"].as_str().unwrap();
+    assert_eq!(recv.put("personal", "secret", uid, 0, b"test audio").status, 200);
+    assert_eq!(recv.finish("personal", "secret", uid, meta()["sha256"].as_str().unwrap()).status, 503);
+    assert_eq!(recv.start("personal", "secret", &meta()).status, 503);
+    assert_eq!(fs::read(dir.path().join("recordings/personal/abc.wav")).unwrap(), b"test audio");
+    let saved: String = db.query_row("SELECT out_dir FROM recordings WHERE rid='abc' AND status='done'",
+        [], |row| row.get(0)).unwrap();
+    assert_eq!(saved, "previous-result");
+    let wav = dir.path().join("recordings/personal/abc.wav");
+    let mut wrong = meta();
+    wrong["sha256"] = json!("0".repeat(64));
+    db.execute("UPDATE recordings SET wav_path=?1, meta=?2", [wav.to_str().unwrap(), &wrong.to_string()]).unwrap();
+    assert_eq!(recv.finish("personal", "secret", uid, meta()["sha256"].as_str().unwrap()).status, 503);
+    db.execute("UPDATE recordings SET meta=?1", [meta().to_string()]).unwrap();
+    assert_eq!(recv.finish("personal", "secret", uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM recordings WHERE status='done' AND out_dir='previous-result'",
+        [], |row| row.get::<_, u64>(0)).unwrap(), 1);
 }
 
 #[test]

@@ -149,27 +149,56 @@ impl Receiver {
     fn register(&self, mode: &str, rid: &str, meta: &Value) -> Result<(), ()> {
         // A static-link check helps fixture tests but is racy; it is not a
         // security boundary. SQLite's Windows VFS does not enforce NOFOLLOW.
-        if fs::symlink_metadata(&self.db).map_err(|_| ())?.file_type().is_symlink() { return Err(()); }
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut path = self.db.as_os_str().to_owned();
+            path.push(suffix);
+            match fs::symlink_metadata(path) {
+                Ok(meta) if meta.file_type().is_file() => {
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::fs::MetadataExt;
+                        const REPARSE_POINT: u32 = 0x400;
+                        if meta.file_attributes() & REPARSE_POINT != 0 { return Err(()); }
+                    }
+                }
+                Err(e) if !suffix.is_empty() && e.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return Err(()),
+            }
+        }
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
-        let db = Connection::open_with_flags(&self.db, flags).map_err(|_| ())?;
+        let mut db = Connection::open_with_flags(&self.db, flags).map_err(|_| ())?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|_| ())?;
         let alt = format!("{mode}-{rid}");
         let key2 = if alt.len() > 64 { format!("{mode}-{}", &format!("{:x}", Sha256::digest(rid.as_bytes()))[..32]) } else { alt };
+        let wav = self.root.join(mode).join(format!("{rid}.wav"));
+        let wav_path = wav.to_str().ok_or(())?;
+        let digest = meta.get("sha256").and_then(Value::as_str).ok_or(())?;
+        let mut available_key = None;
         for key in [rid, key2.as_str()] {
-            let existing = db.query_row("SELECT mode FROM recordings WHERE rid=?1", [key], |row| row.get::<_,String>(0));
+            let existing = tx.query_row("SELECT mode, wav_path, meta FROM recordings WHERE rid=?1", [key], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+            });
             match existing {
-                Ok(existing_mode) if existing_mode == mode => return Ok(()),
+                Ok((existing_mode, path, stored)) if existing_mode == mode => {
+                    let stored: Value = serde_json::from_str(&stored).map_err(|_| ())?;
+                    if stored.get("recording_id").and_then(Value::as_str).ok_or(())? != rid { continue; }
+                    let stored_digest = stored.get("sha256").and_then(Value::as_str).ok_or(())?;
+                    if Path::new(&path) != wav || !stored_digest.eq_ignore_ascii_case(digest) || total_bytes(&stored) != total_bytes(meta) {
+                        return Err(());
+                    }
+                    return Ok(());
+                }
                 Ok(_) => continue,
-                Err(rusqlite::Error::QueryReturnedNoRows) => {},
+                Err(rusqlite::Error::QueryReturnedNoRows) => { available_key.get_or_insert(key); },
                 Err(_) => return Err(()),
             }
-            let start = if meta.get("time_valid") == Some(&Value::Bool(false)) { meta.get("received_at") } else { meta.get("start") };
-            let start = start.and_then(Value::as_str).or_else(|| meta.get("start").and_then(Value::as_str)).unwrap_or("");
-            let duration = meta.get("duration_s").and_then(Value::as_f64).unwrap_or(0.0);
-            let wav = self.root.join(mode).join(format!("{rid}.wav"));
-            db.execute("INSERT INTO recordings (rid,mode,start_iso,duration_s,wav_path,status,error,meta,out_dir) VALUES (?1,?2,?3,?4,?5,'received','',?6,'')", params![key, mode, start, duration, wav.to_string_lossy().as_ref(), meta.to_string()]).map_err(|_| ())?;
-            return Ok(());
         }
-        Err(())
+        let key = available_key.ok_or(())?;
+        let start = if meta.get("time_valid") == Some(&Value::Bool(false)) { meta.get("received_at") } else { meta.get("start") };
+        let start = start.and_then(Value::as_str).or_else(|| meta.get("start").and_then(Value::as_str)).unwrap_or("");
+        let duration = meta.get("duration_s").and_then(Value::as_f64).unwrap_or(0.0);
+        tx.execute("INSERT INTO recordings (rid,mode,start_iso,duration_s,wav_path,status,error,meta,out_dir) VALUES (?1,?2,?3,?4,?5,'received','',?6,'')", params![key, mode, start, duration, wav_path, meta.to_string()]).map_err(|_| ())?;
+        tx.commit().map_err(|_| ())
     }
     fn discard(&self, uid: &str) { let _ = fs::remove_file(self.state_path(uid)); let _ = fs::remove_file(self.part_path(uid)); }
     fn verify_quarantine_file(file: &mut fs::File, size: u64, digest: &str) -> Result<(), ()> {

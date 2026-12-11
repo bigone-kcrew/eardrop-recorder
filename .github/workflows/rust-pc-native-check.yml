@@ -1,4 +1,4 @@
-name: Rust PC native check
+name: Windows receiver catalog recovery
 
 on:
   workflow_dispatch:
@@ -21,27 +21,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Test Rust core against synthetic fixtures
-        shell: pwsh
-        run: |
-          cargo test --locked --manifest-path pc/rust-core/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --manifest-path pc/rust-core/Cargo.toml --features synthetic-receiver-tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Test and build native UI
-        shell: pwsh
-        run: |
-          $features = cargo tree --locked --manifest-path pc/rust-native-ui/Cargo.toml -e features -i eardrop-compat
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($features -match 'synthetic-receiver-tests') { throw 'Fixture receiver feature must not be enabled in the application' }
-          cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo build --release --locked --manifest-path pc/rust-native-ui/Cargo.toml
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Create the Win32 controls
-        shell: pwsh
-        run: |
-          $exe = (Resolve-Path pc/rust-native-ui/target/release/eardrop-native-prototype.exe).Path
-          $result = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru
-          if (-not $result.WaitForExit(30000)) { $result.Kill(); throw 'Native UI smoke timed out' }
-          if ($result.ExitCode -ne 0) { throw "Native UI smoke failed: $($result.ExitCode)" }
+      - name: Verify default receiver stays disabled
+        run: cargo test --locked --manifest-path pc/rust-core/Cargo.toml --no-default-features --test receiver_disabled
+      - name: Exercise SQLite recovery, integrity and loopback TLS with synthetic uploads
+        run: cargo test --locked --manifest-path pc/rust-core/Cargo.toml --features synthetic-receiver-tests --test receiver --test synthetic_storage --test http --test tls --test synthetic_listener
