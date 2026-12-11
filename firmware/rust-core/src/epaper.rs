@@ -5,6 +5,8 @@
 pub const FRAME_BYTES: usize = 10_000;
 pub trait Io {
     type Error;
+    fn power_on(&mut self) -> Result<(), Self::Error>;
+    fn power_off(&mut self) -> Result<(), Self::Error>;
     fn reset(&mut self) -> Result<(), Self::Error>;
     fn command(&mut self, byte: u8) -> Result<(), Self::Error>;
     fn data(&mut self, byte: u8) -> Result<(), Self::Error>;
@@ -51,15 +53,40 @@ pub fn sleep<I: Io>(io: &mut I) -> Result<(), Error<I::Error>> {
     write(io, 0x02, &[0])?; wait(io)?; write(io, 0x07, &[0xa5])
 }
 
+/// Always attempt power-off, even if power-on or a panel operation fails.
+/// Preserve both errors when cleanup itself fails.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RefreshError<E> {
+    pub operation: Option<Error<E>>,
+    pub power_off: Option<E>,
+}
+pub fn refresh<I: Io>(io: &mut I, frame: &[u8], fast: bool) -> Result<(), RefreshError<I::Error>> {
+    // Reject invalid input before touching the panel or power supply.
+    if frame.len() != FRAME_BYTES {
+        return Err(RefreshError { operation: Some(Error::FrameSize), power_off: None });
+    }
+    let operation = io.power_on().map_err(Error::Io)
+        .and_then(|()| initialize(io, fast))
+        .and_then(|()| display(io, frame))
+        .and_then(|()| sleep(io))
+        .err();
+    let power_off = io.power_off().err();
+    if operation.is_some() || power_off.is_some() {
+        Err(RefreshError { operation, power_off })
+    } else { Ok(()) }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
     use std::vec::Vec;
-    #[derive(Default)] struct Mock { events: Vec<(u8,u8)>, ready: bool, delays: u32 }
+    #[derive(Default)] struct Mock { events: Vec<(u8,u8)>, ready: bool, delays: u32, fail_reset: bool, fail_off: bool }
     impl Io for Mock {
         type Error = ();
-        fn reset(&mut self)->Result<(),()>{ self.events.push((2,0)); Ok(()) }
+        fn power_on(&mut self)->Result<(),()>{ self.events.push((3,1)); Ok(()) }
+        fn power_off(&mut self)->Result<(),()>{ self.events.push((3,0)); if self.fail_off {Err(())} else {Ok(())} }
+        fn reset(&mut self)->Result<(),()>{ self.events.push((2,0)); if self.fail_reset {Err(())} else {Ok(())} }
         fn command(&mut self,b:u8)->Result<(),()>{self.events.push((0,b));Ok(())}
         fn data(&mut self,b:u8)->Result<(),()>{self.events.push((1,b));Ok(())}
         fn ready(&mut self)->Result<bool,()>{Ok(self.ready)}
@@ -82,4 +109,17 @@ mod tests {
         display(&mut m,&frame).unwrap(); assert_eq!(m.events.len(),FRAME_BYTES+3);
         assert_eq!(m.events[0],(0,0x10)); assert_eq!(m.events[FRAME_BYTES+1],(0,0x12));
     }
+    #[test] fn refresh_always_turns_off_power() {
+        let frame = std::vec![0x55; FRAME_BYTES];
+        let mut ok = Mock { ready:true, ..Default::default() };
+        assert_eq!(refresh(&mut ok, &frame, false), Ok(()));
+        assert_eq!(ok.events.first(), Some(&(3,1))); assert_eq!(ok.events.last(), Some(&(3,0)));
+        let mut timeout = Mock::default();
+        assert_eq!(refresh(&mut timeout, &frame, false), Err(RefreshError { operation: Some(Error::Timeout), power_off: None }));
+        assert_eq!(timeout.events.last(), Some(&(3,0)));
+        let mut reset_failure = Mock { fail_reset:true, fail_off:true, ..Default::default() };
+        assert_eq!(refresh(&mut reset_failure, &frame, false), Err(RefreshError { operation: Some(Error::Io(())), power_off: Some(()) }));
+        assert_eq!(reset_failure.events, [(3,1),(2,0),(3,0)]);
+    }
+
 }

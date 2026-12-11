@@ -15,7 +15,7 @@ const MOSI: sys::gpio_num_t = 13;
 
 pub struct Panel;
 impl Panel {
-    /// Caller must exclusively own these pins and arrange power off on errors.
+    /// Caller must exclusively own these pins. This does not power on the panel.
     pub fn new() -> Result<Self, EspError> {
         for pin in [POWER, RESET, DC, CS, CLOCK, MOSI] {
             // SAFETY: constants name the panel GPIOs on the supported board.
@@ -23,7 +23,7 @@ impl Panel {
         }
         esp!(unsafe { sys::gpio_set_direction(BUSY, sys::gpio_mode_t_GPIO_MODE_INPUT) })?;
         Self::set(CS, true)?; Self::set(CLOCK, false)?;
-        Self::set(POWER, false)?; FreeRtos::delay_ms(50);
+        Self::set(POWER, true)?;
         Ok(Self)
     }
     fn set(pin: sys::gpio_num_t, high: bool) -> Result<(), EspError> {
@@ -38,12 +38,15 @@ impl Panel {
         }
         Self::set(CS, true)
     }
-    pub fn power_off(&mut self) -> Result<(), EspError> {
-        FreeRtos::delay_ms(2000); Self::set(POWER, true)
-    }
 }
 impl Io for Panel {
     type Error = EspError;
+    fn power_on(&mut self) -> Result<(), EspError> {
+        Self::set(POWER, false)?; FreeRtos::delay_ms(50); Ok(())
+    }
+    fn power_off(&mut self) -> Result<(), EspError> {
+        FreeRtos::delay_ms(2000); Self::set(POWER, true)
+    }
     fn reset(&mut self) -> Result<(), EspError> {
         Self::set(RESET,true)?; FreeRtos::delay_ms(200);
         Self::set(RESET,false)?; FreeRtos::delay_ms(2);
