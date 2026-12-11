@@ -111,6 +111,24 @@ fn quarantine_recovers_interruption_after_link_and_after_part_removal() {
 }
 
 #[test]
+fn quarantine_collision_never_deletes_a_different_partial() {
+    let dir=tempdir().unwrap(); let recv=fixture(dir.path());
+    let uid=recv.start("personal","secret",&meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal","secret",&uid,0,b"bad bytes!").status,200);
+    let state_path=dir.path().join(format!("recordings/.partial/{uid}.json"));
+    let part=dir.path().join(format!("recordings/.partial/{uid}.part"));
+    let badsha=format!("{:x}",Sha256::digest(b"bad bytes!"));
+    let mut state: Value=serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+    state["quarantine_sha256"]=json!(badsha); fs::write(&state_path,state.to_string()).unwrap();
+    let quarantine=dir.path().join("recordings/.quarantine"); fs::create_dir(&quarantine).unwrap();
+    let target=quarantine.join(format!("{uid}-{badsha}.bad")); fs::copy(&part,&target).unwrap();
+    fs::write(&part,b"new bytes!").unwrap();
+    assert_eq!(recv.start("personal","secret",&meta()).status,503);
+    assert_eq!(fs::read(part).unwrap(),b"new bytes!");
+    assert_eq!(fs::read(target).unwrap(),b"bad bytes!");
+}
+
+#[test]
 fn partial_count_limit_preserves_resume_and_authenticates_first() {
     let dir = tempdir().unwrap();
     let recv = fixture(dir.path());

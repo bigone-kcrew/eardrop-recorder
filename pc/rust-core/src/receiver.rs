@@ -172,6 +172,18 @@ impl Receiver {
         Err(())
     }
     fn discard(&self, uid: &str) { let _ = fs::remove_file(self.state_path(uid)); let _ = fs::remove_file(self.part_path(uid)); }
+    fn verify_quarantine_file(file: &mut fs::File, size: u64, digest: &str) -> Result<(), ()> {
+        if file.metadata().map_err(|_| ())?.len() != size { return Err(()); }
+        let mut hasher = Sha256::new(); let mut buf = [0u8; 65536]; let mut count = 0u64;
+        loop {
+            let n = file.read(&mut buf).map_err(|_| ())?; if n == 0 { break; }
+            count = count.checked_add(n as u64).ok_or(())?;
+            if count > size { return Err(()); }
+            hasher.update(&buf[..n]);
+        }
+        if count != size || !format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(digest) { return Err(()); }
+        Ok(())
+    }
     // Fixture only: path races and directory sync are not yet secured.
     fn finish_quarantine(&self, uid: &str, state: &Value) -> Result<(), ()> {
         let digest = state.get("quarantine_sha256").and_then(Value::as_str).filter(|s| valid_sha(s)).ok_or(())?;
@@ -181,8 +193,10 @@ impl Receiver {
         if !fs::symlink_metadata(&dir).map_err(|_| ())?.file_type().is_dir() { return Err(()); }
         let target = dir.join(format!("{uid}-{digest}.bad"));
         let source = self.part_path(uid);
-        match fs::File::open(&source) {
-            Ok(file) => {
+        match fs::OpenOptions::new().read(true).write(true).open(&source) {
+            Ok(mut file) => {
+                if !fs::symlink_metadata(&source).map_err(|_| ())?.file_type().is_file() { return Err(()); }
+                Self::verify_quarantine_file(&mut file, size, digest)?;
                 file.sync_all().map_err(|_| ())?;
                 match fs::hard_link(&source, &target) {
                     Ok(()) => {},
@@ -196,14 +210,7 @@ impl Receiver {
         let meta = fs::symlink_metadata(&target).map_err(|_| ())?;
         if !meta.file_type().is_file() || meta.len() != size { return Err(()); }
         let mut file = fs::File::open(&target).map_err(|_| ())?;
-        let mut hasher = Sha256::new(); let mut buf = [0u8; 65536]; let mut count = 0u64;
-        loop {
-            let n = file.read(&mut buf).map_err(|_| ())?; if n == 0 { break; }
-            count = count.checked_add(n as u64).ok_or(())?;
-            if count > size { return Err(()); }
-            hasher.update(&buf[..n]);
-        }
-        if count != size || !format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(digest) { return Err(()); }
+        Self::verify_quarantine_file(&mut file, size, digest)?;
         match fs::remove_file(&source) { Ok(()) => {}, Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}, Err(_) => return Err(()) }
         fs::remove_file(self.state_path(uid)).map_err(|_| ())?;
         Ok(())
