@@ -2,9 +2,9 @@
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use eardrop_native_prototype::{settings::{default_root, SettingsStore}, state::{update_secret, Draft, Page, Provider}};
+    use eardrop_native_prototype::{llm_bridge::Connection, settings::{default_root, SettingsStore}, state::{update_secret, Draft, Page, Provider}};
     use native_windows_gui as nwg;
-    use std::{cell::{Cell, RefCell}, rc::Rc};
+    use std::{cell::{Cell, RefCell}, rc::Rc, sync::mpsc, thread};
 
     #[derive(Default)]
     struct Ui {
@@ -19,7 +19,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         header_name: nwg::TextInput, header_value: nwg::TextInput,
         timeout: nwg::TextInput, output: nwg::TextInput, ingest_port: nwg::TextInput,
         copy_audio: nwg::CheckBox, auto_process: nwg::CheckBox, clear_key: nwg::CheckBox, clear_header: nwg::CheckBox,
-        save: nwg::Button,
+        save: nwg::Button, probe: nwg::Button, probe_notice: nwg::Notice,
         settings_notice: nwg::Label,
         labels: Vec<nwg::Label>,
     }
@@ -90,6 +90,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     nwg::CheckBox::builder().text("녹음 수신 후 자동 처리").position((470,484)).size((220,28)).parent(&ui.settings)
         .build(&mut ui.auto_process)?;
     nwg::Button::builder().text("설정 저장").enabled(false).position((625,556)).size((155,32)).parent(&ui.settings).build(&mut ui.save)?;
+    nwg::Button::builder().text("연결 시험").enabled(false).position((455,556)).size((155,32)).parent(&ui.settings).build(&mut ui.probe)?;
+    nwg::Notice::builder().parent(&ui.window).build(&mut ui.probe_notice)?;
     ui.results.set_visible(false); ui.settings.set_visible(false);
     let smoke = std::env::args().any(|arg| arg == "--smoke");
     if !smoke {
@@ -121,6 +123,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.copy_audio.set_check_state(if store.data.copy_audio { nwg::CheckBoxState::Checked } else { nwg::CheckBoxState::Unchecked });
                 ui.auto_process.set_check_state(if store.data.auto_process { nwg::CheckBoxState::Checked } else { nwg::CheckBoxState::Unchecked });
                 ui.save.set_enabled(true);
+                ui.probe.set_enabled(true);
                 initial_store = Some(store);
             }
             Err(e) => ui.settings_notice.set_text(&format!("설정을 저장할 수 없습니다: {e}")),
@@ -131,9 +134,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = RefCell::new(state);
     let store = RefCell::new(initial_store);
     let dirty = Cell::new(false);
+    let probe_running = Cell::new(false);
+    let (probe_sender, probe_receiver) = mpsc::channel::<Result<(), String>>();
     let handler = nwg::full_bind_event_handler(&ui.window.handle, move |event, event_data, handle| {
         let Some(ui) = weak.upgrade() else { return; };
         if event == nwg::Event::OnWindowClose && handle == ui.window.handle {
+            if probe_running.get() {
+                nwg::modal_info_message(&ui.window, "연결 시험", "연결 시험이 끝나면 창을 닫을 수 있습니다.");
+                if let nwg::EventData::OnWindowClose(data) = event_data { data.close(false); }
+                return;
+            }
             if dirty.get() {
                 let params = nwg::MessageParams { title: "저장하지 않은 설정", content: "변경한 설정을 저장하지 않고 종료하시겠습니까?", buttons: nwg::MessageButtons::YesNo, icons: nwg::MessageIcons::Question };
                 if nwg::modal_message(&ui.window, &params) != nwg::MessageChoice::Yes {
@@ -144,6 +154,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             nwg::stop_thread_dispatch();
         } else if event == nwg::Event::OnButtonClick {
             if handle == ui.copy_audio.handle || handle == ui.auto_process.handle || handle == ui.clear_key.handle || handle == ui.clear_header.handle { dirty.set(true); }
+            if handle == ui.probe.handle {
+                if dirty.get() {
+                    nwg::modal_info_message(&ui.window, "연결 시험", "변경한 설정을 먼저 저장한 뒤 연결을 시험해 주세요.");
+                    return;
+                }
+                let connection = {
+                    let mut store_ref = store.borrow_mut();
+                    let Some(store) = store_ref.as_mut() else { return; };
+                    if !store.has_saved() {
+                        nwg::modal_info_message(&ui.window, "연결 시험", "설정을 먼저 저장한 뒤 연결을 시험해 주세요.");
+                        return;
+                    }
+                    let mut d = state.borrow_mut();
+                    std::mem::swap(&mut store.data.draft, &mut *d);
+                    let connection = Connection::from_settings(&store.data);
+                    std::mem::swap(&mut store.data.draft, &mut *d);
+                    connection
+                };
+                let destination = match connection.destination() {
+                    Ok(value) => value,
+                    Err(e) => { nwg::modal_error_message(&ui.window, "연결 시험", &e); return; }
+                };
+                let message = format!("{destination} 서버로 짧은 시험 문장과 설정된 API 키·추가 인증 헤더를 보냅니다. 녹음 내용은 보내지 않습니다.\n\n연결을 시험하시겠습니까?");
+                let params = nwg::MessageParams { title: "연결 시험 확인", content: &message, buttons: nwg::MessageButtons::YesNo, icons: nwg::MessageIcons::Question };
+                if nwg::modal_message(&ui.window, &params) != nwg::MessageChoice::Yes { return; }
+                probe_running.set(true); ui.probe.set_enabled(false); ui.save.set_enabled(false);
+                ui.settings_notice.set_text("연결 시험 중입니다. 시험한 설정은 버튼을 누를 때 저장된 설정입니다.");
+                let sender = probe_sender.clone();
+                let notice = ui.probe_notice.sender();
+                if thread::Builder::new().name("llm-connection-test".into())
+                    .spawn(move || {
+                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| connection.test(true)))
+                            .unwrap_or_else(|_| Err("연결 시험을 완료하지 못했습니다.".into()));
+                        let _ = sender.send(result); notice.notice();
+                    }).is_err() {
+                    probe_running.set(false); ui.probe.set_enabled(true); ui.save.set_enabled(true);
+                    ui.settings_notice.set_text("키와 헤더 값은 로컬 파일에 암호화 없이 저장됩니다. 실제 처리 연결은 아직 미지원입니다.");
+                    nwg::modal_error_message(&ui.window, "연결 시험 실패", "연결 시험을 시작하지 못했습니다.");
+                }
+                return;
+            }
             if handle == ui.save.handle {
                 let timeout = ui.timeout.text().trim().parse::<u16>();
                 let port = ui.ingest_port.text().trim().parse::<u16>();
@@ -184,6 +235,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(page) = page {
                 ui.home.set_visible(page == Page::Home); ui.results.set_visible(page == Page::Results); ui.settings.set_visible(page == Page::Settings);
                 state.borrow_mut().page = page;
+            }
+        } else if event == nwg::Event::OnNotice && handle == ui.probe_notice.handle {
+            probe_running.set(false); ui.probe.set_enabled(true); ui.save.set_enabled(true);
+            ui.settings_notice.set_text("키와 헤더 값은 로컬 파일에 암호화 없이 저장됩니다. 실제 처리 연결은 아직 미지원입니다.");
+            match probe_receiver.try_recv() {
+                Ok(Ok(())) => { nwg::modal_info_message(&ui.window, "연결 시험", "저장된 설정으로 연결했습니다."); }
+                Ok(Err(e)) => { nwg::modal_error_message(&ui.window, "연결 시험 실패", &e); }
+                Err(_) => { nwg::modal_error_message(&ui.window, "연결 시험 실패", "연결 시험 결과를 받지 못했습니다."); }
             }
         } else if event == nwg::Event::OnComboxBoxSelection {
             dirty.set(true);

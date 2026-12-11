@@ -42,6 +42,8 @@ impl Settings {
             || !["memo", "lecture"].contains(&self.memo_style.as_str()) {
             return Err(SettingsError("지원하지 않는 설정값이 있어 저장하지 않았습니다."));
         }
+        eardrop_compat::llm::validate_header(&self.header_name, &self.header_value)
+            .map_err(|_| SettingsError("추가 인증 헤더의 이름 또는 값이 올바르지 않습니다."))?;
         Ok(())
     }
 }
@@ -85,6 +87,7 @@ pub fn default_root() -> Result<PathBuf, SettingsError> {
 }
 
 impl SettingsStore {
+    pub fn has_saved(&self) -> bool { self.original.is_some() }
     pub fn open(root: &Path) -> Result<Self, SettingsError> {
         let original = read_existing(&root.join(SETTINGS_FILENAME))?;
         let data = match &original {

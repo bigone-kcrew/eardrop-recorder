@@ -1,2 +1,3 @@
 pub mod state;
 pub mod settings;
+pub mod llm_bridge;

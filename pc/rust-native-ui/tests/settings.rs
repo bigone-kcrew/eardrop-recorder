@@ -11,6 +11,7 @@ fn separate_atomic_settings_roundtrip_preserves_other_files_and_secrets() {
     store.data.output_dir = "fictional-output".into();
     store.data.draft.select_provider(Provider::Exaone);
     store.data.draft.key = "test-secret".into();
+    store.data.header_name = "X-Api-Key".into();
     store.data.header_value = "test-header-secret".into();
     store.save().unwrap();
     assert_eq!(fs::read(&old).unwrap(), b"old-data-must-not-change");
@@ -112,4 +113,15 @@ fn openrouter_uses_the_supported_provider_id() {
     store.save().unwrap();
     let json: serde_json::Value = serde_json::from_slice(&fs::read(temp.path().join(SETTINGS_FILENAME)).unwrap()).unwrap();
     assert_eq!(json["draft"]["provider"], "openrouter");
+}
+
+#[test]
+fn rejects_reserved_header_without_exposing_values() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = SettingsStore::open(temp.path()).unwrap();
+    store.data.header_name = "Authorization".into();
+    store.data.header_value = "synthetic-secret".into();
+    let error = store.save().unwrap_err().to_string();
+    assert!(!error.contains("synthetic-secret"));
+    assert!(!temp.path().join(SETTINGS_FILENAME).exists());
 }
