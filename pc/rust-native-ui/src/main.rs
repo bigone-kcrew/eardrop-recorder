@@ -22,6 +22,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         save: nwg::Button, probe: nwg::Button, probe_notice: nwg::Notice,
         settings_notice: nwg::Label,
         demo_start: nwg::Button, demo_cancel: nwg::Button, demo_status: nwg::Label, demo_timer: nwg::AnimationTimer,
+        #[cfg(feature = "local-preview")] local_start:nwg::Button,
+        #[cfg(feature = "local-preview")] local_cancel:nwg::Button,
+        #[cfg(feature = "local-preview")] local_preview:nwg::TextBox,
+        #[cfg(feature = "local-preview")] audio_dialog:nwg::FileDialog,
+        #[cfg(feature = "local-preview")] model_dialog:nwg::FileDialog,
         labels: Vec<nwg::Label>,
     }
     fn list_columns(list: &nwg::ListView) {
@@ -66,6 +71,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     nwg::Button::builder().text("합성 작업 시험").position((0,520)).size((160,34)).parent(&ui.home).build(&mut ui.demo_start)?;
     nwg::Button::builder().text("시험 취소").position((170,520)).size((130,34)).parent(&ui.home).build(&mut ui.demo_cancel)?;
     nwg::Label::builder().text("합성 작업 대기: 실제 녹음은 사용하지 않습니다.").position((310,525)).size((490,32)).parent(&ui.home).build(&mut ui.demo_status)?;
+    #[cfg(feature = "local-preview")]
+    {
+        nwg::Button::builder().text("파일 전사 (실험)").position((0,560)).size((160,32)).parent(&ui.home).build(&mut ui.local_start)?;
+        nwg::Button::builder().text("전사 취소").position((170,560)).size((130,32)).parent(&ui.home).build(&mut ui.local_cancel)?;
+        nwg::TextBox::builder().position((0,62)).size((800,440)).parent(&ui.results).readonly(true).build(&mut ui.local_preview)?;
+        ui.local_preview.set_visible(false);
+        nwg::FileDialog::builder().title("전사할 WAV 또는 M4A 선택").action(nwg::FileDialogAction::Open).filters("음성 (*.wav;*.m4a)").build(&mut ui.audio_dialog)?;
+        nwg::FileDialog::builder().title("신뢰하는 Whisper GGML 모델 선택").action(nwg::FileDialogAction::Open).filters("모델 (*.bin)").build(&mut ui.model_dialog)?;
+    }
     nwg::AnimationTimer::builder().parent(&ui.window).interval(std::time::Duration::from_millis(100)).active(true).build(&mut ui.demo_timer)?;
     nwg::ComboBox::builder().position((180,44)).size((370,240)).parent(&ui.settings)
         .collection(vec!["직접 지정", "EXAONE", "NVIDIA NIM", "OpenRouter"].into_iter().map(String::from).collect())
@@ -98,12 +112,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     nwg::Button::builder().text("연결 시험").enabled(false).position((455,556)).size((155,32)).parent(&ui.settings).build(&mut ui.probe)?;
     nwg::Notice::builder().parent(&ui.window).build(&mut ui.probe_notice)?;
     ui.results.set_visible(false); ui.settings.set_visible(false);
+    #[cfg(feature = "local-preview")]
+    let smoke_local = std::env::args().any(|arg| arg == "--smoke-local-worker");
+    #[cfg(not(feature = "local-preview"))]
+    let smoke_local = false;
     let smoke_worker = std::env::args().any(|arg| arg == "--smoke-worker");
     #[cfg(feature = "public-fixture-demo")]
     let smoke_public = std::env::args().any(|arg| arg == "--smoke-public-worker");
     #[cfg(not(feature = "public-fixture-demo"))]
     let smoke_public = false;
-    let smoke = smoke_worker || smoke_public || std::env::args().any(|arg| arg == "--smoke");
+    let smoke = smoke_worker || smoke_public || smoke_local || std::env::args().any(|arg| arg == "--smoke");
     if !smoke {
         if let Ok(rows) = eardrop_compat::recordings::data_dir().and_then(|root| eardrop_compat::list_recordings(&root)) {
             for row in rows {
@@ -153,6 +171,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(feature = "public-fixture-demo"))]
     let demo = RefCell::new(Demo::new());
     let smoke_ticks = Cell::new(0u32);
+    #[cfg(feature = "local-preview")]
+    let local = RefCell::new(eardrop_native_prototype::local_preview::LocalPreview::default());
+    #[cfg(feature = "local-preview")]
+    let local_presented = Cell::new(false);
     let (probe_sender, probe_receiver) = mpsc::channel::<Result<(), String>>();
     let handler = nwg::full_bind_event_handler(&ui.window.handle, move |event, event_data, handle| {
         let Some(ui) = weak.upgrade() else { return; };
@@ -174,6 +196,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.demo_start.set_enabled(false); ui.demo_cancel.set_enabled(false);
                 ui.demo_status.set_text("작업을 안전하게 종료하는 중입니다.");
                 demo.borrow_mut().begin_close();
+                #[cfg(feature = "local-preview")]
+                local.borrow_mut().begin_close();
             }
         } else if event == nwg::Event::OnTimerTick && handle == ui.demo_timer.handle {
             if smoke_worker && !closing.get() {
@@ -192,14 +216,57 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     _ => {}
                 }
             }
+            #[cfg(feature = "local-preview")]
+            if smoke_local && !closing.get() {
+                use eardrop_worker_experiment::Stage;
+                if smoke_ticks.get() == 0 {
+                    let audio = std::env::var_os("EARDROP_TEST_PUBLIC_WAV").expect("fixture WAV missing").into();
+                    let model = std::env::var_os("EARDROP_TEST_WHISPER_MODEL").expect("fixture model missing").into();
+                    assert!(local.borrow_mut().start(audio,model,"en").is_ok()); smoke_ticks.set(1);
+                }
+                match local.borrow().stage() {
+                    Some(Stage::Completed) => { assert!(local.borrow().preview().unwrap_or_default().to_lowercase().contains("fellow americans")); ui.window.close(); }
+                    Some(Stage::Failed|Stage::Cancelled) => panic!("local preview failed"), _=>{}
+                }
+            }
+            #[cfg(feature = "local-preview")]
+            if !smoke_local && !closing.get() && !local_presented.get() {
+                use eardrop_worker_experiment::Stage;
+                if let Some(stage)=local.borrow().stage() {
+                    match stage {
+                        Stage::Completed => { if let Some(text)=local.borrow().preview() {ui.local_preview.set_text(&text);ui.local_preview.set_visible(true);ui.result_list.set_visible(false);ui.labels[1].set_text("로컬 전사 미리보기입니다. 결과는 저장되지 않습니다.");ui.demo_status.set_text("전사 완료: 결과 탭에서 미리보세요.");} local_presented.set(true); }
+                        Stage::Failed => {ui.demo_status.set_text("전사에 실패했습니다. 파일과 모델을 확인하세요.");local_presented.set(true);}
+                        Stage::Cancelled => {ui.demo_status.set_text("전사가 취소됐습니다.");local_presented.set(true);}
+                        _ => {ui.demo_status.set_text("로컬 전사 중입니다.");}
+                    }
+                }
+            }
             if closing.get() {
-                if demo.borrow().close_finished() { nwg::stop_thread_dispatch(); }
+                #[cfg(feature = "local-preview")]
+                let local_closed=local.borrow().close_finished();
+                #[cfg(not(feature = "local-preview"))]
+                let local_closed=true;
+                if local_closed && demo.borrow().close_finished() { nwg::stop_thread_dispatch(); }
             } else if let Some(stage) = demo.borrow().stage() {
                 use eardrop_worker_experiment::Stage;
                 let label=match stage { Stage::Queued=>"대기", Stage::Transcribing=>"합성 처리 중", Stage::Diarizing=>"화자 구분", Stage::Rendering=>"문서 생성", Stage::Completed=>"시험 완료", Stage::Cancelled=>"취소됨", Stage::Failed=>"시험 실패" };
                 ui.demo_status.set_text(label);
             }
         } else if event == nwg::Event::OnButtonClick {
+            #[cfg(feature = "local-preview")]
+            if handle == ui.local_start.handle {
+                if !ui.audio_dialog.run(Some(&ui.window)) {return;}
+                let Ok(audio)=ui.audio_dialog.get_selected_item() else {return;};
+                if !ui.model_dialog.run(Some(&ui.window)) {return;}
+                let Ok(model)=ui.model_dialog.get_selected_item() else {return;};
+                match local.borrow_mut().start(audio.into(),model.into(),"ko") {
+                    Ok(()) => {local_presented.set(false);ui.demo_status.set_text("로컬 전사 대기 중입니다.");}
+                    Err(e)=>nwg::modal_error_message(&ui.window,"전사 시작 실패",e),
+                }
+                return;
+            }
+            #[cfg(feature = "local-preview")]
+            if handle == ui.local_cancel.handle {if local.borrow().cancel(){ui.demo_status.set_text("전사 취소 요청 중입니다.");}return;}
             if handle == ui.demo_start.handle { if demo.borrow_mut().start() {ui.demo_status.set_text("합성 작업 대기 중");} return; }
             if handle == ui.demo_cancel.handle { if demo.borrow().cancel() {ui.demo_status.set_text("취소 요청 중");} return; }
             if handle == ui.copy_audio.handle || handle == ui.auto_process.handle || handle == ui.clear_key.handle || handle == ui.clear_header.handle { dirty.set(true); }
@@ -308,7 +375,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dirty.set(true);
         }
     });
-    if !smoke || smoke_worker || smoke_public { nwg::dispatch_thread_events(); }
+    if !smoke || smoke_worker || smoke_public || smoke_local { nwg::dispatch_thread_events(); }
     nwg::unbind_event_handler(&handler);
     Ok(())
 }

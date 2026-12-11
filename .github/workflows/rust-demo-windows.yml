@@ -23,9 +23,9 @@ jobs:
       - name: Synthetic bridge tests and native UI build
         shell: pwsh
         run: |
-          cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml --features public-fixture-demo --lib worker_demo
+          cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml --features public-fixture-demo,local-preview --lib worker_demo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo build --locked --manifest-path pc/rust-native-ui/Cargo.toml --features public-fixture-demo
+          cargo build --locked --manifest-path pc/rust-native-ui/Cargo.toml --features public-fixture-demo,local-preview
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Start synthetic worker and close via native event loop
         shell: pwsh
@@ -54,3 +54,21 @@ jobs:
           $process = Start-Process -FilePath $exe -ArgumentList '--smoke-public-worker' -PassThru
           if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Public fixture UI timed out' }
           if ($process.ExitCode -ne 0) { throw "Public fixture UI failed: $($process.ExitCode)" }
+      - name: WAV local preview in native UI
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-local-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'WAV preview timed out' }
+          if ($process.ExitCode -ne 0) { throw "WAV preview failed: $($process.ExitCode)" }
+      - name: M4A local preview from public WAV
+        shell: pwsh
+        run: |
+          $m4a = Join-Path $env:RUNNER_TEMP 'jfk-public.m4a'
+          ffmpeg -hide_banner -loglevel error -y -i $env:EARDROP_TEST_PUBLIC_WAV -c:a aac $m4a
+          if ($LASTEXITCODE -ne 0) { throw 'Public M4A fixture conversion failed' }
+          $env:EARDROP_TEST_PUBLIC_WAV = $m4a
+          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-local-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'M4A preview timed out' }
+          if ($process.ExitCode -ne 0) { throw "M4A preview failed: $($process.ExitCode)" }
