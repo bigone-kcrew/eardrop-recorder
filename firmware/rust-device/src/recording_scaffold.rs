@@ -64,24 +64,5 @@ impl eardrop_firmware_core::wav_writer::File for FatWavFile {
     }
     fn sync(&mut self)->io::Result<()>{self.0.flush()?;self.0.sync_all()}
 }
-/// A scoped worker failure requests cancellation of the other worker. Both
-/// functions MUST poll cancellation and use bounded I/O; scope waits for both.
-/// Never call FreeRTOS force-delete: borrowed buffers remain live until join.
-#[derive(Debug)] pub enum WorkerError<E>{Io(E),Panic}
-pub fn scoped_workers<E:Send>(
-    reader:impl FnOnce(&core::sync::atomic::AtomicBool)->Result<(),E>+Send,
-    writer:impl FnOnce(&core::sync::atomic::AtomicBool)->Result<(),E>+Send,
-)->Result<(),WorkerError<E>> {
-    use core::sync::atomic::{AtomicBool,Ordering};
-    struct CancelOnFailure<'a> { cancel:&'a AtomicBool, success:bool }
-    impl Drop for CancelOnFailure<'_> {fn drop(&mut self){if !self.success{self.cancel.store(true,Ordering::Release)}}}
-    let cancel=AtomicBool::new(false);
-    std::thread::scope(|s| {
-        let r=s.spawn(||{let mut guard=CancelOnFailure{cancel:&cancel,success:false};let result=reader(&cancel);guard.success=result.is_ok();result});
-        let w=s.spawn(||{let mut guard=CancelOnFailure{cancel:&cancel,success:false};let result=writer(&cancel);guard.success=result.is_ok();result});
-        let a=r.join();if a.is_err(){cancel.store(true,Ordering::Release)}
-        let b=w.join();
-        match (a,b) {(Err(_),_)|(_,Err(_))=>Err(WorkerError::Panic),
-          (Ok(Err(e)),_)|(_,Ok(Err(e)))=>Err(WorkerError::Io(e)),_=>Ok(())}
-    })
-}
+#[path = "recording_workers.rs"]
+pub mod workers;

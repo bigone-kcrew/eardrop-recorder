@@ -216,6 +216,12 @@ pub mod upload_session;
 
 pub mod upload_json;
 
+pub mod pinned_tls;
+
+pub mod recording_lifecycle;
+
+pub mod recording_ownership;
+
 pub mod audio_ring;
 
 pub mod wav_writer;
