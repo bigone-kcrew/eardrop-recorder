@@ -1,0 +1,23 @@
+name: Rust storage guard Windows checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rust-storage-guard-*']
+    paths:
+      - 'pc/rust-storage-guard/**'
+      - '.github/workflows/rust-storage-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run synthetic junction and process lock tests
+        run: cargo test --locked --manifest-path pc/rust-storage-guard/Cargo.toml
