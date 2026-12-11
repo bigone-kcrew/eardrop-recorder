@@ -56,6 +56,27 @@ fn symlinked_token_file_is_not_followed() {
     assert_eq!(fs::read_dir(dir.path().join("recordings/.partial")).unwrap().count(), 0);
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn symlinked_database_file_fails_without_losing_audio() {
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file as symlink;
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    let db = dir.path().join("library.db");
+    let outside = dir.path().join("outside.db");
+    fs::rename(&db, &outside).unwrap();
+    symlink(&outside, &db).unwrap();
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 503);
+    assert_eq!(fs::read(dir.path().join("recordings/personal/abc.wav")).unwrap(), b"test audio");
+    let db = Connection::open(outside).unwrap();
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM recordings", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
 #[cfg(windows)]
 #[test]
 fn symlinked_token_file_is_not_followed() {

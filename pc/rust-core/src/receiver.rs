@@ -120,7 +120,9 @@ impl Receiver {
         Ok(None)
     }
     fn register(&self, mode: &str, rid: &str, meta: &Value) -> Result<(), ()> {
-        let db = Connection::open_with_flags(&self.db, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|_| ())?;
+        // NOFOLLOW covers the database filename only, not its parents or sidecars.
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+        let db = Connection::open_with_flags(&self.db, flags).map_err(|_| ())?;
         let alt = format!("{mode}-{rid}");
         let key2 = if alt.len() > 64 { format!("{mode}-{}", &format!("{:x}", Sha256::digest(rid.as_bytes()))[..32]) } else { alt };
         for key in [rid, key2.as_str()] {

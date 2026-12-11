@@ -16,7 +16,11 @@ renaming or removing files. Authentication reads use a pinned parent directory,
 no-follow open and a size limit, but cannot prevent mutation or hard-link attacks
 by another principal with write access to the token directory. The fixture
 receiver still reopens recording paths, partial uploads and SQLite by ordinary
-paths. SQLite and its journal/WAL are not protected by the guard.
+paths. SQLite's `SQLITE_OPEN_NOFOLLOW` rejects a linked database filename,
+but SQLite and its journal/WAL are not protected by the guard. It does not
+establish safe parent traversal or sidecar handling. SQLite documents the flag
+at https://www.sqlite.org/rescode.html#cantopen_symlink and its VFS interface at
+https://sqlite.org/vfs.html.
 Windows reparse-point and concurrent replacement behavior has not been proven
 for those operations. Hostile local users, noncooperative processes, filesystem
 replacement and arbitrary external writes are therefore outside the guarantees.
