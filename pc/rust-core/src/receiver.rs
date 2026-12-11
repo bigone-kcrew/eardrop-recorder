@@ -1,6 +1,6 @@
 //! Experimental upload receiver for disposable fixtures, not production use.
-//! Its mutex protects a single instance only; there is no cross-process lock,
-//! HTTP/TLS endpoint, or protection against hostile filesystem links yet.
+//! Normal construction is disabled: DB, token and recording paths are not yet
+//! capability-secured. The feature-gated fixture constructor is not for use.
 use crate::ingest::{authorize, classify_chunk, upload_id, AuthResult, ChunkResult};
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -28,11 +28,17 @@ fn json_write(path: &Path, val: &Value) -> std::io::Result<()> {
     Ok(())
 }
 
-pub struct Receiver { root: PathBuf, tokens: PathBuf, db: PathBuf, lock: Mutex<()> }
+pub struct Receiver { root: PathBuf, tokens: PathBuf, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard }
 impl Receiver {
-    pub fn new(root: PathBuf, tokens: PathBuf, db: PathBuf) -> std::io::Result<Self> {
+    pub fn new(_root: PathBuf, _tokens: PathBuf, _db: PathBuf) -> std::io::Result<Self> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "receiver is not available until storage paths are secured"))
+    }
+    /// Disposable synthetic fixtures only. This does not secure filesystem paths.
+    #[cfg(feature = "synthetic-receiver-tests")]
+    pub fn new_for_synthetic_fixtures(root: PathBuf, tokens: PathBuf, db: PathBuf) -> std::io::Result<Self> {
         fs::create_dir_all(root.join(".partial"))?;
-        Ok(Self { root, tokens, db, lock: Mutex::new(()) })
+        let guard = eardrop_storage_guard::Guard::acquire(&root)?;
+        Ok(Self { root, tokens, db, lock: Mutex::new(()), _guard: guard })
     }
     /// Authenticate before an HTTP caller reads a request body.
     pub fn check(&self, mode: &str, token: &str) -> Option<Response> { self.auth(mode, token) }

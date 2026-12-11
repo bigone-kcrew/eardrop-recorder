@@ -12,4 +12,10 @@
 
 `cargo test --locked --manifest-path pc/rust-process/Cargo.toml`은 합성 데이터와 루프백 가짜 LLM만 사용한다. 이 시험에는 로컬 TCP 바인딩 권한이 필요하다. 실제 추론 시험은 기본적으로 건너뛰며 `EARDROP_TEST_PUBLIC_WAV`, `EARDROP_TEST_WHISPER_MODEL`, `EARDROP_TEST_DIAR_MODEL`, `EARDROP_TEST_DIAR_ENGINE`에 검증한 공개 시험 파일 경로를 지정하고 `cargo test --locked --manifest-path pc/rust-process/Cargo.toml --test public_inference -- --ignored`로 실행한다. 모델과 음성을 저장소나 배포물에 포함하지 않는다.
 
-Linux에서 공개 JFK 음성과 Whisper tiny 및 NeMo CPU 모델의 연결을 시험했다. 이 파이프라인의 Windows 통합 시험, 한국어 품질, 긴 녹음의 메모리 사용량, 취소 지연, 사용자 환경의 전 과정은 아직 검증하지 않았다. 기존 개별 Whisper 및 NeMo 실험의 Windows 결과가 이 통합 파이프라인의 검증을 대신하지 않는다.
+Linux에서 공개 JFK 음성과 Whisper tiny 및 NeMo CPU 모델의 연결을 시험했다. Windows 2022 CPU에서도 공개 JFK 음성으로 전사부터 화자분리와 문서 생성까지 통합 시험을 통과했다 (CI run 48740802802). 한국어 품질, 긴 녹음의 메모리 사용량, 취소 지연, 사용자 환경의 전 과정은 아직 검증하지 않았다.
+
+## 결과 저장 실험
+
+별도 `save` 모듈은 Markdown·CSV·JSON을 같은 볼륨의 임시 디렉터리에 완성한 후, Linux `renameat2(RENAME_NOREPLACE)` 또는 Windows `MoveFileExW`(덮어쓰기 및 복사 옵션 없음)로 게시한다. 같은 이름의 결과는 덮어쓰지 않는다. 지원하지 않는 운영체제나 파일 시스템은 안전하지 않은 대체 동작 없이 실패한다.
+
+**실사용 금지:** 심볼릭 링크 변경과 악의적인 다른 프로세스의 경로 경합으로부터 보호하지 못한다. 강제 종료 시 임시 디렉터리가 남을 수 있고, 파일과 디렉터리의 전원 장애 내구성을 보장하지 않는다. 취소가 게시 직후 도착하면 이미 게시된 결과는 유지된다. 신뢰된 디렉터리에서 합성 데이터 시험에만 사용한다. 앱에는 연결하지 않았다.

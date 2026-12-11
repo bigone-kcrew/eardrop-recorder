@@ -1,4 +1,6 @@
-//! Isolated processing prototype. Never writes inputs or output files.
+//! Isolated processing prototype. `run` does not write files.
+pub mod save;
+
 use eardrop_compat::{
     llm,
     merge::{self, Segment, Turn, Utterance},
