@@ -1,0 +1,14 @@
+[package]
+name = "eardrop-process-experiment"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+eardrop-compat = { path = "../rust-core" }
+eardrop-whisper-experiment = { path = "../rust-stt" }
+eardrop-diar-experiment = { path = "../rust-diar" }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
