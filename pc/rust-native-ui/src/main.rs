@@ -261,7 +261,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let Ok(model)=ui.model_dialog.get_selected_item() else {return;};
                 match local.borrow_mut().start(audio.into(),model.into(),"ko") {
                     Ok(()) => {local_presented.set(false);ui.demo_status.set_text("로컬 전사 대기 중입니다.");}
-                    Err(e)=>nwg::modal_error_message(&ui.window,"전사 시작 실패",e),
+                    Err(e)=>{nwg::modal_error_message(&ui.window,"전사 시작 실패",e);},
                 }
                 return;
             }

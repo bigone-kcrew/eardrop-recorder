@@ -7,7 +7,7 @@ publish = false
 
 [features]
 public-fixture-demo = ["dep:sha2"]
-local-preview = ["native-windows-gui/file-dialog"]
+local-preview = ["native-windows-gui/file-dialog", "native-windows-gui/textbox"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
