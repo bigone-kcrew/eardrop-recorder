@@ -33,7 +33,7 @@ secured SQLite strategy covering sidecar files, token protection, safe recovery
 and adversarial concurrency tests on supported platforms. Do not infer these
 properties from the standalone guard tests.
 
-Two candidate database designs remain unimplemented:
+Two candidate production database designs remain unimplemented:
 
 * A custom SQLite VFS can anchor file opens and sidecars to a secured directory
   handle. It must also implement SQLite's locking, sync, shared memory and
@@ -48,6 +48,17 @@ Both candidates require tests that replace path components and database,
 rollback-journal, WAL and shared-memory names concurrently on Windows and
 Linux, including multiple processes and crash/restart during commit. Neither
 candidate justifies enabling the receiver without a separate security review.
+
+`pc/rust-core/src/synthetic_storage.rs` experiments with one SQLite connection
+and a cooperative exclusive directory lock in a disposable directory. The lock is
+held for the connection lifetime and a second cooperating process is rejected;
+WAL recovery after a forced process exit is tested. This is not exclusive access
+against noncooperating software: a separate-process test deliberately opens
+the database directly and successfully writes while the owner holds its lock.
+An OS-protected private directory and the identity/ACL boundary are not yet
+implemented. Static sidecar type checks have a check/use race and do not protect
+against an attacker replacing path components. The experiment is feature gated,
+is not connected to the receiver and must not be used with actual data.
 
 The synthetic receiver limits a new recording to 1 GiB, unfinished recordings
 to 128 and their declared total to 4 GiB. It reserves 64 MiB plus the remaining
