@@ -51,3 +51,37 @@ pub fn write_once(consumer:&mut Consumer<'_,'_>,file:&mut impl Write,scratch:&mu
 pub fn finish_writer(consumer:&Consumer<'_,'_>,file:&mut impl Write)->io::Result<bool> {
     if !consumer.is_drained(){return Ok(false)} file.flush()?;Ok(true)
 }
+
+/// Adapter only; caller supplies a file opened with create_new and verified
+/// recording path. No deletion, marker removal, or mount occurs here.
+pub struct FatWavFile(pub std::fs::File);
+impl eardrop_firmware_core::wav_writer::File for FatWavFile {
+    type Error=io::Error;
+    fn write_all(&mut self,data:&[u8])->io::Result<()>{self.0.write_all(data)}
+    fn seek(&mut self,offset:u64)->io::Result<()>{
+        use std::io::Seek;
+        self.0.seek(io::SeekFrom::Start(offset)).map(|_|())
+    }
+    fn sync(&mut self)->io::Result<()>{self.0.flush()?;self.0.sync_all()}
+}
+/// A scoped worker failure requests cancellation of the other worker. Both
+/// functions MUST poll cancellation and use bounded I/O; scope waits for both.
+/// Never call FreeRTOS force-delete: borrowed buffers remain live until join.
+#[derive(Debug)] pub enum WorkerError<E>{Io(E),Panic}
+pub fn scoped_workers<E:Send>(
+    reader:impl FnOnce(&core::sync::atomic::AtomicBool)->Result<(),E>+Send,
+    writer:impl FnOnce(&core::sync::atomic::AtomicBool)->Result<(),E>+Send,
+)->Result<(),WorkerError<E>> {
+    use core::sync::atomic::{AtomicBool,Ordering};
+    struct CancelOnFailure<'a> { cancel:&'a AtomicBool, success:bool }
+    impl Drop for CancelOnFailure<'_> {fn drop(&mut self){if !self.success{self.cancel.store(true,Ordering::Release)}}}
+    let cancel=AtomicBool::new(false);
+    std::thread::scope(|s| {
+        let r=s.spawn(||{let mut guard=CancelOnFailure{cancel:&cancel,success:false};let result=reader(&cancel);guard.success=result.is_ok();result});
+        let w=s.spawn(||{let mut guard=CancelOnFailure{cancel:&cancel,success:false};let result=writer(&cancel);guard.success=result.is_ok();result});
+        let a=r.join();if a.is_err(){cancel.store(true,Ordering::Release)}
+        let b=w.join();
+        match (a,b) {(Err(_),_)|(_,Err(_))=>Err(WorkerError::Panic),
+          (Ok(Err(e)),_)|(_,Ok(Err(e)))=>Err(WorkerError::Io(e)),_=>Ok(())}
+    })
+}
