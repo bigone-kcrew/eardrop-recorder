@@ -4,6 +4,8 @@ mod buttons;
 mod display;
 mod power;
 mod recording_scaffold;
+#[cfg(feature = "recording-experiment")]
+mod recorder_experiment;
 mod storage;
 
 fn main() -> Result<(), esp_idf_svc::sys::EspError> {

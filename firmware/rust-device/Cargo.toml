@@ -4,6 +4,9 @@ version = "0.0.1"
 edition = "2021"
 publish = false
 
+[features]
+recording-experiment = []
+
 [dependencies]
 eardrop-firmware-core = { path = "../rust-core" }
 esp-idf-svc = { version = "=0.54.0", default-features = false, features = ["std", "binstart"] }
