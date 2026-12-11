@@ -430,3 +430,160 @@ pub fn draw_uploading(f: &mut Frame4, title: &str, view: &UploadView<'_>) {
         );
     }
 }
+
+pub struct ListRow<'a> {
+    pub mode: char,
+    pub time: &'a str,
+    pub duration: &'a str,
+    pub state: i32,
+    pub playing: bool,
+}
+
+/// Draw at most six rows; callers pass the current page's rows.
+pub fn draw_list(
+    f: &mut Frame4,
+    rows: &[ListRow<'_>],
+    time: &str,
+    page: i32,
+    pages: i32,
+    dual: bool,
+) {
+    f.clear(Color::White);
+    f.fill_rect(0, 0, 200, 22, Color::Black);
+    f.draw_text(8, 12, "녹음 목록", 14, Color::White, Align::Left);
+    let page = format!("{}/{}쪽", page + 1, pages);
+    let head = if time.is_empty() {
+        page
+    } else {
+        format!("{} 기준 · {}", time, page)
+    };
+    f.draw_text(192, 12, &head, 12, Color::White, Align::Right);
+    if rows.is_empty() {
+        f.draw_text(
+            100,
+            100,
+            "아직 녹음이 없어요",
+            16,
+            Color::Black,
+            Align::Center,
+        );
+    }
+    for (i, row) in rows.iter().take(6).enumerate() {
+        let y = 24 + i as i32 * 26;
+        f.draw_rect(4, y, 192, 24, Color::Black);
+        f.fill_rect(6, y + 3, 18, 18, Color::Black);
+        f.draw_text(
+            15,
+            y + 12,
+            &format!("{}", i + 1),
+            14,
+            Color::White,
+            Align::Center,
+        );
+        if row.mode == 'm' {
+            f.fill_rect(28, y + 6, 12, 12, Color::Black);
+        } else {
+            f.fill_circle(34, y + 12, 6, Color::Red);
+        }
+        let available = 148 - f.text_width(row.duration, 12) - 46 - 3;
+        let px = if f.text_width(row.time, 14) <= available {
+            14
+        } else {
+            12
+        };
+        f.draw_text(46, y + 12, row.time, px, Color::Black, Align::Left);
+        f.draw_text(148, y + 12, row.duration, 12, Color::Black, Align::Right);
+        let status = if row.playing {
+            "재생 중"
+        } else {
+            match row.state {
+                1 => "대기",
+                2 => "전송 중",
+                3 => "충돌",
+                _ => "완료",
+            }
+        };
+        if row.playing {
+            f.fill_rect(152, y + 3, 40, 18, Color::Black);
+        } else if row.state == 1 || row.state == 2 {
+            f.fill_rect(152, y + 3, 40, 18, Color::Yellow);
+        } else if row.state == 3 {
+            f.fill_rect(152, y + 3, 40, 18, Color::Red);
+        }
+        let color = if row.playing || row.state == 3 {
+            Color::White
+        } else {
+            Color::Black
+        };
+        f.draw_text(172, y + 12, status, 12, color, Align::Center);
+    }
+    f.draw_line(0, 182, 199, 182, Color::Black, 1);
+    let hint = if dual {
+        "BOOT n번 재생 · PWR 다음·2번 이전"
+    } else {
+        "PWR n번 재생 · BOOT 다음·2번 이전"
+    };
+    f.draw_text(100, 191, hint, 12, Color::Black, Align::Center);
+}
+
+/// A pre-encoded QR bitmap. Generating the Wi-Fi QR payload is not yet ported.
+pub struct QrMatrix<'a> {
+    pub size: usize,
+    pub modules: &'a [u8],
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum SetupError {
+    InvalidQr,
+}
+
+/// Render the setup screen from an externally supplied QR matrix.
+/// `None` reproduces the existing encoder-failure screen with no QR.
+pub fn draw_setup(
+    f: &mut Frame4,
+    ssid: &str,
+    password: &str,
+    url: &str,
+    qr: Option<QrMatrix<'_>>,
+) -> Result<(), SetupError> {
+    if let Some(ref q) = qr {
+        if !(21..=41).contains(&q.size)
+            || (q.size - 21) % 4 != 0
+            || q.modules.len() != q.size * q.size
+        {
+            return Err(SetupError::InvalidQr);
+        }
+    }
+    f.clear(Color::White);
+    f.fill_rect(0, 0, 200, 32, Color::Yellow);
+    f.draw_text(100, 16, "설정 모드", 20, Color::Black, Align::Center);
+    if let Some(q) = qr {
+        for y in 0..q.size {
+            for x in 0..q.size {
+                if q.modules[y * q.size + x] != 0 {
+                    f.fill_rect(12 + x as i32 * 3, 36 + y as i32 * 3, 3, 3, Color::Black);
+                }
+            }
+        }
+    }
+    f.draw_text(112, 48, "폰 카메라로", 12, Color::Black, Align::Left);
+    f.draw_text(112, 64, "QR을 스캔", 12, Color::Black, Align::Left);
+    f.draw_text(112, 80, "하세요", 12, Color::Black, Align::Left);
+    f.draw_text(112, 100, "접속 뒤", 12, Color::Black, Align::Left);
+    f.draw_text(112, 114, "주소창에", 12, Color::Black, Align::Left);
+    f.draw_text(112, 128, url, 12, Color::Black, Align::Left);
+    f.draw_line(10, 138, 190, 138, Color::Black, 1);
+    f.draw_text(10, 150, "이름", 12, Color::Black, Align::Left);
+    f.draw_text(44, 150, ssid, 14, Color::Black, Align::Left);
+    f.draw_text(10, 168, "암호", 12, Color::Black, Align::Left);
+    f.draw_text(44, 168, password, 14, Color::Black, Align::Left);
+    f.fill_rect(0, 184, 200, 16, Color::Black);
+    f.draw_text(
+        100,
+        192,
+        "버튼을 누르거나 5분이 지나면 종료",
+        12,
+        Color::White,
+        Align::Center,
+    );
+    Ok(())
+}
