@@ -4,6 +4,7 @@ mod buttons;
 mod display;
 mod power;
 mod storage;
+mod tls_transport;
 
 fn main() -> Result<(), esp_idf_svc::sys::EspError> {
     esp_idf_svc::sys::link_patches();
