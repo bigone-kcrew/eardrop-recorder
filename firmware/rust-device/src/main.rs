@@ -3,6 +3,7 @@ mod audio;
 mod buttons;
 mod display;
 mod power;
+mod recording_scaffold;
 mod storage;
 
 fn main() -> Result<(), esp_idf_svc::sys::EspError> {
