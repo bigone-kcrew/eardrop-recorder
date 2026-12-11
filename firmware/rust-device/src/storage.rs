@@ -7,10 +7,11 @@ use esp_idf_svc::{
     io::vfs::MountedFatfs,
     sys::EspError,
 };
-use std::{fs::{self, File, OpenOptions}, io::{self, Read, Write}, path::PathBuf};
+use std::{fs::{self, File, OpenOptions}, io::{self, Read, Seek, SeekFrom, Write}, path::PathBuf};
 
 const MOUNT_PATH: &str = "/sdcard";
 const READ_LIMIT: usize = 1024 * 1024;
+const CHUNK_LIMIT: usize = 64 * 1024;
 type Card = SdCardDriver<SdMmcHostDriver<'static>>;
 type MountedCard = MountedFatfs<Fatfs<Card>>;
 
@@ -44,7 +45,8 @@ impl Storage {
     }
 
     fn path(name: &str) -> Result<PathBuf, StorageError> {
-        if !eardrop_firmware_core::storage_name::valid_recording_name(name) {
+        if !eardrop_firmware_core::storage_name::valid_recording_name(name)
+            && !eardrop_firmware_core::storage_name::valid_recording_path(name) {
             return Err(StorageError::InvalidName);
         }
         Ok(PathBuf::from(MOUNT_PATH).join(name))
@@ -58,7 +60,15 @@ impl Storage {
         Ok(bytes)
     }
 
-    /// Create only a new root-level file. Never overwrite an existing recording.
+    /// Read a bounded portion of an existing recording without loading it all.
+    pub fn read_chunk(&mut self, name: &str, offset: u64, out: &mut [u8]) -> Result<usize, StorageError> {
+        if out.len() > CHUNK_LIMIT { return Err(StorageError::TooLarge); }
+        let mut file = File::open(Self::path(name)?)?;
+        file.seek(SeekFrom::Start(offset))?;
+        Ok(file.read(out)?)
+    }
+
+    /// Create only a new file in an existing directory. Never overwrite a recording.
     /// Failure can leave a partial new file; this prototype does not delete it.
     pub fn write_new(&mut self, name: &str, data: &[u8]) -> Result<(), StorageError> {
         let mut file = OpenOptions::new().write(true).create_new(true).open(Self::path(name)?)?;
