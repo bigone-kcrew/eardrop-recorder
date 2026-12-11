@@ -1,5 +1,7 @@
 //! Mock-only upload protocol. HTTP adapter must parse real JSON strictly and
 //! bind peer verification and request to the same TLS connection.
+extern crate alloc;
+use alloc::string::String;
 use crate::{pin_check, PinFailure};
 use crate::upload_plan::{next_chunk, retry_delay_ms, ChunkSizer};
 
@@ -9,8 +11,8 @@ pub enum Request<'a> {
     Finish { mode: &'a str, id: &'a str, sha256: &'a str },
 }
 #[derive(Debug, PartialEq, Eq)]
-pub enum Reply<'a> {
-    Start { id: &'a str, offset: u64, done: bool }, Received(u64), Offset(u64),
+pub enum Reply {
+    Start { id: String, offset: u64, done: bool }, Received(u64), Offset(u64),
     Ack, Conflict, Auth, Expired, Retry, Invalid,
 }
 /// A connection owns one TLS session; `send` must use that exact session.
@@ -19,7 +21,7 @@ pub enum Reply<'a> {
 pub trait Connection {
     type Error;
     fn peer_sha256(&self) -> Option<&str>;
-    fn send<'a>(&mut self, token: &str, request: Request<'_>) -> Result<Reply<'a>, Self::Error>;
+    fn send(&mut self, token: &str, request: Request<'_>) -> Result<Reply, Self::Error>;
 }
 pub trait Transport {
     type Error;
@@ -30,7 +32,7 @@ pub trait Transport {
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error<E> { Network(E), Pin(PinFailure), Auth, Conflict, Server, Aborted, RetryExhausted }
-fn exchange<'a,T:Transport>(t:&mut T, pin:&str, token:&str, request:Request<'_>) -> Result<Reply<'a>, Error<T::Error>> {
+fn exchange<T:Transport>(t:&mut T, pin:&str, token:&str, request:Request<'_>) -> Result<Reply, Error<T::Error>> {
     if t.aborted() { return Err(Error::Aborted); }
     // Reject malformed configured pins before any network or credential use.
     if !pin.is_empty() && crate::pin_normalize(pin).is_none() { return Err(Error::Pin(PinFailure::Invalid)); }
@@ -45,13 +47,14 @@ fn exchange<'a,T:Transport>(t:&mut T, pin:&str, token:&str, request:Request<'_>)
 /// connection timeouts. The caller marks sent only after this returns Ok.
 pub fn upload<T:Transport>(t:&mut T, pin:&str, token:&str, mode:&str, metadata_json:&[u8], sha:&str, total:u64) -> Result<(),Error<T::Error>> {
     if !matches!(mode,"personal"|"meeting") || sha.len()!=64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) { return Err(Error::Server); }
+    let start_body=crate::upload_json::start(metadata_json,sha,total).map_err(|_|Error::Server)?;
     let mut id_buf=[0u8;128]; let mut id_len=0usize; let mut offset=0u64;
     let mut restart=true; let mut restarted=false; let mut retries=0; let mut resyncs=0;
     let mut sizer=ChunkSizer::default();
     loop {
         if t.aborted() { return Err(Error::Aborted); }
         let result=if restart {
-            exchange(t,pin,token,Request::Start { mode, metadata_json })
+            exchange(t,pin,token,Request::Start { mode, metadata_json:&start_body })
         } else {
             let id=core::str::from_utf8(&id_buf[..id_len]).map_err(|_|Error::Server)?;
             let c=next_chunk(total,offset,sizer.bytes());

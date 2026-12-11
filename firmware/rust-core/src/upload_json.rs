@@ -67,3 +67,15 @@ pub fn response(phase:Phase, status:u16, json:&[u8])->Result<Response,Error> {
         Phase::Finish => Err(Error::InvalidFields),
     }
 }
+
+impl From<Response> for crate::upload_session::Reply {
+    fn from(value:Response)->Self {
+        use crate::upload_session::Reply;
+        match value {
+            Response::Start {id,offset,done} => Reply::Start {id,offset,done},
+            Response::Received(n)=>Reply::Received(n), Response::Offset(n)=>Reply::Offset(n),
+            Response::Ack=>Reply::Ack, Response::Conflict=>Reply::Conflict,
+            Response::Auth=>Reply::Auth, Response::Expired=>Reply::Expired, Response::Retry=>Reply::Retry,
+        }
+    }
+}
