@@ -59,6 +59,7 @@ pub struct Worker {
     tx: Option<SyncSender<Pending>>,
     entries: Shared,
     next: AtomicU64,
+    handle: Option<thread::JoinHandle<()>>,
 }
 
 fn stage(shared: &Shared, id: u64, stage: Stage) {
@@ -102,7 +103,7 @@ impl Worker {
         let entries: Shared = Arc::new(Mutex::new(HashMap::new()));
         let shared = entries.clone();
         let engine = Arc::new(engine);
-        thread::spawn(move || {
+        let handle = thread::spawn(move || {
             while let Ok(pending) = rx.recv() {
                 if pending.cancel.load(Ordering::SeqCst) {
                     stage(&shared, pending.id, Stage::Cancelled);
@@ -140,9 +141,11 @@ impl Worker {
             tx: Some(tx),
             entries,
             next: AtomicU64::new(1),
+            handle: Some(handle),
         }
     }
     pub fn submit(&self, job: Job) -> Result<u64, SubmitError> {
+        let tx = self.tx.as_ref().ok_or(SubmitError::Closed)?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let cancel = Arc::new(AtomicBool::new(false));
         self.entries.lock().unwrap().insert(
@@ -156,7 +159,7 @@ impl Worker {
             },
         );
         let msg = Pending { id, job, cancel };
-        match self.tx.as_ref().ok_or(SubmitError::Closed)?.try_send(msg) {
+        match tx.try_send(msg) {
             Ok(()) => Ok(id),
             Err(e) => {
                 self.entries.lock().unwrap().remove(&id);
@@ -165,6 +168,33 @@ impl Worker {
                     TrySendError::Disconnected(_) => SubmitError::Closed,
                 })
             }
+        }
+    }
+    fn request_stop(&mut self) {
+        for e in self.entries.lock().unwrap().values() {
+            e.cancel.store(true, Ordering::SeqCst);
+        }
+        self.tx.take();
+    }
+    /// Returns false on timeout; keep this worker alive and call again to wait.
+    /// Dropping it always joins, so dropping after a timeout can block.
+    pub fn shutdown(&mut self, timeout: std::time::Duration) -> bool {
+        self.request_stop();
+        let start = std::time::Instant::now();
+        loop {
+            if self.handle.as_ref().is_none_or(|h| h.is_finished()) {
+                if let Some(handle) = self.handle.take() {
+                    let _ = handle.join();
+                }
+                return true;
+            }
+            let Some(remaining) = timeout.checked_sub(start.elapsed()) else {
+                return false;
+            };
+            if remaining.is_zero() {
+                return false;
+            }
+            thread::sleep(remaining.min(std::time::Duration::from_millis(5)));
         }
     }
     pub fn snapshot(&self, id: u64) -> Option<Snapshot> {
@@ -205,10 +235,10 @@ impl Worker {
 }
 impl Drop for Worker {
     fn drop(&mut self) {
-        for e in self.entries.lock().unwrap().values() {
-            e.cancel.store(true, Ordering::SeqCst);
+        self.request_stop();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
         }
-        self.tx.take();
     }
 }
 
@@ -379,5 +409,45 @@ mod tests {
             wait(&w, next, &[Stage::Completed, Stage::Failed]).stage,
             Stage::Completed
         );
+    }
+    #[test]
+    fn timed_shutdown_preserves_handle_until_active_work_returns() {
+        let barrier = Arc::new(Barrier::new(2));
+        let mut worker = Worker::new(Fake {
+            barrier: Some(barrier.clone()),
+            calls: Arc::new(AtomicUsize::new(0)),
+            fail: false,
+        });
+        let first = worker.submit(job()).unwrap();
+        barrier.wait();
+        let pending = worker.submit(job()).unwrap();
+        assert!(!worker.shutdown(Duration::from_millis(20)));
+        assert_eq!(worker.snapshot(first).unwrap().stage, Stage::Transcribing);
+        assert_eq!(worker.submit(job()), Err(SubmitError::Closed));
+        barrier.wait();
+        assert!(worker.shutdown(Duration::from_secs(10)));
+        assert_eq!(worker.snapshot(first).unwrap().stage, Stage::Cancelled);
+        assert_eq!(worker.snapshot(pending).unwrap().stage, Stage::Cancelled);
+        assert!(worker.shutdown(Duration::ZERO));
+    }
+    #[test]
+    fn drop_joins_running_thread_after_cooperative_cancel() {
+        let barrier = Arc::new(Barrier::new(2));
+        let worker = Worker::new(Fake {
+            barrier: Some(barrier.clone()),
+            calls: Arc::new(AtomicUsize::new(0)),
+            fail: false,
+        });
+        worker.submit(job()).unwrap();
+        barrier.wait();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let join = std::thread::spawn(move || {
+            drop(worker);
+            tx.send(()).unwrap();
+        });
+        assert!(rx.recv_timeout(Duration::from_millis(30)).is_err());
+        barrier.wait();
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        join.join().unwrap();
     }
 }
