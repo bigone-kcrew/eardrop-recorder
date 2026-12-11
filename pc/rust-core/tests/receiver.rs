@@ -32,6 +32,43 @@ fn meta() -> Value {
     json!({"recording_id":"abc", "sha256": format!("{:x}", Sha256::digest(b"test audio")), "total_bytes":10,
            "mode":"personal", "start":"2026-12-01T10:00:00+09:00", "duration_s":2.0, "time_valid":true})
 }
+
+#[test]
+fn oversized_token_file_fails_closed() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    fs::write(dir.path().join("tokens.json"), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    assert_eq!(recv.start("personal", "secret", &meta()).status, 503);
+    assert_eq!(fs::read_dir(dir.path().join("recordings/.partial")).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_token_file_is_not_followed() {
+    use std::os::unix::fs::symlink;
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let path = dir.path().join("tokens.json");
+    let outside = dir.path().join("outside.json");
+    fs::rename(&path, &outside).unwrap();
+    symlink(&outside, &path).unwrap();
+    assert_eq!(recv.start("personal", "secret", &meta()).status, 503);
+    assert_eq!(fs::read_dir(dir.path().join("recordings/.partial")).unwrap().count(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn symlinked_token_file_is_not_followed() {
+    use std::os::windows::fs::symlink_file;
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let path = dir.path().join("tokens.json");
+    let outside = dir.path().join("outside.json");
+    fs::rename(&path, &outside).unwrap();
+    symlink_file(&outside, &path).expect("test requires Windows symbolic-link permission");
+    assert_eq!(recv.start("personal", "secret", &meta()).status, 503);
+    assert_eq!(fs::read_dir(dir.path().join("recordings/.partial")).unwrap().count(), 0);
+}
 #[test]
 fn resume_after_restart_and_repeat_completion_are_idempotent() {
     let dir = tempdir().unwrap();

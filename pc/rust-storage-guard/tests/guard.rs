@@ -1,4 +1,4 @@
-use eardrop_storage_guard::Guard;
+use eardrop_storage_guard::{AuthFile, Guard};
 use std::{fs, path::Path, process::Command};
 
 #[test]
@@ -11,6 +11,19 @@ fn new_files_never_replace_existing_files_or_escape() {
     assert!(guard.create("../escape", b"no").is_err());
     assert!(guard.read("../escape").is_err());
     assert_eq!(guard.read("saved.bin").unwrap(), b"original");
+}
+
+#[test]
+fn auth_file_rejects_oversize_and_nonregular_files() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("tokens");
+    fs::write(&file, b"12345").unwrap();
+    let auth = AuthFile::open(&file).unwrap();
+    assert_eq!(auth.read(5).unwrap(), b"12345");
+    assert!(auth.read(4).is_err());
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    assert!(auth.read(10).is_err());
 }
 
 #[cfg(unix)]

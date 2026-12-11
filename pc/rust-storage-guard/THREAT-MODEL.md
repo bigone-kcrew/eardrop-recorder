@@ -12,9 +12,11 @@ cross-process lock until dropped. Tests use only temporary files; Windows tests
 require a real junction and fail if the junction cannot be created.
 
 The lock is cooperative: it does not stop unrelated software from modifying,
-renaming or removing files. The fixture receiver still reopens recording paths,
-partial uploads, tokens and SQLite by ordinary paths. The SQLite database and
-its journal/WAL and authentication tokens are not protected by the guard.
+renaming or removing files. Authentication reads use a pinned parent directory,
+no-follow open and a size limit, but cannot prevent mutation or hard-link attacks
+by another principal with write access to the token directory. The fixture
+receiver still reopens recording paths, partial uploads and SQLite by ordinary
+paths. SQLite and its journal/WAL are not protected by the guard.
 Windows reparse-point and concurrent replacement behavior has not been proven
 for those operations. Hostile local users, noncooperative processes, filesystem
 replacement and arbitrary external writes are therefore outside the guarantees.

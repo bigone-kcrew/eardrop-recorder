@@ -1,5 +1,5 @@
-//! Experimental capability-based storage primitives. Not wired to a receiver.
-//! SQLite and token paths still require separate protection before network use.
+//! Experimental capability-based primitives for synthetic receiver fixtures.
+//! SQLite, recording paths and token-directory permissions still need protection.
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::{ambient_authority, fs::{Dir, OpenOptions}};
 use std::{fs::File, io::{self, Read, Write}, path::{Component, Path}};
@@ -8,6 +8,34 @@ use std::path::PathBuf;
 
 /// Holds a directory capability and a process-wide advisory lock.
 pub struct Guard { directory: Dir, _lock: File }
+
+/// A pinned parent directory and filename for a small authentication file.
+pub struct AuthFile { directory: Dir, name: std::ffi::OsString }
+
+impl AuthFile {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        single_component(Path::new(name))?;
+        let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(Self { directory: open_root(parent)?, name: name.to_owned() })
+    }
+
+    pub fn read(&self, max_bytes: u64) -> io::Result<Vec<u8>> {
+        let mut opts = OpenOptions::new();
+        opts.read(true).follow(FollowSymlinks::No);
+        #[cfg(unix)]
+        {
+            use cap_std::fs::OpenOptionsExt;
+            opts.custom_flags(libc::O_NONBLOCK);
+        }
+        let file = self.directory.open_with(&self.name, &opts)?;
+        if !file.metadata()?.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid file")); }
+        let mut data = Vec::new();
+        file.take(max_bytes.saturating_add(1)).read_to_end(&mut data)?;
+        if data.len() as u64 > max_bytes { return Err(io::Error::new(io::ErrorKind::InvalidData, "file too large")); }
+        Ok(data)
+    }
+}
 
 fn single_component(path: &Path) -> io::Result<()> {
     let mut parts = path.components();

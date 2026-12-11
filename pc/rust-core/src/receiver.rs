@@ -28,7 +28,7 @@ fn json_write(path: &Path, val: &Value) -> std::io::Result<()> {
     Ok(())
 }
 
-pub struct Receiver { root: PathBuf, tokens: PathBuf, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard }
+pub struct Receiver { root: PathBuf, tokens: eardrop_storage_guard::AuthFile, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard }
 impl Receiver {
     pub fn new(_root: PathBuf, _tokens: PathBuf, _db: PathBuf) -> std::io::Result<Self> {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "receiver is not available until storage paths are secured"))
@@ -38,6 +38,7 @@ impl Receiver {
     pub fn new_for_synthetic_fixtures(root: PathBuf, tokens: PathBuf, db: PathBuf) -> std::io::Result<Self> {
         fs::create_dir_all(root.join(".partial"))?;
         let guard = eardrop_storage_guard::Guard::acquire(&root)?;
+        let tokens = eardrop_storage_guard::AuthFile::open(&tokens)?;
         Ok(Self { root, tokens, db, lock: Mutex::new(()), _guard: guard })
     }
     /// Authenticate before an HTTP caller reads a request body.
@@ -45,7 +46,7 @@ impl Receiver {
     fn auth(&self, mode: &str, token: &str) -> Option<Response> {
         if mode != "personal" && mode != "meeting" { return Some(err(404,"not_found")); }
         if token.is_empty() { return Some(err(401,"unauthorized")); }
-        let tokens = match fs::read(&self.tokens) {
+        let tokens = match self.tokens.read(1024 * 1024) {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) { Ok(v) => v, Err(_) => return Some(internal()) },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!([]),
             Err(_) => return Some(internal()),
