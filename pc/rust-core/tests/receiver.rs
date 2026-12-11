@@ -78,6 +78,39 @@ fn stale_partial_is_preserved_and_can_be_resumed() {
 }
 
 #[test]
+fn quarantine_failure_keeps_part_and_can_retry() {
+    let dir=tempdir().unwrap(); let recv=fixture(dir.path());
+    let uid=recv.start("personal","secret",&meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal","secret",&uid,0,b"bad bytes!").status,200);
+    let quarantine=dir.path().join("recordings/.quarantine"); fs::write(&quarantine,b"block").unwrap();
+    assert_eq!(recv.finish("personal","secret",&uid,meta()["sha256"].as_str().unwrap()).status,503);
+    assert_eq!(fs::read(dir.path().join(format!("recordings/.partial/{uid}.part"))).unwrap(),b"bad bytes!");
+    fs::remove_file(quarantine).unwrap();
+    assert_eq!(recv.start("personal","secret",&meta()).body["offset"],0);
+    let badsha=format!("{:x}",Sha256::digest(b"bad bytes!"));
+    assert_eq!(fs::read(dir.path().join(format!("recordings/.quarantine/{uid}-{badsha}.bad"))).unwrap(),b"bad bytes!");
+}
+
+#[test]
+fn quarantine_recovers_interruption_after_link_and_after_part_removal() {
+    for remove_part in [false,true] {
+        let dir=tempdir().unwrap(); let recv=fixture(dir.path());
+        let uid=recv.start("personal","secret",&meta()).body["upload_id"].as_str().unwrap().to_owned();
+        assert_eq!(recv.put("personal","secret",&uid,0,b"bad bytes!").status,200);
+        let state_path=dir.path().join(format!("recordings/.partial/{uid}.json"));
+        let part=dir.path().join(format!("recordings/.partial/{uid}.part"));
+        let badsha=format!("{:x}",Sha256::digest(b"bad bytes!"));
+        let mut state: Value=serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+        state["quarantine_sha256"]=json!(badsha); fs::write(&state_path,state.to_string()).unwrap();
+        let quarantine=dir.path().join("recordings/.quarantine"); fs::create_dir(&quarantine).unwrap();
+        let target=quarantine.join(format!("{uid}-{badsha}.bad")); fs::hard_link(&part,&target).unwrap();
+        if remove_part { fs::remove_file(part).unwrap(); }
+        assert_eq!(recv.start("personal","secret",&meta()).body["offset"],0);
+        assert_eq!(fs::read(target).unwrap(),b"bad bytes!");
+    }
+}
+
+#[test]
 fn partial_count_limit_preserves_resume_and_authenticates_first() {
     let dir = tempdir().unwrap();
     let recv = fixture(dir.path());
@@ -187,6 +220,8 @@ fn wrong_auth_bad_ids_conflicting_offsets_and_hashes_fail_safely() {
     assert_eq!(recv.put("personal", "secret", &uid, 0, b"bad bytes!").status, 200);
     assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 422);
     assert!(!dir.path().join("recordings/personal/abc.wav").exists());
+    let badsha = format!("{:x}",Sha256::digest(b"bad bytes!"));
+    assert_eq!(fs::read(dir.path().join(format!("recordings/.quarantine/{uid}-{badsha}.bad"))).unwrap(), b"bad bytes!");
     assert_eq!(recv.start("personal", "secret", &meta()).body["offset"], 0);
 }
 

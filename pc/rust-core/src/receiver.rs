@@ -50,6 +50,7 @@ fn json_write(path: &Path, val: &Value) -> std::io::Result<()> {
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(&mut temp, val)?;
     temp.flush()?;
+    temp.as_file().sync_all()?;
     temp.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
@@ -171,6 +172,42 @@ impl Receiver {
         Err(())
     }
     fn discard(&self, uid: &str) { let _ = fs::remove_file(self.state_path(uid)); let _ = fs::remove_file(self.part_path(uid)); }
+    // Fixture only: path races and directory sync are not yet secured.
+    fn finish_quarantine(&self, uid: &str, state: &Value) -> Result<(), ()> {
+        let digest = state.get("quarantine_sha256").and_then(Value::as_str).filter(|s| valid_sha(s)).ok_or(())?;
+        let size = state.get("total").and_then(Value::as_u64).ok_or(())?;
+        let dir = self.root.join(".quarantine");
+        fs::create_dir_all(&dir).map_err(|_| ())?;
+        if !fs::symlink_metadata(&dir).map_err(|_| ())?.file_type().is_dir() { return Err(()); }
+        let target = dir.join(format!("{uid}-{digest}.bad"));
+        let source = self.part_path(uid);
+        match fs::File::open(&source) {
+            Ok(file) => {
+                file.sync_all().map_err(|_| ())?;
+                match fs::hard_link(&source, &target) {
+                    Ok(()) => {},
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {},
+                    Err(_) => return Err(()),
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Err(_) => return Err(()),
+        }
+        let meta = fs::symlink_metadata(&target).map_err(|_| ())?;
+        if !meta.file_type().is_file() || meta.len() != size { return Err(()); }
+        let mut file = fs::File::open(&target).map_err(|_| ())?;
+        let mut hasher = Sha256::new(); let mut buf = [0u8; 65536]; let mut count = 0u64;
+        loop {
+            let n = file.read(&mut buf).map_err(|_| ())?; if n == 0 { break; }
+            count = count.checked_add(n as u64).ok_or(())?;
+            if count > size { return Err(()); }
+            hasher.update(&buf[..n]);
+        }
+        if count != size || !format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(digest) { return Err(()); }
+        match fs::remove_file(&source) { Ok(()) => {}, Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}, Err(_) => return Err(()) }
+        fs::remove_file(self.state_path(uid)).map_err(|_| ())?;
+        Ok(())
+    }
     // Reject unknown or damaged partial data rather than reclaiming recordings.
     fn partial_usage(&self) -> Result<(usize, u64, u64), ()> {
         let mut entries = std::collections::HashMap::<String, (Option<u64>, Option<u64>)>::new();
@@ -222,6 +259,9 @@ impl Receiver {
         if let Some(st) = self.state(mode, &uid) {
             if st.get("sha256").and_then(Value::as_str) != Some(sha.as_str()) { return err(409,"id_conflict"); }
             if st.get("total").and_then(Value::as_u64) != Some(total) { return err(409,"id_conflict"); }
+            if st.get("quarantine_sha256").is_some() {
+                if self.finish_quarantine(&uid, &st).is_err() { return internal(); }
+            } else {
             // A crash can occur after moving the WAV but before saving done=true.
             let part_exists = self.part_path(&uid).exists();
             let done = st.get("done").and_then(Value::as_bool).unwrap_or(false);
@@ -238,6 +278,7 @@ impl Receiver {
             }
             let offset = self.received(&uid);
             return response(200,json!({"upload_id":uid,"offset":offset,"done":false}));
+            }
         }
         let completed = match self.completed(mode, rid) { Ok(value) => value, Err(()) => return internal() };
         if let Some((done_meta, size)) = completed {
@@ -327,7 +368,13 @@ impl Receiver {
         let mut hasher = Sha256::new(); let mut buf = [0u8; 65536];
         loop { match file.read(&mut buf) { Ok(0) => break, Ok(n) => hasher.update(&buf[..n]), Err(_) => return internal() } }
         drop(file);
-        if format!("{:x}",hasher.finalize()) != sha { self.discard(uid); return err(422,"sha256_mismatch"); }
+        let actual = format!("{:x}",hasher.finalize());
+        if actual != sha {
+            st["quarantine_sha256"] = json!(actual);
+            if json_write(&self.state_path(uid), &st).is_err() { return internal(); }
+            if self.finish_quarantine(uid, &st).is_err() { return internal(); }
+            return err(422,"sha256_mismatch");
+        }
         let dest = self.root.join(mode);
         if fs::create_dir_all(&dest).is_err() { return internal(); }
         let mut meta = match st.get("meta").cloned() { Some(Value::Object(v)) => Value::Object(v), _ => return internal() };

@@ -90,6 +90,12 @@ declared upload bytes when checking available disk. Space checks are advisory:
 other processes can consume space after the check. Unknown or damaged partials
 block new uploads and are never removed by quota handling. There is no automatic
 expiry or deletion; even very old partials remain available for recovery.
+Hash-mismatched complete fixture uploads are hard-linked into `.quarantine`,
+verified again, and only then detached from the active partial path. Recovery
+state permits retry after interruption. There is no quarantine retention limit;
+the free-space check is advisory, and no directory-sync or hostile-path guarantee
+exists. Failed quarantine preserves the partial and returns 503. This remains
+synthetic-only and must not be interpreted as power-loss-safe storage.
 
 There is no production listener. A feature-gated synthetic listener binds only
 an ephemeral IPv4 loopback port, caps active worker connections, and applies

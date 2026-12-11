@@ -45,6 +45,8 @@ impl SyntheticListener {
                 workers.retain(|worker| !worker.is_finished());
                 match listener.accept() {
                     Ok((socket, peer)) if peer.ip().is_loopback() => {
+                        // Windows may inherit the listener's nonblocking mode.
+                        if socket.set_nonblocking(false).is_err() { continue; }
                         let accepted = loop {
                             let n = active.load(Ordering::SeqCst);
                             if n >= max_connections { break false; }

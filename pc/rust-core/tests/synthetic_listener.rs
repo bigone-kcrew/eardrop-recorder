@@ -88,3 +88,18 @@ fn shutdown_does_not_delete_existing_partial_audio() {
     listener.shutdown();
     assert_eq!(fs::read(temp.path().join(format!("recordings/.partial/{uid}.part"))).unwrap(),b"test ");
 }
+
+#[test]
+fn tls_hash_failure_keeps_uploaded_bytes() {
+    let temp=tempfile::tempdir().unwrap(); let (_recv,listener,cfg)=setup(temp.path(),2,Duration::from_secs(5));
+    let sha=format!("{:x}",Sha256::digest(b"correct"));
+    let meta=json!({"recording_id":"mismatch","sha256":sha,"total_bytes":7}).to_string();
+    let (_,start)=exchange(listener.address,cfg.clone(),"POST","/ingest/personal/start","secret",&meta);
+    let uid=start["upload_id"].as_str().unwrap();
+    assert_eq!(exchange(listener.address,cfg.clone(),"PUT",&format!("/ingest/personal/{uid}?offset=0"),"secret","badbyte").0,200);
+    assert_eq!(exchange(listener.address,cfg.clone(),"POST",&format!("/ingest/personal/{uid}/finish"),"secret",&json!({"sha256":sha}).to_string()).0,422);
+    assert_eq!(exchange(listener.address,cfg,"POST","/ingest/personal/start","secret",&meta).1["offset"],0);
+    listener.shutdown();
+    let badsha=format!("{:x}",Sha256::digest(b"badbyte"));
+    assert_eq!(fs::read(temp.path().join(format!("recordings/.quarantine/{uid}-{badsha}.bad"))).unwrap(),b"badbyte");
+}
