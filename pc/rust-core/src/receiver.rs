@@ -120,7 +120,9 @@ impl Receiver {
         Ok(None)
     }
     fn register(&self, mode: &str, rid: &str, meta: &Value) -> Result<(), ()> {
-        // NOFOLLOW covers the database filename only, not its parents or sidecars.
+        // A static-link check helps fixture tests but is racy; it is not a
+        // security boundary. SQLite's Windows VFS does not enforce NOFOLLOW.
+        if fs::symlink_metadata(&self.db).map_err(|_| ())?.file_type().is_symlink() { return Err(()); }
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let db = Connection::open_with_flags(&self.db, flags).map_err(|_| ())?;
         let alt = format!("{mode}-{rid}");
