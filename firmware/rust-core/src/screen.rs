@@ -91,10 +91,13 @@ impl Frame4 {
         }
     }
     fn draw_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Color) {
-        self.fill_rect(x, y, w, 1, color);
-        self.fill_rect(x, y + h - 1, w, 1, color);
-        self.fill_rect(x, y, 1, h, color);
-        self.fill_rect(x + w - 1, y, 1, h, color);
+        self.draw_rect_thick(x, y, w, h, color, 1);
+    }
+    fn draw_rect_thick(&mut self, x: i32, y: i32, w: i32, h: i32, color: Color, thick: i32) {
+        self.fill_rect(x, y, w, thick, color);
+        self.fill_rect(x, y + h - thick, w, thick, color);
+        self.fill_rect(x, y, thick, h, color);
+        self.fill_rect(x + w - thick, y, thick, h, color);
     }
     fn draw_line(&mut self, mut x: i32, mut y: i32, x1: i32, y1: i32, color: Color, thick: i32) {
         let dx = (x1 - x).abs();
@@ -292,4 +295,138 @@ pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
     };
     f.draw_text(10, 186, &bottom, 14, Color::Black, Align::Left);
     f.draw_text(190, 186, in_.last_text, 12, Color::Black, Align::Right);
+}
+
+pub struct RecordingView<'a> {
+    pub mode: crate::ui_state::Mode,
+    pub elapsed_text: &'a str,
+    pub info_text: &'a str,
+    pub marker_count: i32,
+    pub warn_title: &'a str,
+    pub warn_line: &'a str,
+    pub dual_server_buttons: bool,
+}
+
+/// Render the recording screen using the same layout as the existing firmware.
+pub fn draw_recording(f: &mut Frame4, view: &RecordingView<'_>) {
+    f.clear(Color::White);
+    f.fill_rect(0, 0, 200, 63, Color::Red);
+    f.fill_circle(23, 31, 11, Color::White);
+    f.draw_text(44, 31, "녹음 중", 24, Color::White, Align::Left);
+    if view.dual_server_buttons {
+        let mode = if view.mode == crate::ui_state::Mode::Personal {
+            "개인"
+        } else {
+            "회의"
+        };
+        f.draw_text(188, 31, mode, 20, Color::White, Align::Right);
+    }
+    f.draw_text(10, 78, "경과", 12, Color::Black, Align::Left);
+    f.draw_text(10, 102, view.elapsed_text, 48, Color::Black, Align::Left);
+    f.draw_text(190, 90, "마커", 12, Color::Black, Align::Right);
+    f.draw_text(
+        190,
+        112,
+        &format!("{}", view.marker_count),
+        24,
+        Color::Black,
+        Align::Right,
+    );
+    if !view.info_text.is_empty() {
+        f.draw_text(10, 134, view.info_text, 12, Color::Black, Align::Left);
+    }
+    if !view.warn_title.is_empty() {
+        f.fill_rect(0, 148, 200, 52, Color::Yellow);
+        f.draw_text(100, 162, view.warn_title, 20, Color::Black, Align::Center);
+        if !view.warn_line.is_empty() {
+            let px = [16, 14, 12]
+                .into_iter()
+                .find(|&p| f.text_width(view.warn_line, p) <= 196)
+                .unwrap_or(12);
+            f.draw_text(100, 185, view.warn_line, px, Color::Black, Align::Center);
+        }
+        return;
+    }
+    f.draw_line(10, 146, 190, 146, Color::Black, 1);
+    let w = f.text_width("BOOT", 14) + 8;
+    f.fill_rect(10, 152, w, 17, Color::Black);
+    f.draw_text(14, 160, "BOOT", 14, Color::White, Align::Left);
+    f.draw_text(
+        10 + w + 8,
+        160,
+        "눌러서 정지",
+        14,
+        Color::Black,
+        Align::Left,
+    );
+    let w = f.text_width("PWR", 14) + 8;
+    f.fill_rect(10, 176, w, 17, Color::White);
+    f.draw_rect(10, 176, w, 17, Color::Black);
+    f.draw_text(14, 184, "PWR", 14, Color::Black, Align::Left);
+    f.draw_text(
+        10 + w + 8,
+        184,
+        "눌러서 중요 표시",
+        14,
+        Color::Black,
+        Align::Left,
+    );
+}
+
+pub struct UploadView<'a> {
+    pub pct: i32,
+    pub size_text: &'a str,
+    pub rate_text: &'a str,
+    pub eta_text: &'a str,
+    pub file_text: &'a str,
+    pub line_text: &'a str,
+    pub time_text: &'a str,
+}
+
+/// Render the transfer screen; negative percent means preparing.
+pub fn draw_uploading(f: &mut Frame4, title: &str, view: &UploadView<'_>) {
+    f.clear(Color::White);
+    f.fill_rect(0, 0, 200, 56, Color::Yellow);
+    f.draw_text(12, 28, title, 24, Color::Black, Align::Left);
+    f.draw_text(188, 28, view.file_text, 20, Color::Black, Align::Right);
+    f.draw_text(10, 74, view.line_text, 16, Color::Black, Align::Left);
+    if view.pct >= 0 {
+        let pct = view.pct.min(100);
+        f.draw_rect_thick(10, 98, 180, 17, Color::Black, 2);
+        f.fill_rect(13, 101, 174 * pct / 100, 11, Color::Black);
+        f.draw_text(190, 132, &format!("{pct}%"), 20, Color::Black, Align::Right);
+        f.draw_text(10, 132, view.size_text, 12, Color::Black, Align::Left);
+        f.draw_text(10, 154, view.eta_text, 14, Color::Black, Align::Left);
+        f.draw_text(190, 154, view.rate_text, 12, Color::Black, Align::Right);
+    } else {
+        f.draw_text(100, 120, "준비 중", 20, Color::Black, Align::Center);
+        f.draw_text(
+            100,
+            150,
+            "끊겨도 이어서 올려요",
+            12,
+            Color::Black,
+            Align::Center,
+        );
+    }
+    f.fill_rect(0, 176, 200, 24, Color::Black);
+    if view.time_text.is_empty() {
+        f.draw_text(
+            100,
+            188,
+            "끝나면 자동으로 꺼져요",
+            12,
+            Color::White,
+            Align::Center,
+        );
+    } else {
+        f.draw_text(
+            100,
+            188,
+            &format!("{} 기준", view.time_text),
+            12,
+            Color::White,
+            Align::Center,
+        );
+    }
 }
