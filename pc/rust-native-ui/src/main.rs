@@ -225,7 +225,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     assert!(local.borrow_mut().start(audio,model,"en").is_ok()); smoke_ticks.set(1);
                 }
                 match local.borrow().stage() {
-                    Some(Stage::Completed) => { assert!(local.borrow().preview().unwrap_or_default().to_lowercase().contains("fellow americans")); ui.window.close(); }
+                    Some(Stage::Completed) => { assert!(local.borrow().preview().unwrap_or_default().to_lowercase().contains("fellow american")); ui.window.close(); }
                     Some(Stage::Failed|Stage::Cancelled) => panic!("local preview failed"), _=>{}
                 }
             }

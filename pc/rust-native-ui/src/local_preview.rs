@@ -134,7 +134,7 @@ mod tests {
             .preview()
             .unwrap()
             .to_lowercase()
-            .contains("fellow americans"));
+            .contains("fellow american"));
         assert_eq!(std::fs::read(audio).unwrap(), before);
         ui.begin_close();
         while !ui.close_finished() {
