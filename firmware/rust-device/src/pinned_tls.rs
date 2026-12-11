@@ -2,6 +2,7 @@
 //! The custom TLS config affects only this session; CA connections are separate.
 //! HTTP integration and real-device validation are not implemented.
 #![allow(dead_code)]
+mod hostname;
 use core::{ffi::c_void, ptr::NonNull};
 use eardrop_firmware_core::{pin_check, PinFailure};
 use esp_idf_svc::sys;
@@ -22,15 +23,13 @@ unsafe extern "C" fn pinned_attach(config:*mut c_void)->sys::esp_err_t {
 }
 pub fn connect(host:&str,port:u16,pin:&str)->Result<Verified,Error> {
     if pin.is_empty() || eardrop_firmware_core::pin_normalize(pin).is_none() {return Err(Error::InvalidPin)}
-    let hostlen=i32::try_from(host.len()).map_err(|_|Error::Handshake)?;
-    if host.is_empty() || host.as_bytes().contains(&0) {return Err(Error::Handshake)}
+    let (host, hostlen) = hostname::for_esp_tls(host).ok_or(Error::Handshake)?;
     let raw=NonNull::new(unsafe {sys::esp_tls_init()}).ok_or(Error::Allocate)?;
     let pending=Pending{raw};
     let mut config:sys::esp_tls_cfg=Default::default();
     config.crt_bundle_attach=Some(pinned_attach);
     config.timeout_ms=30_000;
-    // `hostlen` bounds the non-NUL-terminated UTF-8 input, as ESP-TLS specifies.
-    let connected=unsafe {sys::esp_tls_conn_new_sync(host.as_ptr().cast(),hostlen,i32::from(port),&config,raw.as_ptr())};
+    let connected=unsafe {sys::esp_tls_conn_new_sync(host.as_ptr(),hostlen,i32::from(port),&config,raw.as_ptr())};
     if connected!=1 {return Err(Error::Handshake)}
     let ssl=unsafe {sys::esp_tls_get_ssl_context(raw.as_ptr())}.cast::<sys::mbedtls_ssl_context>();
     if ssl.is_null() {return Err(Error::MissingCertificate)}
