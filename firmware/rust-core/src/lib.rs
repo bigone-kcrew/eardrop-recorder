@@ -209,3 +209,9 @@ pub mod screen;
 pub mod qr;
 
 pub mod epaper;
+
+pub mod recording;
+
+pub mod upload_session;
+
+pub mod upload_json;
