@@ -1,4 +1,4 @@
-use eardrop_native_prototype::state::{Draft, Provider, Page};
+use eardrop_native_prototype::state::{update_secret, Draft, Provider, Page};
 
 #[test]
 fn navigation_preserves_each_provider_draft() {
@@ -27,4 +27,15 @@ fn provider_indices_are_constrained() {
     assert_eq!(Provider::from_index(2), Some(Provider::Nim));
     assert_eq!(Provider::from_index(3), Some(Provider::OpenRouter));
     assert_eq!(Provider::from_index(4), None);
+}
+
+#[test]
+fn empty_secret_input_preserves_existing_and_clear_is_explicit() {
+    let mut value = String::from("synthetic-secret");
+    update_secret(&mut value, String::new(), false);
+    assert_eq!(value, "synthetic-secret");
+    update_secret(&mut value, "replacement".into(), false);
+    assert_eq!(value, "replacement");
+    update_secret(&mut value, String::new(), true);
+    assert!(value.is_empty());
 }

@@ -1,23 +1,34 @@
-//! In-memory, non-persistent settings draft for the native prototype.
+//! Settings draft with independent credentials for each provider.
+use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page { Home, Results, Settings }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Provider { Custom, Exaone, Nim, OpenRouter }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provider { Custom, Exaone, Nim, #[serde(rename = "openrouter")] OpenRouter }
 
 impl Provider {
     pub fn from_index(index: usize) -> Option<Self> {
         [Self::Custom, Self::Exaone, Self::Nim, Self::OpenRouter].get(index).copied()
     }
-    fn index(self) -> usize {
+    pub fn index(self) -> usize {
         match self { Self::Custom => 0, Self::Exaone => 1, Self::Nim => 2, Self::OpenRouter => 3 }
     }
 }
 
-#[derive(Default)]
+/// Blank keeps a previously stored secret; explicit clear removes it.
+pub fn update_secret(existing: &mut String, entered: String, clear: bool) {
+    if clear { existing.clear(); } else if !entered.is_empty() { *existing = entered; }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 struct ProviderDraft { url: String, model: String, key: String }
 
+#[derive(Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Draft {
+    #[serde(skip, default = "default_page")]
     pub page: Page,
     pub provider: Provider,
     pub url: String,
@@ -25,6 +36,8 @@ pub struct Draft {
     pub key: String,
     providers: [ProviderDraft; 4],
 }
+
+fn default_page() -> Page { Page::Home }
 
 impl Default for Draft {
     fn default() -> Self {

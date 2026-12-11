@@ -2,7 +2,7 @@
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    use eardrop_native_prototype::state::{Draft, Page, Provider};
+    use eardrop_native_prototype::{settings::{default_root, SettingsStore}, state::{update_secret, Draft, Page, Provider}};
     use native_windows_gui as nwg;
     use std::{cell::{Cell, RefCell}, rc::Rc};
 
@@ -18,8 +18,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         url: nwg::TextInput, model: nwg::TextInput, key: nwg::TextInput,
         header_name: nwg::TextInput, header_value: nwg::TextInput,
         timeout: nwg::TextInput, output: nwg::TextInput, ingest_port: nwg::TextInput,
-        copy_audio: nwg::CheckBox, auto_process: nwg::CheckBox,
+        copy_audio: nwg::CheckBox, auto_process: nwg::CheckBox, clear_key: nwg::CheckBox, clear_header: nwg::CheckBox,
         save: nwg::Button,
+        settings_notice: nwg::Label,
         labels: Vec<nwg::Label>,
     }
     fn list_columns(list: &nwg::ListView) {
@@ -36,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .size((880, 720)).title("이어들어 녹음기 — 네이티브 시험판").build(&mut ui.window)?;
     nwg::Button::builder().text("받은 녹음").position((24,18)).size((125,34)).parent(&ui.window).build(&mut ui.home_button)?;
     nwg::Button::builder().text("결과").position((156,18)).size((125,34)).parent(&ui.window).build(&mut ui.results_button)?;
-    nwg::Button::builder().text("설정 예시").position((288,18)).size((125,34)).parent(&ui.window).build(&mut ui.settings_button)?;
+    nwg::Button::builder().text("설정").position((288,18)).size((125,34)).parent(&ui.window).build(&mut ui.settings_button)?;
     for frame in [&mut ui.home, &mut ui.results, &mut ui.settings] {
         nwg::Frame::builder().position((20,70)).size((825,600)).parent(&ui.window).build(frame)?;
     }
@@ -49,14 +50,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     add_label(&ui.home, "녹음 목록을 읽기만 합니다. 수신·처리·수정·삭제는 미지원입니다.\r\n기존 이어들어 PC를 종료한 뒤 실행하세요.", (0,0), (800,52))?;
     add_label(&ui.results, "완료 상태의 녹음 목록입니다. 회의록 열기와 수정은 아직 지원하지 않습니다.", (0,0), (800,42))?;
-    add_label(&ui.settings, "입력 예시: 기존 설정을 불러오거나 저장하지 않습니다. 실제 키를 입력하지 마세요.", (0,0), (800,38))?;
-    for (text,y) in [("AI 공급자",48),("API 주소",88),("AI 모델",128),("API 키",168),("인증 헤더 이름",208),("인증 헤더 값",248),("제한 시간(초)",288),("음성 인식 모델",328),("회의 화자 구분",368),("음성 메모 화자 구분",408),("출력 폴더",448)] {
+    add_label(&ui.settings, "Rust 앱 전용 설정입니다. 이전 앱의 설정은 변경하지 않습니다.", (0,0), (800,38))?;
+    for (text,y) in [("AI 공급자",48),("API 주소",88),("AI 모델",128),("API 키 (빈칸은 유지)",168),("인증 헤더 이름",208),("헤더 값 (빈칸은 유지)",248),("제한 시간(초)",288),("음성 인식 모델",328),("회의 화자 구분",368),("음성 메모 화자 구분",408),("출력 폴더",448)] {
         add_label(&ui.settings, text, (0,y), (175,28))?;
     }
     add_label(&ui.settings, "기기 수신 포트", (0,488), (175,28))?;
     add_label(&ui.settings, "문서 형식", (558,408), (80,28))?;
-    add_label(&ui.settings, "입력은 이 창에서만 유지되며 닫으면 사라집니다. AI 연결·저장은 아직 미지원입니다.", (0,526), (800,30))?;
     ui.labels = label_controls;
+    nwg::Label::builder().text("키와 헤더 값은 로컬 파일에 암호화 없이 저장됩니다. 실제 처리 연결은 아직 미지원입니다.")
+        .position((0,526)).size((800,30)).parent(&ui.settings).build(&mut ui.settings_notice)?;
     nwg::ListView::builder().position((0,62)).size((800,440)).list_style(nwg::ListViewStyle::Detailed).parent(&ui.home).build(&mut ui.home_list)?;
     nwg::ListView::builder().position((0,62)).size((800,440)).list_style(nwg::ListViewStyle::Detailed).parent(&ui.results).build(&mut ui.result_list)?;
     list_columns(&ui.home_list); list_columns(&ui.result_list);
@@ -76,18 +78,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .selected_index(Some(0)).build(&mut ui.memo_style)?;
     for (control,y,secret) in [(&mut ui.url,84,false),(&mut ui.model,124,false),(&mut ui.key,164,true),
         (&mut ui.header_name,204,false),(&mut ui.header_value,244,true),(&mut ui.timeout,284,false),(&mut ui.output,444,false)] {
-        nwg::TextInput::builder().position((180,y)).size((600,28)).parent(&ui.settings)
+        nwg::TextInput::builder().position((180,y)).size((if secret { 420 } else { 600 },28)).parent(&ui.settings)
             .password(if secret { Some('●') } else { None }).build(control)?;
     }
+    nwg::CheckBox::builder().text("저장된 키 삭제").position((620,164)).size((160,28)).parent(&ui.settings).build(&mut ui.clear_key)?;
+    nwg::CheckBox::builder().text("저장된 값 삭제").position((620,244)).size((160,28)).parent(&ui.settings).build(&mut ui.clear_header)?;
     ui.timeout.set_text("180");
     nwg::TextInput::builder().position((180,484)).size((100,28)).text("8443").parent(&ui.settings).build(&mut ui.ingest_port)?;
     nwg::CheckBox::builder().text("음성 파일 복사").position((300,484)).size((160,28)).parent(&ui.settings)
         .check_state(nwg::CheckBoxState::Checked).build(&mut ui.copy_audio)?;
     nwg::CheckBox::builder().text("녹음 수신 후 자동 처리").position((470,484)).size((220,28)).parent(&ui.settings)
         .build(&mut ui.auto_process)?;
-    nwg::Button::builder().text("저장 준비 중").enabled(false).position((625,556)).size((155,32)).parent(&ui.settings).build(&mut ui.save)?;
+    nwg::Button::builder().text("설정 저장").enabled(false).position((625,556)).size((155,32)).parent(&ui.settings).build(&mut ui.save)?;
     ui.results.set_visible(false); ui.settings.set_visible(false);
-    if !std::env::args().any(|arg| arg == "--smoke") {
+    let smoke = std::env::args().any(|arg| arg == "--smoke");
+    if !smoke {
         if let Ok(rows) = eardrop_compat::recordings::data_dir().and_then(|root| eardrop_compat::list_recordings(&root)) {
             for row in rows {
                 let date = row.start_iso.replace('T', " "); let duration = format_duration(row.duration_s);
@@ -97,15 +102,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         } else { ui.labels[0].set_text("녹음 목록을 읽지 못했습니다. 기존 이어들어 PC를 종료한 뒤 다시 실행하세요.\r\n수신·처리·수정·삭제는 이 시험판에서 지원하지 않습니다."); }
     }
+    let mut state = Draft::default();
+    let mut initial_store = None;
+    if !smoke {
+        match default_root().and_then(|path| SettingsStore::open(&path)) {
+            Ok(mut store) => {
+                state = std::mem::take(&mut store.data.draft);
+                ui.provider.set_selection(Some(state.provider.index()));
+                ui.url.set_text(&state.url); ui.model.set_text(&state.model);
+                ui.header_name.set_text(&store.data.header_name);
+                ui.timeout.set_text(&store.data.llm_timeout.to_string());
+                ui.ingest_port.set_text(&store.data.ingest_port.to_string());
+                ui.output.set_text(&store.data.output_dir);
+                ui.speech_model.set_selection(["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"].iter().position(|v| *v == store.data.stt_model));
+                ui.meeting_diar.set_selection(Some(usize::from(store.data.meeting_diar == "nemotron")));
+                ui.memo_diar.set_selection(Some(usize::from(store.data.memo_diar == "nemotron")));
+                ui.memo_style.set_selection(Some(usize::from(store.data.memo_style == "lecture")));
+                ui.copy_audio.set_check_state(if store.data.copy_audio { nwg::CheckBoxState::Checked } else { nwg::CheckBoxState::Unchecked });
+                ui.auto_process.set_check_state(if store.data.auto_process { nwg::CheckBoxState::Checked } else { nwg::CheckBoxState::Unchecked });
+                ui.save.set_enabled(true);
+                initial_store = Some(store);
+            }
+            Err(e) => ui.settings_notice.set_text(&format!("설정을 저장할 수 없습니다: {e}")),
+        }
+    }
     let ui = Rc::new(ui);
     let weak = Rc::downgrade(&ui);
-    let state = RefCell::new(Draft::default());
+    let state = RefCell::new(state);
+    let store = RefCell::new(initial_store);
     let dirty = Cell::new(false);
     let handler = nwg::full_bind_event_handler(&ui.window.handle, move |event, event_data, handle| {
         let Some(ui) = weak.upgrade() else { return; };
         if event == nwg::Event::OnWindowClose && handle == ui.window.handle {
             if dirty.get() {
-                let params = nwg::MessageParams { title: "입력 예시 종료", content: "입력한 내용은 저장되지 않습니다. 창을 닫으시겠습니까?", buttons: nwg::MessageButtons::YesNo, icons: nwg::MessageIcons::Question };
+                let params = nwg::MessageParams { title: "저장하지 않은 설정", content: "변경한 설정을 저장하지 않고 종료하시겠습니까?", buttons: nwg::MessageButtons::YesNo, icons: nwg::MessageIcons::Question };
                 if nwg::modal_message(&ui.window, &params) != nwg::MessageChoice::Yes {
                     if let nwg::EventData::OnWindowClose(data) = event_data { data.close(false); }
                     return;
@@ -113,7 +143,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             nwg::stop_thread_dispatch();
         } else if event == nwg::Event::OnButtonClick {
-            if handle == ui.copy_audio.handle || handle == ui.auto_process.handle { dirty.set(true); }
+            if handle == ui.copy_audio.handle || handle == ui.auto_process.handle || handle == ui.clear_key.handle || handle == ui.clear_header.handle { dirty.set(true); }
+            if handle == ui.save.handle {
+                let timeout = ui.timeout.text().trim().parse::<u16>();
+                let port = ui.ingest_port.text().trim().parse::<u16>();
+                let model = ui.speech_model.selection().and_then(|i| ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"].get(i));
+                let (Ok(timeout), Ok(port), Some(model)) = (timeout, port, model) else {
+                    nwg::modal_error_message(&ui.window, "설정 저장", "제한 시간과 수신 포트에 숫자를 입력하고 모델을 선택해 주세요.");
+                    return;
+                };
+                let mut store_ref = store.borrow_mut();
+                let Some(store) = store_ref.as_mut() else { return; };
+                let mut d = state.borrow_mut();
+                d.url = ui.url.text(); d.model = ui.model.text();
+                update_secret(&mut d.key, ui.key.text(), ui.clear_key.check_state() == nwg::CheckBoxState::Checked);
+                store.data.output_dir = ui.output.text(); store.data.stt_model = (*model).into();
+                store.data.meeting_diar = if ui.meeting_diar.selection() == Some(1) { "nemotron" } else { "none" }.into();
+                store.data.memo_diar = if ui.memo_diar.selection() == Some(1) { "nemotron" } else { "none" }.into();
+                store.data.memo_style = if ui.memo_style.selection() == Some(1) { "lecture" } else { "memo" }.into();
+                store.data.llm_timeout = timeout; store.data.ingest_port = port;
+                store.data.copy_audio = ui.copy_audio.check_state() == nwg::CheckBoxState::Checked;
+                store.data.auto_process = ui.auto_process.check_state() == nwg::CheckBoxState::Checked;
+                store.data.header_name = ui.header_name.text();
+                update_secret(&mut store.data.header_value, ui.header_value.text(), ui.clear_header.check_state() == nwg::CheckBoxState::Checked);
+                std::mem::swap(&mut store.data.draft, &mut *d);
+                let result = store.save();
+                std::mem::swap(&mut store.data.draft, &mut *d);
+                match result {
+                    Ok(()) => {
+                        ui.key.set_text(""); ui.header_value.set_text("");
+                        ui.clear_key.set_check_state(nwg::CheckBoxState::Unchecked); ui.clear_header.set_check_state(nwg::CheckBoxState::Unchecked);
+                        dirty.set(false);
+                        ui.settings_notice.set_text("설정을 저장했습니다. 키와 헤더 값은 암호화되지 않습니다. 실제 처리 연결은 미지원입니다.");
+                    }
+                    Err(e) => { nwg::modal_error_message(&ui.window, "설정 저장 실패", &e.to_string()); }
+                }
+                return;
+            }
             let page = if handle == ui.home_button.handle { Some(Page::Home) } else if handle == ui.results_button.handle { Some(Page::Results) } else if handle == ui.settings_button.handle { Some(Page::Settings) } else { None };
             if let Some(page) = page {
                 ui.home.set_visible(page == Page::Home); ui.results.set_visible(page == Page::Results); ui.settings.set_visible(page == Page::Settings);
@@ -123,16 +189,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dirty.set(true);
             if handle == ui.provider.handle {
                 if let Some(provider) = ui.provider.selection().and_then(Provider::from_index) {
-                    let mut d = state.borrow_mut(); d.url = ui.url.text(); d.model = ui.model.text(); d.key = ui.key.text();
+                    let mut d = state.borrow_mut(); d.url = ui.url.text(); d.model = ui.model.text();
+                    update_secret(&mut d.key, ui.key.text(), ui.clear_key.check_state() == nwg::CheckBoxState::Checked);
                     d.select_provider(provider);
-                    ui.url.set_text(&d.url); ui.model.set_text(&d.model); ui.key.set_text(&d.key);
+                    ui.url.set_text(&d.url); ui.model.set_text(&d.model); ui.key.set_text("");
+                    ui.clear_key.set_check_state(nwg::CheckBoxState::Unchecked);
                 }
             }
         } else if event == nwg::Event::OnTextInput {
             dirty.set(true);
         }
     });
-    if !std::env::args().any(|arg| arg == "--smoke") { nwg::dispatch_thread_events(); }
+    if !smoke { nwg::dispatch_thread_events(); }
     nwg::unbind_event_handler(&handler);
     Ok(())
 }
