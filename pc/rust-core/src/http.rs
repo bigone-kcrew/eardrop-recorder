@@ -12,7 +12,7 @@ enum Route<'a> { Start(&'a str), Put(&'a str, &'a str, &'a str), Finish(&'a str,
 fn error(status: u16, code: &str) -> Response { Response { status, body: json!({"error": code}) } }
 fn reply<S: Write>(stream: &mut S, value: Response) -> io::Result<()> {
     let body = serde_json::to_vec(&value.body)?;
-    let reason = match value.status { 200=>"OK", 400=>"Bad Request", 401=>"Unauthorized", 403=>"Forbidden", 404=>"Not Found", 409=>"Conflict", 410=>"Gone", 413=>"Payload Too Large", 422=>"Unprocessable Entity", 503=>"Service Unavailable", _=>"Error" };
+    let reason = match value.status { 200=>"OK", 400=>"Bad Request", 401=>"Unauthorized", 403=>"Forbidden", 404=>"Not Found", 409=>"Conflict", 410=>"Gone", 413=>"Payload Too Large", 422=>"Unprocessable Entity", 503=>"Service Unavailable", 507=>"Insufficient Storage", _=>"Error" };
     write!(stream, "HTTP/1.1 {} {}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",value.status,reason,body.len())?;
     stream.write_all(&body)?; stream.flush()
 }

@@ -34,6 +34,69 @@ fn meta() -> Value {
 }
 
 #[test]
+fn upload_size_and_reserved_capacity_are_limited_without_deleting_existing_parts() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let mut m = meta();
+    m["total_bytes"] = json!(1_u64 << 30 | 1);
+    assert_eq!(recv.start("personal", "secret", &m).status, 413);
+    for i in 0..4 {
+        m["recording_id"] = json!(format!("reserved-{i}"));
+        m["total_bytes"] = json!(1_u64 << 30);
+        assert_eq!(recv.start("personal", "secret", &m).status, 200);
+    }
+    m["recording_id"] = json!("excess");
+    m["total_bytes"] = json!(1);
+    assert_eq!(recv.start("personal", "secret", &m).status, 507);
+    assert_eq!(fs::read_dir(dir.path().join("recordings/.partial")).unwrap().count(), 8);
+}
+
+#[test]
+fn orphan_partial_refuses_new_upload_without_deleting_it() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let orphan = dir.path().join("recordings/.partial/orphan.part");
+    fs::write(&orphan, b"keep").unwrap();
+    assert_eq!(recv.start("personal", "secret", &meta()).status, 503);
+    assert_eq!(fs::read(orphan).unwrap(), b"keep");
+}
+
+#[test]
+fn stale_partial_is_preserved_and_can_be_resumed() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test ").status, 200);
+    let state_path = dir.path().join(format!("recordings/.partial/{uid}.json"));
+    let mut state: Value = serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+    state["updated_at"] = json!("2000-01-01T00:00:00Z");
+    fs::write(&state_path, state.to_string()).unwrap();
+    let mut fresh = meta(); fresh["recording_id"] = json!("fresh");
+    assert_eq!(recv.start("personal", "secret", &fresh).status, 200);
+    assert_eq!(recv.start("personal", "secret", &meta()).body["offset"], 5);
+    assert_eq!(fs::read(dir.path().join(format!("recordings/.partial/{uid}.part"))).unwrap(), b"test ");
+}
+
+#[test]
+fn partial_count_limit_preserves_resume_and_authenticates_first() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let original = recv.start("personal", "secret", &meta());
+    assert_eq!(original.status, 200);
+    let partial = dir.path().join("recordings/.partial");
+    for i in 0..127 {
+        let uid = format!("{i:032x}");
+        fs::write(partial.join(format!("{uid}.json")), b"{\"total\":1}").unwrap();
+        fs::write(partial.join(format!("{uid}.part")), b"").unwrap();
+    }
+    let mut m = meta(); m["recording_id"] = json!("new-recording");
+    assert_eq!(recv.start("personal", "wrong", &m).status, 401);
+    assert_eq!(recv.start("personal", "secret", &m).status, 507);
+    assert_eq!(recv.start("personal", "secret", &meta()).body["upload_id"], original.body["upload_id"]);
+    assert_eq!(fs::read_dir(partial).unwrap().count(), 256);
+}
+
+#[test]
 fn oversized_token_file_fails_closed() {
     let dir = tempdir().unwrap();
     let recv = fixture(dir.path());

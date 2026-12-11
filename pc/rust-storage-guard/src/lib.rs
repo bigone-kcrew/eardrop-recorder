@@ -7,7 +7,7 @@ use std::{fs::File, io::{self, Read, Write}, path::{Component, Path}};
 use std::path::PathBuf;
 
 /// Holds a directory capability and a process-wide advisory lock.
-pub struct Guard { directory: Dir, _lock: File }
+pub struct Guard { directory: Dir, _lock: File, #[cfg(windows)] root: PathBuf }
 
 /// A pinned parent directory and filename for a small authentication file.
 pub struct AuthFile { directory: Dir, name: std::ffi::OsString }
@@ -107,7 +107,33 @@ impl Guard {
         }
         #[cfg(windows)]
         lock.try_lock().map_err(|_| io::Error::new(io::ErrorKind::WouldBlock, "storage in use"))?;
-        Ok(Self { directory, _lock: lock })
+        Ok(Self { directory, _lock: lock, #[cfg(windows)] root: root.to_path_buf() })
+    }
+
+    /// Available bytes are advisory and may change immediately after the check.
+    pub fn available_bytes(&self) -> io::Result<u64> {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+            if unsafe { libc::fstatvfs(self._lock.as_raw_fd(), stat.as_mut_ptr()) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let stat = unsafe { stat.assume_init() };
+            Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            #[link(name = "kernel32")]
+            extern "system" { fn GetDiskFreeSpaceExW(path: *const u16, available: *mut u64, total: *mut u64, free: *mut u64) -> i32; }
+            let wide: Vec<u16> = self.root.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+            let mut available = 0;
+            if unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(available)
+        }
     }
 
     pub fn read(&self, name: &str) -> io::Result<Vec<u8>> {

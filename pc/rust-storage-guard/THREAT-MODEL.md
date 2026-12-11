@@ -32,3 +32,44 @@ Production enablement requires handle-relative access throughout, an explicitly
 secured SQLite strategy covering sidecar files, token protection, safe recovery
 and adversarial concurrency tests on supported platforms. Do not infer these
 properties from the standalone guard tests.
+
+Two candidate database designs remain unimplemented:
+
+* A custom SQLite VFS can anchor file opens and sidecars to a secured directory
+  handle. It must also implement SQLite's locking, sync, shared memory and
+  recovery contracts correctly; link checks alone are insufficient.
+* A single storage process can own an access-controlled private directory and
+  expose a narrow IPC interface. Its ACL must exclude untrusted writers, its
+  process lock must cover the database and all sidecars, and crash recovery
+  must be tested. Processes with equivalent credentials remain in the threat
+  model unless the OS isolation actually excludes them.
+
+Both candidates require tests that replace path components and database,
+rollback-journal, WAL and shared-memory names concurrently on Windows and
+Linux, including multiple processes and crash/restart during commit. Neither
+candidate justifies enabling the receiver without a separate security review.
+
+The synthetic receiver limits a new recording to 1 GiB, unfinished recordings
+to 128 and their declared total to 4 GiB. It reserves 64 MiB plus the remaining
+declared upload bytes when checking available disk. Space checks are advisory:
+other processes can consume space after the check. Unknown or damaged partials
+block new uploads and are never removed by quota handling. There is no automatic
+expiry or deletion; even very old partials remain available for recovery.
+
+There is no production listener. Before introducing one, enforce a global
+connection semaphore before spawning workers, close excess connections without
+reading a request, and use an absolute deadline covering TLS handshake, headers,
+body and response. Per-read socket timeouts alone allow a slow client to keep a
+connection alive indefinitely. Test slow sends, stalled TLS handshakes, saturated
+connections and deadline release with a controlled clock and loopback peers.
+Network deadlines and concurrent-connection limits are not implemented here.
+
+An experimental Windows test opens each parent without delete sharing and
+confirms another process cannot rename it to substitute a junction while the
+handles remain open (CI 48789096515). This only covers rename-based replacement.
+Microsoft documents that delete sharing controls rename access, while a
+separate `FSCTL_SET_REPARSE_POINT` can change a reparse point with write-data
+or write-attributes rights. Effective ACLs, direct FSCTL mutation, and database
+sidecars have not been verified. See:
+https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilea
+https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/4aeefef8-92c3-4abc-af7a-a610caf8a165
