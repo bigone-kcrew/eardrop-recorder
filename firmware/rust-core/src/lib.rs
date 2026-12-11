@@ -215,3 +215,5 @@ pub mod recording;
 pub mod upload_session;
 
 pub mod upload_json;
+
+pub mod pinned_tls;

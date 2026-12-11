@@ -3,6 +3,7 @@ mod audio;
 mod buttons;
 mod display;
 mod power;
+mod pinned_tls;
 mod storage;
 mod tls_transport;
 
