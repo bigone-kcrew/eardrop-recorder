@@ -1,3 +1,4 @@
+#![cfg(feature = "synthetic-receiver-tests")]
 use eardrop_compat::{http::{serve_tls, tls_config_from_pem}, receiver::Receiver};
 use rusqlite::Connection;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
@@ -13,7 +14,7 @@ fn tls_start_authenticates_and_roundtrips_over_loopback() {
     fs::write(dir.path().join("tokens.json"),json!([{"mode":"personal","sha256":format!("{:x}",Sha256::digest(b"secret"))}]).to_string()).unwrap();
     let db=Connection::open(dir.path().join("library.db")).unwrap();
     db.execute_batch("CREATE TABLE recordings (rid TEXT PRIMARY KEY,mode TEXT,start_iso TEXT,duration_s REAL,wav_path TEXT,status TEXT,error TEXT,meta TEXT,out_dir TEXT DEFAULT '');").unwrap(); drop(db);
-    let recv=Receiver::new(dir.path().join("recordings"),dir.path().join("tokens.json"),dir.path().join("library.db")).unwrap();
+    let recv=Receiver::new_for_synthetic_fixtures(dir.path().join("recordings"),dir.path().join("tokens.json"),dir.path().join("library.db")).unwrap();
     let generated=rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let cert_pem=generated.cert.pem(); let key_pem=generated.key_pair.serialize_pem();
     let cfg=tls_config_from_pem(cert_pem.as_bytes(),key_pem.as_bytes()).unwrap();
@@ -37,7 +38,7 @@ fn tls_rejects_untrusted_certificate_without_accepting_upload() {
     fs::write(dir.path().join("tokens.json"),json!([{"mode":"personal","sha256":format!("{:x}",Sha256::digest(b"secret"))}]).to_string()).unwrap();
     let db=Connection::open(dir.path().join("library.db")).unwrap();
     db.execute_batch("CREATE TABLE recordings (rid TEXT PRIMARY KEY,mode TEXT,start_iso TEXT,duration_s REAL,wav_path TEXT,status TEXT,error TEXT,meta TEXT,out_dir TEXT DEFAULT '');").unwrap(); drop(db);
-    let recv=Receiver::new(dir.path().join("recordings"),dir.path().join("tokens.json"),dir.path().join("library.db")).unwrap();
+    let recv=Receiver::new_for_synthetic_fixtures(dir.path().join("recordings"),dir.path().join("tokens.json"),dir.path().join("library.db")).unwrap();
     let actual=rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let wrong=rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let cfg=tls_config_from_pem(actual.cert.pem().as_bytes(),actual.key_pair.serialize_pem().as_bytes()).unwrap();
@@ -60,7 +61,7 @@ fn tls_upload_is_resumable_and_rejects_bad_tokens() {
     fs::write(dir.path().join("tokens.json"),json!([{"mode":"personal","sha256":format!("{:x}",Sha256::digest(b"secret"))}]).to_string()).unwrap();
     let db=Connection::open(dir.path().join("library.db")).unwrap();
     db.execute_batch("CREATE TABLE recordings (rid TEXT PRIMARY KEY,mode TEXT,start_iso TEXT,duration_s REAL,wav_path TEXT,status TEXT,error TEXT,meta TEXT,out_dir TEXT DEFAULT '');").unwrap(); drop(db);
-    let recv=Receiver::new(dir.path().join("recordings"),dir.path().join("tokens.json"),dir.path().join("library.db")).unwrap();
+    let recv=Receiver::new_for_synthetic_fixtures(dir.path().join("recordings"),dir.path().join("tokens.json"),dir.path().join("library.db")).unwrap();
     let generated=rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let cfg=Arc::new(tls_config_from_pem(generated.cert.pem().as_bytes(),generated.key_pair.serialize_pem().as_bytes()).unwrap());
     let listener=TcpListener::bind("127.0.0.1:0").unwrap(); let addr=listener.local_addr().unwrap();

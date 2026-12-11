@@ -1,9 +1,22 @@
+#![cfg(feature = "synthetic-receiver-tests")]
 use eardrop_compat::receiver::Receiver;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 use tempfile::tempdir;
+
+#[test]
+fn synthetic_receivers_cannot_share_one_storage_root() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("recordings");
+    let token = dir.path().join("tokens.json");
+    let db = dir.path().join("library.db");
+    let first = Receiver::new_for_synthetic_fixtures(root.clone(), token.clone(), db.clone()).unwrap();
+    assert!(Receiver::new_for_synthetic_fixtures(root.clone(), token.clone(), db.clone()).is_err());
+    drop(first);
+    assert!(Receiver::new_for_synthetic_fixtures(root, token, db).is_ok());
+}
 
 fn fixture(p: &Path) -> Receiver {
     fs::write(p.join("tokens.json"), json!([
@@ -13,7 +26,7 @@ fn fixture(p: &Path) -> Receiver {
     let db = Connection::open(p.join("library.db")).unwrap();
     db.execute_batch("CREATE TABLE recordings (rid TEXT PRIMARY KEY, mode TEXT, start_iso TEXT, duration_s REAL, wav_path TEXT, status TEXT, error TEXT, meta TEXT, out_dir TEXT DEFAULT '');").unwrap();
     drop(db);
-    Receiver::new(p.join("recordings"), p.join("tokens.json"), p.join("library.db")).unwrap()
+    Receiver::new_for_synthetic_fixtures(p.join("recordings"), p.join("tokens.json"), p.join("library.db")).unwrap()
 }
 fn meta() -> Value {
     json!({"recording_id":"abc", "sha256": format!("{:x}", Sha256::digest(b"test audio")), "total_bytes":10,
@@ -29,7 +42,7 @@ fn resume_after_restart_and_repeat_completion_are_idempotent() {
     assert_eq!(recv.put("personal", "secret", &uid, 0, b"test ").body["received"], 5);
     assert_eq!(recv.put("personal", "secret", &uid, 0, b"test ").body["received"], 5);
     drop(recv);
-    let recv = Receiver::new(dir.path().join("recordings"), dir.path().join("tokens.json"), dir.path().join("library.db")).unwrap();
+    let recv = Receiver::new_for_synthetic_fixtures(dir.path().join("recordings"), dir.path().join("tokens.json"), dir.path().join("library.db")).unwrap();
     assert_eq!(recv.start("personal", "secret", &meta()).body["offset"], 5);
     assert_eq!(recv.put("personal", "secret", &uid, 5, b"audio").body["received"], 10);
     assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
@@ -78,7 +91,7 @@ fn restart_recovers_wav_moved_before_done_state() {
     fs::write(dir.path().join("recordings/personal/abc.json"), meta().to_string()).unwrap();
     fs::rename(dir.path().join(format!("recordings/.partial/{uid}.part")), dir.path().join("recordings/personal/abc.wav")).unwrap();
     drop(recv);
-    let recv = Receiver::new(dir.path().join("recordings"), dir.path().join("tokens.json"), dir.path().join("library.db")).unwrap();
+    let recv = Receiver::new_for_synthetic_fixtures(dir.path().join("recordings"), dir.path().join("tokens.json"), dir.path().join("library.db")).unwrap();
     assert_eq!(recv.start("personal", "secret", &meta()).body["done"], true);
     assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
     assert_eq!(fs::read(dir.path().join("recordings/personal/abc.wav")).unwrap(), b"test audio");
@@ -167,4 +180,88 @@ fn preflight_authentication_does_not_mutate_uploads() {
     assert_eq!(recv.check("personal", "other").unwrap().status, 403);
     assert!(recv.check("personal", "secret").is_none());
     assert_eq!(fs::read_dir(dir.path().join("recordings/.partial")).unwrap().count(), 0);
+}
+
+#[test]
+fn recovery_rejects_truncated_or_corrupted_final_wav_without_discarding_state() {
+    for damaged in [b"short".as_slice(), b"bad audio!".as_slice()] {
+        let dir = tempdir().unwrap();
+        let recv = fixture(dir.path());
+        let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+        assert_eq!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+        let folder = dir.path().join("recordings/personal");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("abc.json"), meta().to_string()).unwrap();
+        fs::rename(dir.path().join(format!("recordings/.partial/{uid}.part")), folder.join("abc.wav")).unwrap();
+        fs::write(folder.join("abc.wav"), damaged).unwrap();
+        let state_path = dir.path().join(format!("recordings/.partial/{uid}.json"));
+        let state_before = fs::read(&state_path).unwrap();
+        let meta_before = fs::read(folder.join("abc.json")).unwrap();
+        assert_ne!(recv.start("personal", "secret", &meta()).status, 200);
+        assert_ne!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+        assert_eq!(fs::read(&state_path).unwrap(), state_before);
+        assert_eq!(fs::read(folder.join("abc.json")).unwrap(), meta_before);
+        assert_eq!(fs::read(folder.join("abc.wav")).unwrap(), damaged);
+        let db = Connection::open(dir.path().join("library.db")).unwrap();
+        assert_eq!(db.query_row("SELECT COUNT(*) FROM recordings", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        drop(db);
+        fs::write(folder.join("abc.wav"), b"test audio").unwrap();
+        assert_eq!(recv.start("personal", "secret", &meta()).body["done"], true);
+    }
+}
+
+#[test]
+fn completed_retry_rejects_modified_wav_and_preserves_it() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    let wav = dir.path().join("recordings/personal/abc.wav");
+    fs::write(&wav, b"bad audio!").unwrap();
+    assert_ne!(recv.start("personal", "secret", &meta()).status, 200);
+    assert_ne!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    assert_ne!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    assert_eq!(fs::read(wav).unwrap(), b"bad audio!");
+}
+
+#[test]
+fn bad_finish_hash_does_not_delete_partial_recording() {
+    let dir = tempdir().unwrap(); let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test ").status, 200);
+    let state = dir.path().join(format!("recordings/.partial/{uid}.json"));
+    let part = dir.path().join(format!("recordings/.partial/{uid}.part"));
+    let before = fs::read(&state).unwrap();
+    assert_eq!(recv.finish("personal", "secret", &uid, &"f".repeat(64)).status, 422);
+    assert_eq!(fs::read(&state).unwrap(), before);
+    assert_eq!(fs::read(part).unwrap(), b"test ");
+}
+
+#[test]
+fn inconsistent_done_state_never_acknowledges_an_unverified_file() {
+    let dir = tempdir().unwrap(); let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    let state_path = dir.path().join(format!("recordings/.partial/{uid}.json"));
+    let mut state: Value = serde_json::from_slice(&fs::read(&state_path).unwrap()).unwrap();
+    state["done"] = json!(true);
+    fs::write(&state_path, state.to_string()).unwrap();
+    let part = dir.path().join(format!("recordings/.partial/{uid}.part"));
+    assert_ne!(recv.start("personal", "secret", &meta()).status, 200);
+    assert_ne!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    assert_ne!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    assert!(state_path.exists());
+    assert_eq!(fs::read(part).unwrap(), b"test audio");
+}
+
+#[test]
+fn orphan_metadata_is_not_overwritten_by_a_new_upload() {
+    let dir = tempdir().unwrap(); let recv = fixture(dir.path());
+    let folder = dir.path().join("recordings/personal");
+    fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("abc.json");
+    fs::write(&path, b"orphan metadata").unwrap();
+    assert_ne!(recv.start("personal", "secret", &meta()).status, 200);
+    assert_eq!(fs::read(path).unwrap(), b"orphan metadata");
 }

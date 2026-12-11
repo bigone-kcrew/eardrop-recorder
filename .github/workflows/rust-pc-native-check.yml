@@ -3,9 +3,10 @@ name: Rust PC native check
 on:
   workflow_dispatch:
   push:
-    branches: ['rust-pc-*']
+    branches: ['rust-pc-*', 'rust-storage-receiver-*']
     paths:
       - 'pc/rust-core/**'
+      - 'pc/rust-storage-guard/**'
       - 'pc/rust-native-ui/**'
       - '.github/workflows/rust-pc-native-check.yml'
 
@@ -25,9 +26,14 @@ jobs:
         run: |
           cargo test --locked --manifest-path pc/rust-core/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path pc/rust-core/Cargo.toml --features synthetic-receiver-tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test and build native UI
         shell: pwsh
         run: |
+          $features = cargo tree --locked --manifest-path pc/rust-native-ui/Cargo.toml -e features -i eardrop-compat
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($features -match 'synthetic-receiver-tests') { throw 'Fixture receiver feature must not be enabled in the application' }
           cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked --manifest-path pc/rust-native-ui/Cargo.toml

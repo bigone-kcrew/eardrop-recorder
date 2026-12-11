@@ -1,6 +1,6 @@
 //! Experimental upload receiver for disposable fixtures, not production use.
-//! Its mutex protects a single instance only; there is no cross-process lock,
-//! HTTP/TLS endpoint, or protection against hostile filesystem links yet.
+//! Normal construction is disabled: DB, token and recording paths are not yet
+//! capability-secured. The feature-gated fixture constructor is not for use.
 use crate::ingest::{authorize, classify_chunk, upload_id, AuthResult, ChunkResult};
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -15,6 +15,9 @@ fn internal() -> Response { err(503, "unavailable") }
 fn valid_rid(s: &str) -> bool { !s.is_empty() && s.len() <= 64 && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') }
 fn valid_uid(s: &str) -> bool { s.len() == 32 && s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) }
 fn valid_sha(s: &str) -> bool { s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()) }
+fn total_bytes(meta: &Value) -> Option<u64> {
+    meta.get("total_bytes").and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()))
+}
 fn json_read(path: &Path) -> Option<Value> { serde_json::from_slice(&fs::read(path).ok()?).ok() }
 fn json_write(path: &Path, val: &Value) -> std::io::Result<()> {
     let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
@@ -25,11 +28,17 @@ fn json_write(path: &Path, val: &Value) -> std::io::Result<()> {
     Ok(())
 }
 
-pub struct Receiver { root: PathBuf, tokens: PathBuf, db: PathBuf, lock: Mutex<()> }
+pub struct Receiver { root: PathBuf, tokens: PathBuf, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard }
 impl Receiver {
-    pub fn new(root: PathBuf, tokens: PathBuf, db: PathBuf) -> std::io::Result<Self> {
+    pub fn new(_root: PathBuf, _tokens: PathBuf, _db: PathBuf) -> std::io::Result<Self> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "receiver is not available until storage paths are secured"))
+    }
+    /// Disposable synthetic fixtures only. This does not secure filesystem paths.
+    #[cfg(feature = "synthetic-receiver-tests")]
+    pub fn new_for_synthetic_fixtures(root: PathBuf, tokens: PathBuf, db: PathBuf) -> std::io::Result<Self> {
         fs::create_dir_all(root.join(".partial"))?;
-        Ok(Self { root, tokens, db, lock: Mutex::new(()) })
+        let guard = eardrop_storage_guard::Guard::acquire(&root)?;
+        Ok(Self { root, tokens, db, lock: Mutex::new(()), _guard: guard })
     }
     /// Authenticate before an HTTP caller reads a request body.
     pub fn check(&self, mode: &str, token: &str) -> Option<Response> { self.auth(mode, token) }
@@ -58,25 +67,56 @@ impl Receiver {
         Some(st)
     }
     fn received(&self, uid: &str) -> u64 { fs::metadata(self.part_path(uid)).map(|m| m.len()).unwrap_or(0) }
-    fn completed(&self, mode: &str, rid: &str) -> Option<(Value, u64)> {
-        if !valid_rid(rid) { return None; }
+    fn completed(&self, mode: &str, rid: &str) -> Result<Option<(Value, u64)>, ()> {
+        if !valid_rid(rid) { return Err(()); }
         let dir = self.root.join(mode);
-        let meta = json_read(&dir.join(format!("{rid}.json")))?;
-        if !meta.is_object() { return None; }
-        let size = fs::metadata(dir.join(format!("{rid}.wav"))).ok()?.len();
-        Some((meta, size))
+        let meta_path = dir.join(format!("{rid}.json"));
+        let wav_path = dir.join(format!("{rid}.wav"));
+        let present = |path: &Path| match fs::symlink_metadata(path) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(()),
+        };
+        match (present(&meta_path)?, present(&wav_path)?) {
+            (false, false) => return Ok(None),
+            (true, true) => {},
+            _ => return Err(()),
+        }
+        let meta = json_read(&meta_path).ok_or(())?;
+        if !meta.is_object() || meta.get("recording_id").and_then(Value::as_str) != Some(rid) { return Err(()); }
+        let expected_sha = meta.get("sha256").and_then(Value::as_str).filter(|sha| valid_sha(sha)).ok_or(())?;
+        let expected_size = total_bytes(&meta).ok_or(())?;
+        let mut file = fs::File::open(&wav_path).map_err(|_| ())?;
+        if file.metadata().map_err(|_| ())?.len() != expected_size { return Err(()); }
+        let mut hasher = Sha256::new();
+        let mut buf = [0u8; 65536];
+        let mut read_size = 0u64;
+        loop {
+            let count = file.read(&mut buf).map_err(|_| ())?;
+            if count == 0 { break; }
+            read_size = read_size.checked_add(count as u64).ok_or(())?;
+            hasher.update(&buf[..count]);
+        }
+        if read_size != expected_size || !format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(expected_sha) { return Err(()); }
+        Ok(Some((meta, read_size)))
     }
-    fn completed_by_uid(&self, mode: &str, uid: &str) -> Option<(String, Value, u64)> {
-        if !valid_uid(uid) { return None; }
-        for e in fs::read_dir(self.root.join(mode)).ok()?.flatten() {
+    fn completed_by_uid(&self, mode: &str, uid: &str) -> Result<Option<(String, Value, u64)>, ()> {
+        if !valid_uid(uid) { return Ok(None); }
+        let entries = match fs::read_dir(self.root.join(mode)) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(()),
+        };
+        for entry in entries {
+            let e = entry.map_err(|_| ())?;
             let p = e.path();
             if p.extension().and_then(|s| s.to_str()) != Some("json") { continue; }
             let rid = match p.file_stem().and_then(|s| s.to_str()) { Some(v) if valid_rid(v) => v, _ => continue };
             if upload_id(mode, rid) == uid {
-                if let Some((meta, size)) = self.completed(mode, rid) { return Some((rid.to_owned(), meta, size)); }
+                if let Some((meta, size)) = self.completed(mode, rid)? { return Ok(Some((rid.to_owned(), meta, size))); }
             }
         }
-        None
+        Ok(None)
     }
     fn register(&self, mode: &str, rid: &str, meta: &Value) -> Result<(), ()> {
         let db = Connection::open_with_flags(&self.db, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|_| ())?;
@@ -104,7 +144,7 @@ impl Receiver {
         if let Some(e) = self.auth(mode, token) { return e; }
         let rid = match meta.get("recording_id").and_then(Value::as_str) { Some(s) if valid_rid(s) => s, _ => return err(400,"bad_meta") };
         let sha = match meta.get("sha256").and_then(Value::as_str) { Some(s) if valid_sha(s) => s.to_ascii_lowercase(), _ => return err(400,"bad_meta") };
-        let total = match meta.get("total_bytes").and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok())) { Some(n) => n, _ => return err(400,"bad_meta") };
+        let total = match total_bytes(meta) { Some(n) => n, _ => return err(400,"bad_meta") };
         let _guard = match self.lock.lock() { Ok(v) => v, Err(_) => return internal() };
         let mut uid = upload_id(mode, rid);
         if let Ok(entries) = fs::read_dir(self.root.join(".partial")) {
@@ -120,21 +160,28 @@ impl Receiver {
         }
         if let Some(st) = self.state(mode, &uid) {
             if st.get("sha256").and_then(Value::as_str) != Some(sha.as_str()) { return err(409,"id_conflict"); }
+            if st.get("total").and_then(Value::as_u64) != Some(total) { return err(409,"id_conflict"); }
             // A crash can occur after moving the WAV but before saving done=true.
-            if !self.part_path(&uid).exists() {
-                if let Some((done_meta, size)) = self.completed(mode, rid) {
-                    if done_meta.get("sha256").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase() != sha { return err(409,"id_conflict"); }
-                    if self.register(mode, rid, &done_meta).is_err() { return internal(); }
-                    self.discard(&uid);
-                    return response(200,json!({"upload_id":uid,"offset":size,"done":true}));
-                }
-            }
+            let part_exists = self.part_path(&uid).exists();
             let done = st.get("done").and_then(Value::as_bool).unwrap_or(false);
-            let offset = if done { st.get("total").and_then(Value::as_u64).unwrap_or(0) } else { self.received(&uid) };
-            return response(200,json!({"upload_id":uid,"offset":offset,"done":done}));
+            if !part_exists || done {
+                if part_exists { return internal(); }
+                let (done_meta, size) = match self.completed(mode, rid) {
+                    Ok(Some(done)) => done,
+                    _ => return internal(),
+                };
+                if size != total || done_meta.get("sha256").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase() != sha { return err(409,"id_conflict"); }
+                if self.register(mode, rid, &done_meta).is_err() { return internal(); }
+                self.discard(&uid);
+                return response(200,json!({"upload_id":uid,"offset":size,"done":true}));
+            }
+            let offset = self.received(&uid);
+            return response(200,json!({"upload_id":uid,"offset":offset,"done":false}));
         }
-        if let Some((done_meta, size)) = self.completed(mode, rid) {
+        let completed = match self.completed(mode, rid) { Ok(value) => value, Err(()) => return internal() };
+        if let Some((done_meta, size)) = completed {
             if done_meta.get("sha256").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase() != sha { return err(409,"id_conflict"); }
+            if size != total { return err(409,"id_conflict"); }
             if self.register(mode, rid, &done_meta).is_err() { return internal(); }
             return response(200,json!({"upload_id":uid,"offset":size,"done":true}));
         }
@@ -151,10 +198,16 @@ impl Receiver {
         let _guard = match self.lock.lock() { Ok(v) => v, Err(_) => return internal() };
         let st = match self.state(mode,uid) {
             Some(v) => v,
-            None => return match self.completed_by_uid(mode,uid) { Some((_,_,n)) => response(200,json!({"received":n})), None => err(410,"gone") }
+            None => return match self.completed_by_uid(mode,uid) { Ok(Some((_,_,n))) => response(200,json!({"received":n})), Ok(None) => err(410,"gone"), Err(()) => internal() }
         };
         let total = match st.get("total").and_then(Value::as_u64) { Some(v) => v, None => return internal() };
-        if st.get("done").and_then(Value::as_bool) == Some(true) { return response(200,json!({"received":total})); }
+        if st.get("done").and_then(Value::as_bool) == Some(true) {
+            if self.part_path(uid).exists() { return internal(); }
+            let rid = match st.get("rid").and_then(Value::as_str) { Some(rid) if valid_rid(rid) => rid, _ => return internal() };
+            let (meta, size) = match self.completed(mode, rid) { Ok(Some(done)) => done, _ => return internal() };
+            if size != total || meta.get("sha256").and_then(Value::as_str).map(|sha| sha.to_ascii_lowercase()) != st.get("sha256").and_then(Value::as_str).map(str::to_owned) { return internal(); }
+            return response(200,json!({"received":size}));
+        }
         let got = self.received(uid);
         match classify_chunk(got,total,offset,body.len() as u64) {
             ChunkResult::Append { received } => {
@@ -175,31 +228,29 @@ impl Receiver {
         let mut st = match self.state(mode,uid) {
             Some(v) => v,
             None => return match self.completed_by_uid(mode,uid) {
-                Some((rid,meta,_)) if meta.get("sha256").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase() == sha => {
+                Ok(Some((rid,meta,_))) if meta.get("sha256").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase() == sha => {
                     if self.register(mode,&rid,&meta).is_err() { internal() } else { response(200,json!({"ok":true})) }
                 },
-                Some(_) => err(422,"sha256_mismatch"), None => err(410,"gone")
+                Ok(Some(_)) => err(422,"sha256_mismatch"), Ok(None) => err(410,"gone"), Err(()) => internal()
             }
         };
         let done = st.get("done").and_then(Value::as_bool).unwrap_or(false);
         if st.get("sha256").and_then(Value::as_str) != Some(sha.as_str()) {
-            if !done { self.discard(uid); }
             return err(422,"sha256_mismatch");
         }
         let rid = match st.get("rid").and_then(Value::as_str) { Some(s) if valid_rid(s) => s.to_owned(), _ => return internal() };
-        if !done && !self.part_path(uid).exists() {
-            if let Some((completed_meta, _)) = self.completed(mode, &rid) {
-                if completed_meta.get("sha256").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase() != sha {
-                    return err(422,"sha256_mismatch");
-                }
-                if self.register(mode,&rid,&completed_meta).is_err() { return internal(); }
-                self.discard(uid);
-                return response(200,json!({"ok":true}));
-            }
-        }
-        if done {
-            let meta = match st.get("meta") { Some(v) => v, None => return internal() };
-            return if self.register(mode,&rid,meta).is_err() { internal() } else { response(200,json!({"ok":true})) };
+        let part_exists = self.part_path(uid).exists();
+        if !part_exists || done {
+            if part_exists { return internal(); }
+            let (completed_meta, size) = match self.completed(mode, &rid) {
+                Ok(Some(done)) => done,
+                _ => return internal(),
+            };
+            if st.get("total").and_then(Value::as_u64) != Some(size) { return internal(); }
+            if completed_meta.get("sha256").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase() != sha { return err(422,"sha256_mismatch"); }
+            if self.register(mode,&rid,&completed_meta).is_err() { return internal(); }
+            self.discard(uid);
+            return response(200,json!({"ok":true}));
         }
         let got = self.received(uid);
         let total = match st.get("total").and_then(Value::as_u64) { Some(n) => n, None => return internal() };

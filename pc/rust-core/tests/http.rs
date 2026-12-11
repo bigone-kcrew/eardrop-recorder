@@ -1,3 +1,4 @@
+#![cfg(feature = "synthetic-receiver-tests")]
 use eardrop_compat::{http::serve_http, receiver::Receiver};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -12,7 +13,7 @@ fn setup(p: &Path) -> Receiver {
     fs::write(p.join("tokens.json"), json!([{"mode":"personal", "sha256":format!("{:x}",Sha256::digest(b"secret"))}]).to_string()).unwrap();
     let db=Connection::open(p.join("library.db")).unwrap();
     db.execute_batch("CREATE TABLE recordings (rid TEXT PRIMARY KEY,mode TEXT,start_iso TEXT,duration_s REAL,wav_path TEXT,status TEXT,error TEXT,meta TEXT,out_dir TEXT DEFAULT '');").unwrap();
-    drop(db); Receiver::new(p.join("recordings"),p.join("tokens.json"),p.join("library.db")).unwrap()
+    drop(db); Receiver::new_for_synthetic_fixtures(p.join("recordings"),p.join("tokens.json"),p.join("library.db")).unwrap()
 }
 fn request(recv:&Receiver, method:&str, path:&str, token:&str, body:&[u8]) -> (u16, Value) {
     let head=format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\n\r\n",body.len());
