@@ -587,3 +587,19 @@ pub fn draw_setup(
     );
     Ok(())
 }
+
+/// Build the Wi-Fi QR and draw the setup screen entirely in software.
+pub fn draw_setup_wifi(
+    f: &mut Frame4,
+    ssid: &str,
+    password: &str,
+    url: &str,
+) -> Result<(), SetupError> {
+    let payload = crate::qr::wifi_payload(ssid, password);
+    let qr = crate::qr::encode(&payload);
+    let bitmap = qr.as_ref().map(|q| QrMatrix {
+        size: q.size,
+        modules: &q.modules,
+    });
+    draw_setup(f, ssid, password, url, bitmap)
+}

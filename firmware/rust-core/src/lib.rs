@@ -205,3 +205,5 @@ pub mod es8311;
 pub mod storage_name;
 
 pub mod screen;
+
+pub mod qr;

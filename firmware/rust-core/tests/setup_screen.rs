@@ -1,6 +1,22 @@
 use eardrop_firmware_core::screen::{draw_setup, Frame4, QrMatrix, SetupError};
 
 #[test]
+fn synthetic_wifi_payload_and_render_match_cpp_end_to_end() {
+    let mut frame = Frame4::new();
+    eardrop_firmware_core::screen::draw_setup_wifi(
+        &mut frame,
+        "EARDROP-TEST",
+        "example12",
+        "192.168.4.1",
+    )
+    .unwrap();
+    assert_eq!(
+        frame.data().as_slice(),
+        include_bytes!("golden/setup_screen.bin")
+    );
+}
+
+#[test]
 fn synthetic_setup_with_cpp_generated_matrix_matches_cpp_screen() {
     let data = include_bytes!("golden/setup_matrix.bin");
     let qr = QrMatrix {
