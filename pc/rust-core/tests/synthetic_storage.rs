@@ -75,9 +75,26 @@ fn original_is_hash_checked_and_never_replaced() {
     assert!(owner.store_original("sample", original, &"0".repeat(64)).is_err());
     assert!(!temp.path().join("sample.wav").exists());
     owner.store_original("sample", original, &hash).unwrap();
+    owner.store_original("sample", original, &hash).unwrap();
     let replacement = b"different contents";
     let replacement_hash = format!("{:x}", Sha256::digest(replacement));
     assert!(owner.store_original("sample", replacement, &replacement_hash).is_err());
     assert!(owner.store_original("../escape", original, &hash).is_err());
     assert_eq!(fs::read(temp.path().join("sample.wav")).unwrap(), original);
+}
+
+#[test]
+fn staged_original_can_resume_and_incomplete_stage_is_preserved() {
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let bytes = b"synthetic original";
+    let hash = format!("{:x}", Sha256::digest(bytes));
+    fs::write(temp.path().join("complete.wav.pending"), bytes).unwrap();
+    fs::write(temp.path().join("incomplete.wav.pending"), b"partial").unwrap();
+    let owner = SyntheticStorage::open(temp.path()).unwrap();
+    owner.store_original("complete", bytes, &hash).unwrap();
+    assert_eq!(fs::read(temp.path().join("complete.wav")).unwrap(), bytes);
+    assert!(owner.store_original("incomplete", bytes, &hash).is_err());
+    assert_eq!(fs::read(temp.path().join("incomplete.wav.pending")).unwrap(), b"partial");
+    assert!(!temp.path().join("incomplete.wav").exists());
 }

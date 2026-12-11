@@ -59,10 +59,12 @@ An OS-protected private directory and the identity/ACL boundary are not yet
 implemented. Static sidecar type checks have a check/use race and do not protect
 against an attacker replacing path components. The experiment is feature gated,
 is not connected to the receiver and must not be used with actual data.
-The synthetic original writer checks a hash, creates without replacement and
-flushes the file, but has no directory-sync guarantee or crash journal; a
-failed or interrupted create can leave an incomplete orphan. It is not a
-durable upload acknowledgement or a streaming production implementation.
+The synthetic original writer checks a hash, flushes a staged file and links it
+without replacing an existing original. A complete stage can be retried; an
+incomplete stage is retained and refused. The stage remains even after success.
+There is no directory-sync guarantee or crash journal, and the experiment is
+memory-buffered and limited to 16 MiB. It is not a durable upload acknowledgement
+or a streaming production implementation.
 
 For an ordinary local installation, a candidate trust boundary is a dedicated
 per-user directory owned by the app account with no write access for other

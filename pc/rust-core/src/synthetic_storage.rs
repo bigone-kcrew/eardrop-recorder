@@ -48,6 +48,22 @@ impl SyntheticStorage {
         }
         let digest = format!("{:x}", Sha256::digest(bytes));
         if !digest.eq_ignore_ascii_case(expected_sha256) { return Err(io::ErrorKind::InvalidData.into()); }
-        self._guard.create(&format!("{id}.wav"), bytes)
+        let destination = format!("{id}.wav");
+        let staged = format!("{id}.wav.pending");
+        let matches = |name: &str| -> io::Result<bool> {
+            Ok(self._guard.read_limited(name, 16 * 1024 * 1024)? == bytes)
+        };
+        match matches(&destination) {
+            Ok(true) => return Ok(()),
+            Ok(false) => return Err(io::ErrorKind::AlreadyExists.into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e),
+        }
+        match self._guard.create(&staged, bytes) {
+            Ok(()) => {},
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && matches(&staged)? => {},
+            Err(e) => return Err(e),
+        }
+        self._guard.link_no_replace(&staged, &destination)
     }
 }

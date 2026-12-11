@@ -144,6 +144,25 @@ impl Guard {
         let mut data = Vec::new(); file.read_to_end(&mut data)?; Ok(data)
     }
 
+    pub fn read_limited(&self, name: &str, max_bytes: u64) -> io::Result<Vec<u8>> {
+        let path = Path::new(name); single_component(path)?;
+        let mut opts = OpenOptions::new(); opts.read(true).follow(FollowSymlinks::No);
+        #[cfg(unix)]
+        { use cap_std::fs::OpenOptionsExt; opts.custom_flags(libc::O_NONBLOCK); }
+        let file = self.directory.open_with(path, &opts)?;
+        if !file.metadata()?.is_file() { return Err(io::ErrorKind::InvalidData.into()); }
+        let mut data = Vec::new(); file.take(max_bytes.saturating_add(1)).read_to_end(&mut data)?;
+        if data.len() as u64 > max_bytes { return Err(io::ErrorKind::InvalidData.into()); }
+        Ok(data)
+    }
+
+    /// Link an existing staged file without replacing the destination.
+    pub fn link_no_replace(&self, staged: &str, destination: &str) -> io::Result<()> {
+        single_component(Path::new(staged))?;
+        single_component(Path::new(destination))?;
+        self.directory.hard_link(staged, &self.directory, destination)
+    }
+
     /// Create only; an existing file or link is never replaced.
     pub fn create(&self, name: &str, data: &[u8]) -> io::Result<()> {
         let path = Path::new(name); single_component(path)?;
