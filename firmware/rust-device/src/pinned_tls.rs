@@ -21,16 +21,36 @@ unsafe extern "C" fn pinned_attach(config:*mut c_void)->sys::esp_err_t {
     unsafe { sys::mbedtls_ssl_conf_authmode(config.cast::<sys::mbedtls_ssl_config>(), 0); }
     0
 }
+// ESP-IDF also uses host as a C string while logging and connecting. Keep the
+// CString alive for the whole synchronous call in both trust modes.
+fn handshake(host: &str, port: u16, config: &sys::esp_tls_cfg) -> Result<Pending, Error> {
+    let (host, hostlen) = hostname::for_esp_tls(host).ok_or(Error::Handshake)?;
+    let raw = NonNull::new(unsafe { sys::esp_tls_init() }).ok_or(Error::Allocate)?;
+    let pending = Pending { raw };
+    let connected = unsafe {
+        sys::esp_tls_conn_new_sync(host.as_ptr(), hostlen, i32::from(port), config, raw.as_ptr())
+    };
+    if connected != 1 { return Err(Error::Handshake); }
+    Ok(pending)
+}
+
+pub fn connect_with_ca(host: &str, port: u16) -> Result<Verified, Error> {
+    let mut config: sys::esp_tls_cfg = Default::default();
+    config.crt_bundle_attach = Some(sys::esp_crt_bundle_attach);
+    config.skip_common_name = false;
+    config.is_plain_tcp = false;
+    config.timeout_ms = 30_000;
+    let pending = handshake(host, port, &config)?;
+    Ok(Verified { pending })
+}
+
 pub fn connect(host:&str,port:u16,pin:&str)->Result<Verified,Error> {
     if pin.is_empty() || eardrop_firmware_core::pin_normalize(pin).is_none() {return Err(Error::InvalidPin)}
-    let (host, hostlen) = hostname::for_esp_tls(host).ok_or(Error::Handshake)?;
-    let raw=NonNull::new(unsafe {sys::esp_tls_init()}).ok_or(Error::Allocate)?;
-    let pending=Pending{raw};
     let mut config:sys::esp_tls_cfg=Default::default();
     config.crt_bundle_attach=Some(pinned_attach);
     config.timeout_ms=30_000;
-    let connected=unsafe {sys::esp_tls_conn_new_sync(host.as_ptr(),hostlen,i32::from(port),&config,raw.as_ptr())};
-    if connected!=1 {return Err(Error::Handshake)}
+    let pending=handshake(host,port,&config)?;
+    let raw=pending.raw;
     let ssl=unsafe {sys::esp_tls_get_ssl_context(raw.as_ptr())}.cast::<sys::mbedtls_ssl_context>();
     if ssl.is_null() {return Err(Error::MissingCertificate)}
     let cert=unsafe {sys::mbedtls_ssl_get_peer_cert(ssl)};

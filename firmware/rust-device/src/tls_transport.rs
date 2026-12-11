@@ -3,12 +3,13 @@
 //! peer DER verification on the same connection is implemented and tested.
 #![allow(dead_code)]
 use eardrop_firmware_core::upload_session::{Connection, Reply, Request, Transport};
-use esp_idf_svc::{hal::delay::FreeRtos, sys::EspError, tls::{Config, EspTls, InternalSocket}};
+use crate::pinned_tls;
+use esp_idf_svc::hal::delay::FreeRtos;
 
 #[derive(Debug)]
-pub enum Error { UnsupportedPin, Tls(EspError), HttpUnavailable }
+pub enum Error { UnsupportedPin, Tls(pinned_tls::Error), HttpUnavailable }
 pub struct TlsTransport<'a> { pub host:&'a str, pub port:u16, pub abort:bool }
-pub struct TlsConnection { _tls:EspTls<InternalSocket> }
+pub struct TlsConnection { _tls:pinned_tls::Verified }
 impl Connection for TlsConnection {
     type Error=Error;
     fn peer_sha256(&self)->Option<&str> { None }
@@ -23,12 +24,7 @@ impl Transport for TlsTransport<'_> {
     fn connect(&mut self,pin_mode:bool)->Result<TlsConnection,Error> {
         // Fail before creating any socket when leaf DER cannot be retrieved.
         if pin_mode {return Err(Error::UnsupportedPin)}
-        let mut tls=EspTls::new().map_err(Error::Tls)?;
-        let mut config=Config::new();
-        config.use_crt_bundle_attach=true; // Build must fail if bundle support is absent.
-        config.skip_common_name=false;
-        config.is_plain_tcp=false;
-        tls.connect(self.host,self.port,&config).map_err(Error::Tls)?;
+        let tls = pinned_tls::connect_with_ca(self.host, self.port).map_err(Error::Tls)?;
         Ok(TlsConnection{_tls:tls})
     }
     fn wait(&mut self,millis:u32)->bool {
