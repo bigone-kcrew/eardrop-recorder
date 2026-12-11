@@ -7,6 +7,12 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, sync::Mutex};
 
+const MAX_UPLOAD_BYTES: u64 = 1 << 30;
+const MAX_PARTIAL_BYTES: u64 = 4 << 30;
+const MAX_PARTIAL_COUNT: usize = 128;
+const DISK_RESERVE: u64 = 64 << 20;
+const MAX_STATE_BYTES: u64 = 1 << 20;
+
 #[derive(Debug)]
 pub struct Response { pub status: u16, pub body: Value }
 fn response(status: u16, body: Value) -> Response { Response { status, body } }
@@ -18,7 +24,27 @@ fn valid_sha(s: &str) -> bool { s.len() == 64 && s.bytes().all(|c| c.is_ascii_he
 fn total_bytes(meta: &Value) -> Option<u64> {
     meta.get("total_bytes").and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse().ok()))
 }
-fn json_read(path: &Path) -> Option<Value> { serde_json::from_slice(&fs::read(path).ok()?).ok() }
+fn disk_space_sufficient(available: u64, outstanding: u64, extra: u64) -> bool {
+    outstanding.checked_add(extra).and_then(|n| n.checked_add(DISK_RESERVE)).is_some_and(|required| available >= required)
+}
+
+#[cfg(test)]
+mod resource_tests {
+    use super::{disk_space_sufficient, DISK_RESERVE};
+    #[test]
+    fn disk_budget_includes_pending_reservations_and_never_wraps() {
+        assert!(!disk_space_sufficient(DISK_RESERVE + 9, 5, 5));
+        assert!(disk_space_sufficient(DISK_RESERVE + 10, 5, 5));
+        assert!(!disk_space_sufficient(u64::MAX, u64::MAX, 1));
+    }
+}
+fn json_read(path: &Path) -> Option<Value> {
+    let file = fs::File::open(path).ok()?;
+    let mut data = Vec::new();
+    file.take(MAX_STATE_BYTES + 1).read_to_end(&mut data).ok()?;
+    if data.len() as u64 > MAX_STATE_BYTES { return None; }
+    serde_json::from_slice(&data).ok()
+}
 fn json_write(path: &Path, val: &Value) -> std::io::Result<()> {
     let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     let mut temp = tempfile::NamedTempFile::new_in(dir)?;
@@ -28,7 +54,7 @@ fn json_write(path: &Path, val: &Value) -> std::io::Result<()> {
     Ok(())
 }
 
-pub struct Receiver { root: PathBuf, tokens: PathBuf, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard }
+pub struct Receiver { root: PathBuf, tokens: eardrop_storage_guard::AuthFile, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard }
 impl Receiver {
     pub fn new(_root: PathBuf, _tokens: PathBuf, _db: PathBuf) -> std::io::Result<Self> {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "receiver is not available until storage paths are secured"))
@@ -38,6 +64,7 @@ impl Receiver {
     pub fn new_for_synthetic_fixtures(root: PathBuf, tokens: PathBuf, db: PathBuf) -> std::io::Result<Self> {
         fs::create_dir_all(root.join(".partial"))?;
         let guard = eardrop_storage_guard::Guard::acquire(&root)?;
+        let tokens = eardrop_storage_guard::AuthFile::open(&tokens)?;
         Ok(Self { root, tokens, db, lock: Mutex::new(()), _guard: guard })
     }
     /// Authenticate before an HTTP caller reads a request body.
@@ -45,7 +72,7 @@ impl Receiver {
     fn auth(&self, mode: &str, token: &str) -> Option<Response> {
         if mode != "personal" && mode != "meeting" { return Some(err(404,"not_found")); }
         if token.is_empty() { return Some(err(401,"unauthorized")); }
-        let tokens = match fs::read(&self.tokens) {
+        let tokens = match self.tokens.read(1024 * 1024) {
             Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) { Ok(v) => v, Err(_) => return Some(internal()) },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!([]),
             Err(_) => return Some(internal()),
@@ -119,7 +146,11 @@ impl Receiver {
         Ok(None)
     }
     fn register(&self, mode: &str, rid: &str, meta: &Value) -> Result<(), ()> {
-        let db = Connection::open_with_flags(&self.db, OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|_| ())?;
+        // A static-link check helps fixture tests but is racy; it is not a
+        // security boundary. SQLite's Windows VFS does not enforce NOFOLLOW.
+        if fs::symlink_metadata(&self.db).map_err(|_| ())?.file_type().is_symlink() { return Err(()); }
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
+        let db = Connection::open_with_flags(&self.db, flags).map_err(|_| ())?;
         let alt = format!("{mode}-{rid}");
         let key2 = if alt.len() > 64 { format!("{mode}-{}", &format!("{:x}", Sha256::digest(rid.as_bytes()))[..32]) } else { alt };
         for key in [rid, key2.as_str()] {
@@ -140,6 +171,36 @@ impl Receiver {
         Err(())
     }
     fn discard(&self, uid: &str) { let _ = fs::remove_file(self.state_path(uid)); let _ = fs::remove_file(self.part_path(uid)); }
+    // Reject unknown or damaged partial data rather than reclaiming recordings.
+    fn partial_usage(&self) -> Result<(usize, u64, u64), ()> {
+        let mut entries = std::collections::HashMap::<String, (Option<u64>, Option<u64>)>::new();
+        for entry in fs::read_dir(self.root.join(".partial")).map_err(|_| ())? {
+            let entry = entry.map_err(|_| ())?;
+            let path = entry.path();
+            let uid = path.file_stem().and_then(|s| s.to_str()).filter(|s| valid_uid(s)).ok_or(())?;
+            let info = entry.file_type().map_err(|_| ())?;
+            if !info.is_file() { return Err(()); }
+            let size = entry.metadata().map_err(|_| ())?.len();
+            let pair = entries.entry(uid.to_owned()).or_default();
+            match path.extension().and_then(|s| s.to_str()) {
+                Some("part") if pair.1.is_none() => pair.1 = Some(size),
+                Some("json") if pair.0.is_none() && size <= MAX_STATE_BYTES => {
+                    let state = json_read(&path).ok_or(())?;
+                    pair.0 = Some(state.get("total").and_then(Value::as_u64).ok_or(())?);
+                }
+                _ => return Err(()),
+            }
+            if entries.len() > MAX_PARTIAL_COUNT { return Err(()); }
+        }
+        let mut declared = 0u64; let mut used = 0u64;
+        for (total, actual) in entries.values() {
+            let (total, actual) = (total.ok_or(())?, actual.ok_or(())?);
+            if actual > total { return Err(()); }
+            declared = declared.checked_add(total).ok_or(())?;
+            used = used.checked_add(actual).ok_or(())?;
+        }
+        Ok((entries.len(), declared, used))
+    }
     pub fn start(&self, mode: &str, token: &str, meta: &Value) -> Response {
         if let Some(e) = self.auth(mode, token) { return e; }
         let rid = match meta.get("recording_id").and_then(Value::as_str) { Some(s) if valid_rid(s) => s, _ => return err(400,"bad_meta") };
@@ -187,8 +248,14 @@ impl Receiver {
         }
         // Preserve an orphan or corrupted upload rather than truncating its bytes.
         if self.state_path(&uid).exists() || self.part_path(&uid).exists() { return internal(); }
-        if fs::write(self.part_path(&uid), b"").is_err() { return internal(); }
+        if total == 0 || total > MAX_UPLOAD_BYTES { return err(413,"too_large"); }
+        let (count, declared, used) = match self.partial_usage() { Ok(v) => v, Err(()) => return internal() };
+        if count >= MAX_PARTIAL_COUNT || declared.checked_add(total).map_or(true, |n| n > MAX_PARTIAL_BYTES) { return err(507,"storage_limit"); }
+        let outstanding = match declared.checked_sub(used) { Some(n) => n, None => return internal() };
+        match self._guard.available_bytes() { Ok(n) if disk_space_sufficient(n, outstanding, total) => {}, Ok(_) => return err(507,"storage_full"), Err(_) => return internal() }
         let st = json!({"mode":mode,"rid":rid,"sha256":sha,"total":total,"done":false,"meta":meta});
+        match serde_json::to_vec(&st) { Ok(bytes) if bytes.len() as u64 <= MAX_STATE_BYTES => {}, _ => return err(413,"too_large") }
+        if fs::write(self.part_path(&uid), b"").is_err() { return internal(); }
         if json_write(&self.state_path(&uid), &st).is_err() { return internal(); }
         response(200,json!({"upload_id":uid,"offset":0,"done":false}))
     }
@@ -211,6 +278,7 @@ impl Receiver {
         let got = self.received(uid);
         match classify_chunk(got,total,offset,body.len() as u64) {
             ChunkResult::Append { received } => {
+                match self._guard.available_bytes() { Ok(n) if disk_space_sufficient(n, 0, body.len() as u64) => {}, Ok(_) => return err(507,"storage_full"), Err(_) => return internal() }
                 let mut f = match fs::OpenOptions::new().append(true).open(self.part_path(uid)) { Ok(f) => f, Err(_) => return internal() };
                 if f.write_all(body).is_err() { return internal(); }
                 response(200,json!({"received":received}))

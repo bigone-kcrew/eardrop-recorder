@@ -1,0 +1,18 @@
+[package]
+name = "eardrop-native-prototype"
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+url = "2"
+eardrop-compat = { path = "../rust-core" }
+eardrop-process-experiment = { path = "../rust-process" }
+eardrop-worker-experiment = { path = "../rust-worker" }
+
+[target.'cfg(windows)'.dependencies]
+native-windows-gui = { version = "=1.0.13", default-features = false, features = ["list-view", "frame", "combobox", "notice", "animation-timer"] }

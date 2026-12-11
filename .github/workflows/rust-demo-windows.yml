@@ -1,0 +1,36 @@
+name: Rust synthetic native worker demo
+on:
+  push:
+    branches: ['rust-demo-windows-ci-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Locate libclang
+        shell: pwsh
+        run: |
+          $llvm = 'C:\Program Files\LLVM\bin\libclang.dll'
+          if (-not (Test-Path $llvm)) { throw 'libclang missing' }
+          "LIBCLANG_PATH=$([System.IO.Path]::GetDirectoryName($llvm))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Synthetic bridge tests and native UI build
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml --lib worker_demo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --manifest-path pc/rust-native-ui/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Start synthetic worker and close via native event loop
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-worker' -PassThru
+          if (-not $process.WaitForExit(30000)) { $process.Kill(); throw 'Worker UI shutdown timed out' }
+          if ($process.ExitCode -ne 0) { throw "Worker UI smoke failed: $($process.ExitCode)" }
