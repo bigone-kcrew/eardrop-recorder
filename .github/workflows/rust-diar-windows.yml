@@ -1,0 +1,44 @@
+name: Rust NeMo diarization Windows CPU experiment
+on:
+  push:
+    branches: ['rust-diar-windows-ci-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-fixture-smoke:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Unit tests
+        run: cargo test --locked --manifest-path pc/rust-diar/Cargo.toml
+      - name: Download and verify official public test assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $fixtureDir = Join-Path $env:RUNNER_TEMP 'eardrop-public-diar'
+          New-Item -ItemType Directory -Force -Path $fixtureDir | Out-Null
+          $runtime = Join-Path $fixtureDir 'runtime.zip'
+          $model = Join-Path $fixtureDir 'nemotron3-q8.gguf'
+          $wav = Join-Path $fixtureDir 'jfk.wav'
+          curl.exe --fail --location --silent --show-error --retry 2 --output $runtime 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.1/nemo-speech-0.3.1-windows-x86_64-cpu.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Runtime download failed' }
+          curl.exe --fail --location --silent --show-error --retry 2 --output $model 'https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/main/Nemotron-3-Diarization.q8_0.gguf'
+          if ($LASTEXITCODE -ne 0) { throw 'Model download failed' }
+          curl.exe --fail --location --silent --show-error --retry 2 --output $wav 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav'
+          if ($LASTEXITCODE -ne 0) { throw 'Public audio download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $runtime).Hash.ToLower() -ne '18b422adc6866fcc0778c6505a5ea0bd5d4e10e4916cde6b8687b63ac25ae3c8') { throw 'Runtime SHA-256 mismatch' }
+          if ((Get-FileHash -Algorithm SHA256 $model).Hash.ToLower() -ne '08456d9e22cd9a323c0364d98375f3746d6e68507ebb705cd46438c534c7a3a1') { throw 'Model SHA-256 mismatch' }
+          if ((Get-FileHash -Algorithm SHA256 $wav).Hash.ToLower() -ne '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e') { throw 'Public audio SHA-256 mismatch' }
+          Expand-Archive -Path $runtime -DestinationPath $fixtureDir
+          $exe = Join-Path $fixtureDir 'nemo-speech-0.3.1-windows-x86_64-cpu\bin\nemo-speech.exe'
+          if (-not (Test-Path $exe)) { throw 'Verified runtime executable missing' }
+          "EARDROP_TEST_DIAR_RUNTIME=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "EARDROP_TEST_DIAR_MODEL=$model" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "EARDROP_TEST_DIAR_WAV=$wav" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Public-audio diarization on CPU
+        run: cargo test --locked --manifest-path pc/rust-diar/Cargo.toml --test public_smoke -- --ignored
