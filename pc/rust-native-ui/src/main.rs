@@ -170,7 +170,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if smoke_worker && !closing.get() {
                 let ticks = smoke_ticks.get(); smoke_ticks.set(ticks + 1);
                 if ticks == 0 { assert!(demo.borrow_mut().start()); }
-                if ticks == 2 { closing.set(true); demo.borrow_mut().begin_close(); }
+                if ticks == 2 { ui.window.close(); }
             }
             if closing.get() {
                 if demo.borrow().close_finished() { nwg::stop_thread_dispatch(); }
