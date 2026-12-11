@@ -27,6 +27,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         #[cfg(feature = "local-preview")] local_preview:nwg::TextBox,
         #[cfg(feature = "local-preview")] audio_dialog:nwg::FileDialog,
         #[cfg(feature = "local-preview")] model_dialog:nwg::FileDialog,
+        #[cfg(feature = "model-download-ui")] model_choice:nwg::ComboBox<String>,
+        #[cfg(feature = "model-download-ui")] model_download:nwg::Button,
+        #[cfg(feature = "model-download-ui")] model_cancel:nwg::Button,
+        #[cfg(feature = "model-download-ui")] model_status:nwg::Label,
+        #[cfg(feature = "model-download-ui")] model_dir:nwg::FileDialog,
         labels: Vec<nwg::Label>,
     }
     fn list_columns(list: &nwg::ListView) {
@@ -80,6 +85,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         nwg::FileDialog::builder().title("전사할 WAV 또는 M4A 선택").action(nwg::FileDialogAction::Open).filters("음성 (*.wav;*.m4a)").build(&mut ui.audio_dialog)?;
         nwg::FileDialog::builder().title("신뢰하는 Whisper GGML 모델 선택").action(nwg::FileDialogAction::Open).filters("모델 (*.bin)").build(&mut ui.model_dialog)?;
     }
+    #[cfg(feature = "model-download-ui")]
+    {
+        nwg::ComboBox::builder().position((0,520)).size((270,100)).parent(&ui.results).collection(vec!["Whisper tiny (약 78 MB)".into(),"Nemotron 화자구분 (약 107 MB)".into()]).selected_index(Some(0)).build(&mut ui.model_choice)?;
+        nwg::Button::builder().text("모델 받기 (실험)").position((280,520)).size((160,32)).parent(&ui.results).build(&mut ui.model_download)?;
+        nwg::Button::builder().text("받기 취소").enabled(false).position((450,520)).size((130,32)).parent(&ui.results).build(&mut ui.model_cancel)?;
+        nwg::Label::builder().text("직접 선택한 뒤 다운로드합니다.").position((0,560)).size((800,30)).parent(&ui.results).build(&mut ui.model_status)?;
+        nwg::FileDialog::builder().title("모델을 저장할 신뢰된 폴더 선택").action(nwg::FileDialogAction::OpenDirectory).build(&mut ui.model_dir)?;
+    }
     nwg::AnimationTimer::builder().parent(&ui.window).interval(std::time::Duration::from_millis(100)).active(true).build(&mut ui.demo_timer)?;
     nwg::ComboBox::builder().position((180,44)).size((370,240)).parent(&ui.settings)
         .collection(vec!["직접 지정", "EXAONE", "NVIDIA NIM", "OpenRouter"].into_iter().map(String::from).collect())
@@ -116,12 +129,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let smoke_local = std::env::args().any(|arg| arg == "--smoke-local-worker");
     #[cfg(not(feature = "local-preview"))]
     let smoke_local = false;
+    #[cfg(feature = "model-download-ui")]
+    let smoke_model = std::env::args().any(|arg|arg == "--smoke-model-ui");
+    #[cfg(not(feature = "model-download-ui"))]
+    let smoke_model = false;
     let smoke_worker = std::env::args().any(|arg| arg == "--smoke-worker");
     #[cfg(feature = "public-fixture-demo")]
     let smoke_public = std::env::args().any(|arg| arg == "--smoke-public-worker");
     #[cfg(not(feature = "public-fixture-demo"))]
     let smoke_public = false;
-    let smoke = smoke_worker || smoke_public || smoke_local || std::env::args().any(|arg| arg == "--smoke");
+    let smoke = smoke_worker || smoke_public || smoke_local || smoke_model || std::env::args().any(|arg| arg == "--smoke");
     if !smoke {
         if let Ok(rows) = eardrop_compat::recordings::data_dir().and_then(|root| eardrop_compat::list_recordings(&root)) {
             for row in rows {
@@ -171,6 +188,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(feature = "public-fixture-demo"))]
     let demo = RefCell::new(Demo::new());
     let smoke_ticks = Cell::new(0u32);
+    #[cfg(feature = "model-download-ui")]
+    let model_manager = RefCell::new(eardrop_native_prototype::model_download::Manager::default());
     #[cfg(feature = "local-preview")]
     let local = RefCell::new(eardrop_native_prototype::local_preview::LocalPreview::default());
     #[cfg(feature = "local-preview")]
@@ -196,6 +215,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.demo_start.set_enabled(false); ui.demo_cancel.set_enabled(false);
                 ui.demo_status.set_text("작업을 안전하게 종료하는 중입니다.");
                 demo.borrow_mut().begin_close();
+                #[cfg(feature = "model-download-ui")]
+                {
+                    ui.model_download.set_enabled(false);
+                    ui.model_cancel.set_enabled(false);
+                    ui.model_status.set_text("다운로드 작업을 종료하는 중입니다.");
+                    model_manager.borrow_mut().begin_close();
+                }
                 #[cfg(feature = "local-preview")]
                 local.borrow_mut().begin_close();
             }
@@ -241,18 +267,68 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
             }
+            #[cfg(feature = "model-download-ui")]
+            if !closing.get() {
+                use eardrop_native_prototype::model_download::Status;
+                if smoke_model && smoke_ticks.get() == 0 {
+                    let dir=std::env::var_os("EARDROP_TEST_MODEL_DIR").expect("fixture model directory missing").into();
+                    assert!(model_manager.borrow_mut().start(eardrop_model_experiment::Model::WhisperTiny,dir));smoke_ticks.set(1);
+                }
+                let status = model_manager.borrow_mut().poll();
+                let active = matches!(status, Status::Running | Status::Cancelling);
+                ui.model_download.set_enabled(!active);
+                ui.model_cancel.set_enabled(status == Status::Running);
+                ui.model_status.set_text(match status {
+                    Status::Idle => "직접 선택한 뒤 다운로드합니다.",
+                    Status::Running => "다운로드 및 무결성 확인 중입니다.",
+                    Status::Cancelling => "취소 요청을 보냈습니다. 진행 중인 읽기가 끝나면 중단됩니다.",
+                    Status::Completed => "다운로드와 무결성 확인이 끝났습니다.",
+                    Status::Cancelled => "다운로드가 취소됐습니다.",
+                    Status::Failed => "다운로드 또는 무결성 확인에 실패했습니다.",
+                });
+                if smoke_model {match status {Status::Completed=>ui.window.close(),Status::Failed|Status::Cancelled=>panic!("model download failed"),_=>{}}}
+            }
             if closing.get() {
+                #[cfg(feature = "model-download-ui")]
+                let model_closed=model_manager.borrow().close_finished();
+                #[cfg(not(feature = "model-download-ui"))]
+                let model_closed=true;
                 #[cfg(feature = "local-preview")]
                 let local_closed=local.borrow().close_finished();
                 #[cfg(not(feature = "local-preview"))]
                 let local_closed=true;
-                if local_closed && demo.borrow().close_finished() { nwg::stop_thread_dispatch(); }
+                if model_closed && local_closed && demo.borrow().close_finished() { nwg::stop_thread_dispatch(); }
             } else if let Some(stage) = demo.borrow().stage() {
                 use eardrop_worker_experiment::Stage;
                 let label=match stage { Stage::Queued=>"대기", Stage::Transcribing=>"합성 처리 중", Stage::Diarizing=>"화자 구분", Stage::Rendering=>"문서 생성", Stage::Completed=>"시험 완료", Stage::Cancelled=>"취소됨", Stage::Failed=>"시험 실패" };
                 ui.demo_status.set_text(label);
             }
         } else if event == nwg::Event::OnButtonClick {
+            #[cfg(feature = "model-download-ui")]
+            if handle == ui.model_download.handle {
+                if closing.get() { return; }
+                if !ui.model_dir.run(Some(&ui.window)) {return;}
+                let Ok(dir)=ui.model_dir.get_selected_item() else {return;};
+                let model = match ui.model_choice.selection() {
+                    Some(0) => eardrop_model_experiment::Model::WhisperTiny,
+                    Some(1) => eardrop_model_experiment::Model::NemotronDiarizationQ8,
+                    _ => return,
+                };
+                let msg="선택한 폴더에 공식 모델을 다운로드합니다. 녹음이나 API 키는 보내지 않습니다. 신뢰하는 폴더를 사용하세요. 계속하시겠습니까?";
+                let params=nwg::MessageParams {title:"모델 다운로드",content:msg,buttons:nwg::MessageButtons::YesNo,icons:nwg::MessageIcons::Question};
+                if nwg::modal_message(&ui.window,&params)==nwg::MessageChoice::Yes && !closing.get()
+                    && model_manager.borrow_mut().start(model,dir.into()) {
+                    ui.model_download.set_enabled(false);
+                    ui.model_cancel.set_enabled(true);
+                }
+                return;
+            }
+            #[cfg(feature = "model-download-ui")]
+            if handle == ui.model_cancel.handle {
+                model_manager.borrow_mut().cancel();
+                ui.model_cancel.set_enabled(false);
+                return;
+            }
             #[cfg(feature = "local-preview")]
             if handle == ui.local_start.handle {
                 if !ui.audio_dialog.run(Some(&ui.window)) {return;}
@@ -375,7 +451,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             dirty.set(true);
         }
     });
-    if !smoke || smoke_worker || smoke_public || smoke_local { nwg::dispatch_thread_events(); }
+    if !smoke || smoke_worker || smoke_public || smoke_local || smoke_model { nwg::dispatch_thread_events(); }
     nwg::unbind_event_handler(&handler);
     Ok(())
 }

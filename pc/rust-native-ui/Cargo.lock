@@ -342,10 +342,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "eardrop-model-experiment"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "sha2",
+]
+
+[[package]]
 name = "eardrop-native-prototype"
 version = "0.0.1"
 dependencies = [
  "eardrop-compat",
+ "eardrop-model-experiment",
  "eardrop-process-experiment",
  "eardrop-worker-experiment",
  "native-windows-gui",

@@ -1,0 +1,81 @@
+name: Rust native preview model experiment
+on:
+  push:
+    branches: ['rust-native-preview-ci-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Locate libclang
+        shell: pwsh
+        run: |
+          $llvm = 'C:\Program Files\LLVM\bin\libclang.dll'
+          if (-not (Test-Path $llvm)) { throw 'libclang missing' }
+          "LIBCLANG_PATH=$([System.IO.Path]::GetDirectoryName($llvm))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Native UI tests and experimental build
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml --features public-fixture-demo,local-preview,model-download-ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --manifest-path pc/rust-native-ui/Cargo.toml --features public-fixture-demo,local-preview,model-download-ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Start synthetic worker and close via native event loop
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-worker' -PassThru
+          if (-not $process.WaitForExit(30000)) { $process.Kill(); throw 'Worker UI shutdown timed out' }
+          if ($process.ExitCode -ne 0) { throw "Worker UI smoke failed: $($process.ExitCode)" }
+      - name: Install and verify official Whisper through the native event loop
+        shell: pwsh
+        run: |
+          $env:EARDROP_TEST_MODEL_DIR = Join-Path $env:RUNNER_TEMP 'eardrop-public-model'
+          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-model-ui' -PassThru
+          if (-not $process.WaitForExit(240000)) { $process.Kill(); throw 'Model UI timed out' }
+          if ($process.ExitCode -ne 0) { throw "Model UI failed: $($process.ExitCode)" }
+          $model = Join-Path $env:EARDROP_TEST_MODEL_DIR 'whisper-tiny.bin'
+          if ((Get-FileHash -Algorithm SHA256 $model).Hash.ToLower() -ne 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21') { throw 'Model hash mismatch' }
+          "EARDROP_TEST_WHISPER_MODEL=$model" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Download pinned public WAV
+        shell: pwsh
+        run: |
+          $wav = Join-Path $env:RUNNER_TEMP 'jfk.wav'
+          curl.exe --fail --location --silent --show-error --retry 2 --output $wav 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav'
+          if ($LASTEXITCODE -ne 0) { throw 'Public audio download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $wav).Hash.ToLower() -ne '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e') { throw 'WAV hash mismatch' }
+          "EARDROP_TEST_PUBLIC_WAV=$wav" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Public WAV in actual UI event loop
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-public-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Public fixture UI timed out' }
+          if ($process.ExitCode -ne 0) { throw "Public fixture UI failed: $($process.ExitCode)" }
+      - name: WAV local preview in native UI
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-local-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'WAV preview timed out' }
+          if ($process.ExitCode -ne 0) { throw "WAV preview failed: $($process.ExitCode)" }
+      - name: M4A local preview from public fixture
+        shell: pwsh
+        run: |
+          $m4a = Join-Path $env:RUNNER_TEMP 'jfk-public.m4a'
+          curl.exe --fail --location --silent --show-error --retry 2 --output $m4a 'https://raw.githubusercontent.com/argmaxinc/argmax-oss-swift/main/Tests/WhisperKitTests/Resources/jfk_441khz.m4a'
+          if ($LASTEXITCODE -ne 0) { throw 'Public M4A fixture download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $m4a).Hash.ToLower() -ne 'd482b10d5d80e7f49245147efad6a3d94b81df3912b06d5e2c82402c8f5170ff') { throw 'M4A hash mismatch' }
+          $env:EARDROP_TEST_PUBLIC_WAV = $m4a
+          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-local-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'M4A preview timed out' }
+          if ($process.ExitCode -ne 0) { throw "M4A preview failed: $($process.ExitCode)" }
