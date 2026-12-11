@@ -130,6 +130,30 @@ impl Frame4 {
             }
         }
     }
+    fn draw_circle(&mut self, cx: i32, cy: i32, r: i32, color: Color, thick: i32) {
+        let inner = (r - thick) * (r - thick);
+        for y in -r..=r {
+            for x in -r..=r {
+                let d = x * x + y * y;
+                if d <= r * r && (thick > r || d > inner) {
+                    self.set_pixel(cx + x, cy + y, color);
+                }
+            }
+        }
+    }
+    fn fill_triangle(&mut self, a: (i32, i32), b: (i32, i32), c: (i32, i32), color: Color) {
+        fn edge(a: (i32, i32), b: (i32, i32), p: (i32, i32)) -> i32 {
+            (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0)
+        }
+        for y in a.1.min(b.1).min(c.1)..=a.1.max(b.1).max(c.1) {
+            for x in a.0.min(b.0).min(c.0)..=a.0.max(b.0).max(c.0) {
+                let (p, q, r) = (edge(a, b, (x, y)), edge(b, c, (x, y)), edge(c, a, (x, y)));
+                if (p >= 0 && q >= 0 && r >= 0) || (p <= 0 && q <= 0 && r <= 0) {
+                    self.set_pixel(x, y, color);
+                }
+            }
+        }
+    }
     fn font(px: i32) -> &'static Font {
         let mut best = &font_data::FONTS[0];
         for font in &font_data::FONTS {
@@ -602,4 +626,154 @@ pub fn draw_setup_wifi(
         modules: &q.modules,
     });
     draw_setup(f, ssid, password, url, bitmap)
+}
+
+fn warning_triangle(f: &mut Frame4, cx: i32, top: i32, base: i32, half: i32, outline: bool) {
+    f.fill_triangle(
+        (cx, top),
+        (cx + half, base),
+        (cx - half, base),
+        Color::Yellow,
+    );
+    if outline {
+        f.draw_line(cx, top, cx + half, base, Color::Black, 2);
+        f.draw_line(cx + half, base, cx - half, base, Color::Black, 2);
+        f.draw_line(cx - half, base, cx, top, Color::Black, 2);
+    }
+    let h = base - top;
+    let bar_w = if h >= 70 { 8 } else { 6 };
+    f.fill_rect(
+        cx - bar_w / 2,
+        top + h * 40 / 100,
+        bar_w,
+        h * 34 / 100,
+        Color::Black,
+    );
+    f.fill_circle(
+        cx,
+        top + h * 80 / 100,
+        if h >= 70 { 4 } else { 3 },
+        Color::Black,
+    );
+}
+
+pub fn draw_uploaded(f: &mut Frame4, count: i32) {
+    f.clear(Color::White);
+    f.draw_circle(100, 66, 40, Color::Black, 4);
+    f.draw_line(78, 66, 93, 81, Color::Black, 7);
+    f.draw_line(93, 81, 122, 51, Color::Black, 7);
+    f.draw_text(100, 130, "전송 완료", 24, Color::Black, Align::Center);
+    f.draw_text(
+        100,
+        158,
+        &format!("{count}건 전송됨"),
+        14,
+        Color::Black,
+        Align::Center,
+    );
+    f.draw_text(100, 180, "서버가 받았어요", 12, Color::Black, Align::Center);
+}
+
+pub fn draw_pending(f: &mut Frame4, count: i32, dual: bool) {
+    f.clear(Color::White);
+    warning_triangle(f, 100, 28, 106, 50, true);
+    f.draw_text(
+        100,
+        130,
+        &format!("전송 대기 {count}건"),
+        20,
+        Color::Black,
+        Align::Center,
+    );
+    f.draw_text(
+        100,
+        154,
+        "Wi-Fi를 찾지 못했어요",
+        14,
+        Color::Black,
+        Align::Center,
+    );
+    f.fill_rect(0, 172, 200, 28, Color::Black);
+    f.draw_text(
+        100,
+        186,
+        if dual {
+            "핫스팟을 켜고 목록에서 PWR 길게"
+        } else {
+            "핫스팟을 켜고 목록에서 BOOT 길게"
+        },
+        12,
+        Color::White,
+        Align::Center,
+    );
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorIcon {
+    Sd,
+    Battery,
+    Warning,
+}
+fn fit_text_px(f: &Frame4, text: &str, max_px: i32) -> i32 {
+    [16, 14, 12]
+        .into_iter()
+        .find(|&px| px <= max_px && f.text_width(text, px) <= 196)
+        .unwrap_or(12)
+}
+pub fn draw_error(f: &mut Frame4, title: &str, line: &str, icon: ErrorIcon) {
+    f.clear(Color::White);
+    f.fill_rect(0, 0, 200, 70, Color::Red);
+    f.draw_text(
+        100,
+        35,
+        title,
+        if fit_text_px(f, title, 24) == 16 {
+            20
+        } else {
+            24
+        },
+        Color::White,
+        Align::Center,
+    );
+    match icon {
+        ErrorIcon::Sd => {
+            f.draw_rect_thick(76, 88, 48, 56, Color::Black, 3);
+            f.fill_triangle((76, 88), (92, 88), (76, 104), Color::White);
+            f.draw_line(76, 104, 92, 88, Color::Black, 3);
+            f.draw_text(100, 120, "SD", 20, Color::Black, Align::Center);
+        }
+        ErrorIcon::Battery => {
+            f.draw_rect_thick(60, 88, 76, 46, Color::Black, 4);
+            f.fill_rect(138, 102, 8, 18, Color::Black);
+            f.fill_rect(66, 94, 14, 34, Color::Red);
+        }
+        ErrorIcon::Warning => warning_triangle(f, 100, 84, 142, 38, false),
+    }
+    if let Some((a, b)) = line.split_once('\n') {
+        f.draw_text(
+            100,
+            166,
+            a,
+            fit_text_px(f, a, 16),
+            Color::Black,
+            Align::Center,
+        );
+        f.draw_text(
+            100,
+            186,
+            b,
+            fit_text_px(f, b, 14),
+            Color::Black,
+            Align::Center,
+        );
+    } else {
+        f.draw_text(
+            100,
+            176,
+            line,
+            fit_text_px(f, line, 16),
+            Color::Black,
+            Align::Center,
+        );
+    }
 }
