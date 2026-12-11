@@ -15,11 +15,12 @@ pub trait Device {
     fn close(&mut self,phase:Phase,timeout_ms:u32)->Result<(),Self::Error>;
 }
 #[derive(Debug,PartialEq,Eq)] pub enum Error<E>{Open(Phase,E),Join(E),Finalize(E),Close(Phase,E),AlreadyStarted}
-pub struct Recorder<D:Device>{device:D,opened:usize,joined:bool,finalized:bool,timeout_ms:u32}
+pub struct Recorder<D:Device>{device:D,opened:usize,joined:bool,finalized:bool,started:bool,timeout_ms:u32}
 impl<D:Device> Recorder<D> {
-    pub fn new(device:D,timeout_ms:u32)->Self{Self{device,opened:0,joined:false,finalized:false,timeout_ms}}
+    pub fn new(device:D,timeout_ms:u32)->Self{Self{device,opened:0,joined:false,finalized:false,started:false,timeout_ms}}
     pub fn start(&mut self)->Result<(),Error<D::Error>>{
-        if self.opened!=0 {return Err(Error::AlreadyStarted)}
+        if self.started {return Err(Error::AlreadyStarted)}
+        self.started=true;
         while self.opened<PHASES.len(){let p=PHASES[self.opened];
             self.device.open(p,self.timeout_ms).map_err(|e|Error::Open(p,e))?;self.opened+=1;
         } Ok(())
