@@ -1,6 +1,7 @@
 //! Build-only ESP-IDF scaffold. This is not recorder firmware.
 mod audio;
 mod buttons;
+mod display;
 mod power;
 mod storage;
 

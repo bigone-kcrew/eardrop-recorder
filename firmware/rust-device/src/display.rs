@@ -1,0 +1,64 @@
+//! Compile-only Waveshare panel adapter. Never invoked by the scaffold.
+//! Pin/protocol derived from vendor/DEV_Config.cpp and EPD_1in54g.cpp;
+//! see WAVESHARE-LICENSE.txt. The hardware has not been tested.
+#![allow(dead_code)]
+use eardrop_firmware_core::epaper::Io;
+use esp_idf_svc::{hal::delay::FreeRtos, sys::{self, esp, EspError}};
+
+const POWER: sys::gpio_num_t = 6;
+const BUSY: sys::gpio_num_t = 8;
+const RESET: sys::gpio_num_t = 9;
+const DC: sys::gpio_num_t = 10;
+const CS: sys::gpio_num_t = 11;
+const CLOCK: sys::gpio_num_t = 12;
+const MOSI: sys::gpio_num_t = 13;
+
+pub struct Panel;
+impl Panel {
+    /// Caller must exclusively own these pins and arrange power off on errors.
+    pub fn new() -> Result<Self, EspError> {
+        for pin in [POWER, RESET, DC, CS, CLOCK, MOSI] {
+            // SAFETY: constants name the panel GPIOs on the supported board.
+            esp!(unsafe { sys::gpio_set_direction(pin, sys::gpio_mode_t_GPIO_MODE_OUTPUT) })?;
+        }
+        esp!(unsafe { sys::gpio_set_direction(BUSY, sys::gpio_mode_t_GPIO_MODE_INPUT) })?;
+        Self::set(CS, true)?; Self::set(CLOCK, false)?;
+        Self::set(POWER, false)?; FreeRtos::delay_ms(50);
+        Ok(Self)
+    }
+    fn set(pin: sys::gpio_num_t, high: bool) -> Result<(), EspError> {
+        // SAFETY: only fixed panel GPIOs are passed by this module.
+        esp!(unsafe { sys::gpio_set_level(pin, u32::from(high)) })
+    }
+    fn byte(&mut self, dc: bool, mut value: u8) -> Result<(), EspError> {
+        Self::set(DC, dc)?; Self::set(CS, false)?;
+        for _ in 0..8 {
+            Self::set(MOSI, value & 0x80 != 0)?; value <<= 1;
+            Self::set(CLOCK, true)?; Self::set(CLOCK, false)?;
+        }
+        Self::set(CS, true)
+    }
+    pub fn power_off(&mut self) -> Result<(), EspError> {
+        FreeRtos::delay_ms(2000); Self::set(POWER, true)
+    }
+}
+impl Io for Panel {
+    type Error = EspError;
+    fn reset(&mut self) -> Result<(), EspError> {
+        Self::set(RESET,true)?; FreeRtos::delay_ms(200);
+        Self::set(RESET,false)?; FreeRtos::delay_ms(2);
+        Self::set(RESET,true)?; FreeRtos::delay_ms(200); Ok(())
+    }
+    fn command(&mut self, byte:u8) -> Result<(),EspError> { self.byte(false,byte) }
+    fn data(&mut self, byte:u8) -> Result<(),EspError> { self.byte(true,byte) }
+    fn ready(&mut self) -> Result<bool,EspError> {
+        // SAFETY: BUSY is configured as the panel input above.
+        Ok(unsafe { sys::gpio_get_level(BUSY) } != 0)
+    }
+    fn delay_ms(&mut self, ms:u32) { FreeRtos::delay_ms(ms); }
+}
+/// Allocate the packed frame directly on the heap, avoiding a 10KB stack temporary.
+pub fn blank_frame() -> Result<Vec<u8>, std::collections::TryReserveError> {
+    let mut frame = Vec::new(); frame.try_reserve_exact(10_000)?;
+    frame.resize(10_000, 0x55); Ok(frame)
+}
