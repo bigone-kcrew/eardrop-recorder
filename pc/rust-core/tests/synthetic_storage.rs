@@ -64,3 +64,20 @@ fn cooperative_lock_does_not_exclude_uncooperative_sqlite_writers() {
     let value: i64 = owner.connection().query_row("SELECT id FROM item", [], |row| row.get(0)).unwrap();
     assert_eq!(value, 99);
 }
+
+#[test]
+fn original_is_hash_checked_and_never_replaced() {
+    use sha2::{Digest, Sha256};
+    let temp = tempfile::tempdir().unwrap();
+    let owner = SyntheticStorage::open(temp.path()).unwrap();
+    let original = b"synthetic original";
+    let hash = format!("{:x}", Sha256::digest(original));
+    assert!(owner.store_original("sample", original, &"0".repeat(64)).is_err());
+    assert!(!temp.path().join("sample.wav").exists());
+    owner.store_original("sample", original, &hash).unwrap();
+    let replacement = b"different contents";
+    let replacement_hash = format!("{:x}", Sha256::digest(replacement));
+    assert!(owner.store_original("sample", replacement, &replacement_hash).is_err());
+    assert!(owner.store_original("../escape", original, &hash).is_err());
+    assert_eq!(fs::read(temp.path().join("sample.wav")).unwrap(), original);
+}

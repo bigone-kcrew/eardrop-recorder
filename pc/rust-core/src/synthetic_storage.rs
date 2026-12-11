@@ -2,6 +2,7 @@
 //! Advisory locking is not an OS access boundary. Never attach to a listener.
 use eardrop_storage_guard::Guard;
 use rusqlite::{Connection, OpenFlags};
+use sha2::{Digest, Sha256};
 use std::{fs, io, path::Path, time::Duration};
 
 /// Owns one database connection and the cooperative directory lock until drop.
@@ -38,4 +39,15 @@ impl SyntheticStorage {
     }
 
     pub fn connection(&self) -> &Connection { &self.connection }
+
+    /// Synthetic fixture data only. This is not an upload acknowledgement.
+    pub fn store_original(&self, id: &str, bytes: &[u8], expected_sha256: &str) -> io::Result<()> {
+        if id.is_empty() || id.len() > 64 || !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+            || bytes.len() > 16 * 1024 * 1024 || expected_sha256.len() != 64 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        if !digest.eq_ignore_ascii_case(expected_sha256) { return Err(io::ErrorKind::InvalidData.into()); }
+        self._guard.create(&format!("{id}.wav"), bytes)
+    }
 }

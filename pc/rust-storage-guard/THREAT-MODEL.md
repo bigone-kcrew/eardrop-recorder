@@ -59,6 +59,28 @@ An OS-protected private directory and the identity/ACL boundary are not yet
 implemented. Static sidecar type checks have a check/use race and do not protect
 against an attacker replacing path components. The experiment is feature gated,
 is not connected to the receiver and must not be used with actual data.
+The synthetic original writer checks a hash, creates without replacement and
+flushes the file, but has no directory-sync guarantee or crash journal; a
+failed or interrupted create can leave an incomplete orphan. It is not a
+durable upload acknowledgement or a streaming production implementation.
+
+For an ordinary local installation, a candidate trust boundary is a dedicated
+per-user directory owned by the app account with no write access for other
+untrusted accounts; the app alone cooperatively opens it and all its SQLite
+files. A noncooperating process running as that same user, an administrator,
+filesystem filters and a compromised OS are outside this boundary. The actual
+Windows ACL and inheritance must be established and checked; this has not been
+implemented or tested. If the boundary cannot be established, fail closed.
+Existing personal folders must not be silently converted into this directory.
+
+Within that boundary, keep verified original WAV data independently from the
+SQLite index: create a new destination without overwrite, verify size and hash,
+flush it and its metadata before acknowledging an upload, and retain enough
+recovery state to reconstruct the index after a crash. A database failure must
+not delete the original or acknowledge an incomplete recording. This is a
+required design, not a guarantee provided by the current receiver. Test each
+interruption point, no-space condition, duplicate, and database rebuild before
+connecting a real device.
 
 The synthetic receiver limits a new recording to 1 GiB, unfinished recordings
 to 128 and their declared total to 4 GiB. It reserves 64 MiB plus the remaining
