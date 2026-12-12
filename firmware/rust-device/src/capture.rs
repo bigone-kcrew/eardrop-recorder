@@ -16,12 +16,14 @@ use std::{
 pub struct Info {
     pub bytes: u32,
     pub dropped_bytes: u64,
+    pub storage_limit_reached: bool,
 }
 
 pub fn record<F>(
     memory: &mut [u8],
     file: F,
     rate: u32,
+    max_pcm_bytes: u64,
     stop: &AtomicBool,
     mut read_pcm: impl FnMut(&mut [u8]) -> io::Result<usize> + Send,
 ) -> io::Result<Info>
@@ -34,13 +36,16 @@ where
         .ok_or_else(|| io::Error::other("recording buffer in use"))?;
     let mut writer = Writer::new(file, rate).map_err(wav_error)?;
     let mut dropped_bytes = 0;
+    let pcm_limit = max_pcm_bytes & !1;
+    let mut pcm_remaining = pcm_limit;
+    let space = &mut pcm_remaining;
     let dropped = &mut dropped_bytes;
 
     // Move producer into the reader so it closes the ring on *every* exit.
     workers::scoped_workers(
         move |cancel| {
             let mut block = vec![0; 1024];
-            while !stop.load(Ordering::Acquire) && !cancel.load(Ordering::Acquire) {
+            while *space > 0 && !stop.load(Ordering::Acquire) && !cancel.load(Ordering::Acquire) {
                 let n = match read_pcm(&mut block) {
                     Err(e) if e.kind() == io::ErrorKind::TimedOut => continue,
                     result => result?,
@@ -54,7 +59,10 @@ where
                         "invalid PCM16 block",
                     ));
                 }
-                producer.push(&block[..n]);
+                let keep = (n as u64).min(*space) as usize;
+                if producer.push(&block[..keep]) {
+                    *space -= keep as u64;
+                }
             }
             *dropped = producer.dropped_bytes();
             Ok(())
@@ -67,7 +75,8 @@ where
                 if cancel.load(Ordering::Acquire) {
                     return Ok(());
                 }
-                filled += consumer.pop(&mut block[filled..]);
+                let count = consumer.pop(&mut block[filled..]);
+                filled += count;
                 let drained = consumer.is_drained();
                 let sync_due = checkpoint.elapsed() >= Duration::from_secs(10);
                 if filled > 0 && (filled == block.len() || drained || sync_due) {
@@ -81,7 +90,7 @@ where
                 if drained {
                     return Ok(());
                 }
-                if filled < block.len() {
+                if count == 0 {
                     thread::sleep(Duration::from_millis(1));
                 }
             }
@@ -96,6 +105,7 @@ where
     Ok(Info {
         bytes,
         dropped_bytes,
+        storage_limit_reached: pcm_remaining == 0,
     })
 }
 
@@ -104,4 +114,11 @@ fn wav_error(error: eardrop_firmware_core::wav_writer::Error<io::Error>) -> io::
         eardrop_firmware_core::wav_writer::Error::Io(e) => e,
         other => io::Error::other(format!("WAV writer: {other:?}")),
     }
+}
+
+/// Existing recorder policy: require 150 MiB before creating a recording and
+/// retain at least 20 MiB for closing the file and saving its metadata.
+pub fn pcm_budget(free_bytes: u64) -> Option<u64> {
+    const MIB: u64 = 1024 * 1024;
+    (free_bytes >= 150 * MIB).then(|| free_bytes - 20 * MIB - 44)
 }

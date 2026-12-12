@@ -51,6 +51,7 @@ mod capture;
 #[derive(Debug)]
 pub enum RecordError {
     Memory(MemoryError),
+    InsufficientStorage,
     Storage(crate::storage::StorageError),
     Device(EspError),
     File(io::Error),
@@ -66,11 +67,13 @@ pub fn record_wav(
     stop: &std::sync::atomic::AtomicBool,
 ) -> Result<capture::Info, RecordError> {
     use esp_idf_svc::hal::delay::TickType;
+    let free = sd.free_bytes().map_err(RecordError::Storage)?;
+    let budget = capture::pcm_budget(free).ok_or(RecordError::InsufficientStorage)?;
     with_psram(|memory| {
         let file = sd.create_recording(name).map_err(RecordError::Storage)?;
         i2s.rx_enable().map_err(RecordError::Device)?;
         let deadline = TickType::new_millis(100).ticks();
-        let recording = capture::record(memory, FatWavFile(file), rate, stop, |bytes| {
+        let recording = capture::record(memory, FatWavFile(file), rate, budget, stop, |bytes| {
             match i2s.read(bytes, deadline) {
                 Err(err) if err.code() == sys::ESP_ERR_TIMEOUT => Err(io::ErrorKind::TimedOut.into()),
                 other => other.map_err(io::Error::other),

@@ -68,6 +68,17 @@ impl Storage {
         Ok(file.read(out)?)
     }
 
+    /// Query available bytes on the mounted SD card once before capture.
+    pub fn free_bytes(&self) -> Result<u64, StorageError> {
+        let mut total = 0;
+        let mut free = 0;
+        // SAFETY: constant NUL-terminated mount path and two live out-pointers.
+        esp_idf_svc::sys::esp!(unsafe {
+            esp_idf_svc::sys::esp_vfs_fat_info(c"/sdcard".as_ptr(), &mut total, &mut free)
+        })?;
+        Ok(free)
+    }
+
     pub fn create_recording(&mut self, name: &str) -> Result<File, StorageError> {
         if !name.ends_with(".wav") || !eardrop_firmware_core::storage_name::valid_recording_path(name) {
             return Err(StorageError::InvalidName);
