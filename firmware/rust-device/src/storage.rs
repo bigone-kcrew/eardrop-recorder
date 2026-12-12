@@ -68,6 +68,13 @@ impl Storage {
         Ok(file.read(out)?)
     }
 
+    pub fn create_recording(&mut self, name: &str) -> Result<File, StorageError> {
+        if !name.ends_with(".wav") || !eardrop_firmware_core::storage_name::valid_recording_path(name) {
+            return Err(StorageError::InvalidName);
+        }
+        Ok(OpenOptions::new().write(true).create_new(true).open(Self::path(name)?)?)
+    }
+
     /// Create only a new file in an existing directory. Never overwrite a recording.
     /// Failure can leave a partial new file; this prototype does not delete it.
     pub fn write_new(&mut self, name: &str, data: &[u8]) -> Result<(), StorageError> {

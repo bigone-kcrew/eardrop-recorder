@@ -3,7 +3,6 @@
 //! WAV headers, task completion, SD errors, and PSRAM/I2S hardware validation.
 #![allow(dead_code)]
 use core::ptr::NonNull;
-use eardrop_firmware_core::audio_ring::{Producer,Consumer};
 use esp_idf_svc::{hal::i2s::{I2sBiDir,I2sDriver},sys::{self,EspError}};
 use std::io::{self,Write};
 
@@ -31,27 +30,6 @@ impl Drop for Psram {fn drop(&mut self){unsafe {sys::heap_caps_free(self.ptr.as_
 pub fn with_psram<R>(f:impl FnOnce(&mut [u8])->R)->Result<R,MemoryError> {
     let mut memory=Psram::allocate()?; Ok(f(memory.bytes()))
 }
-/// A single I2S read; the caller owns and powers I2S and supplies stack-safe scratch.
-/// Audio is PCM16: an odd byte count must fail rather than silently misalign.
-pub fn capture_once(i2s:&mut I2sDriver<'_,I2sBiDir>,producer:&mut Producer<'_,'_>,scratch:&mut [u8],timeout:u32)->Result<(),CaptureError> {
-    let n=i2s.read(scratch,timeout).map_err(CaptureError::I2s)?;
-    if n%2!=0 {return Err(CaptureError::Unaligned)}
-    producer.push(&scratch[..n]); Ok(())
-}
-#[derive(Debug)] pub enum CaptureError { I2s(EspError),Unaligned }
-/// The reader task must explicitly call this BEFORE FreeRTOS task deletion.
-pub fn close_reader(producer:Producer<'_,'_>)->u64 {
-    let dropped=producer.dropped_bytes(); drop(producer); dropped
-}
-/// Pop first; disk writes occur after ring memory access has finished.
-pub fn write_once(consumer:&mut Consumer<'_,'_>,file:&mut impl Write,scratch:&mut [u8])->io::Result<usize> {
-    let n=consumer.pop(scratch);if n>0 {file.write_all(&scratch[..n])?} Ok(n)
-}
-/// Call only after producer dropped and all queued audio was written.
-pub fn finish_writer(consumer:&Consumer<'_,'_>,file:&mut impl Write)->io::Result<bool> {
-    if !consumer.is_drained(){return Ok(false)} file.flush()?;Ok(true)
-}
-
 /// Adapter only; caller supplies a file opened with create_new and verified
 /// recording path. No deletion, marker removal, or mount occurs here.
 pub struct FatWavFile(pub std::fs::File);
@@ -66,3 +44,41 @@ impl eardrop_firmware_core::wav_writer::File for FatWavFile {
 }
 #[path = "recording_workers.rs"]
 pub mod workers;
+
+#[path = "capture.rs"]
+mod capture;
+
+#[derive(Debug)]
+pub enum RecordError {
+    Memory(MemoryError),
+    Storage(crate::storage::StorageError),
+    Device(EspError),
+    File(io::Error),
+}
+
+/// The caller has initialized the codec and the recording directory. Keep the
+/// SD mount and I2S borrowed until capture stops and the WAV header is synced.
+pub fn record_wav(
+    i2s: &mut I2sDriver<'_,I2sBiDir>,
+    sd: &mut crate::storage::Storage,
+    name: &str,
+    rate: u32,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<capture::Info, RecordError> {
+    use esp_idf_svc::hal::delay::TickType;
+    with_psram(|memory| {
+        let file = sd.create_recording(name).map_err(RecordError::Storage)?;
+        i2s.rx_enable().map_err(RecordError::Device)?;
+        let deadline = TickType::new_millis(100).ticks();
+        let recording = capture::record(memory, FatWavFile(file), rate, stop, |bytes| {
+            match i2s.read(bytes, deadline) {
+                Err(err) if err.code() == sys::ESP_ERR_TIMEOUT => Err(io::ErrorKind::TimedOut.into()),
+                other => other.map_err(io::Error::other),
+            }
+        });
+        let disable = i2s.rx_disable();
+        let info = recording.map_err(RecordError::File)?;
+        disable.map_err(RecordError::Device)?;
+        Ok(info)
+    }).map_err(RecordError::Memory)?
+}
