@@ -11,3 +11,28 @@ partial and returns 503. There is no automatic deletion of quarantined data.
 This is still an experiment: path races, directory sync and power-loss durability
 are not solved. A real device and its response to 422/503 have not been tested;
 do not enable real uploads based on these fixture results.
+
+## Synthetic single-owner store
+
+The experimental constructor `new_for_synthetic_store` accepts one existing
+directory for disposable fixtures. A cooperative lock stays held from startup
+recovery until the receiver closes. Recordings, tokens, the partial directory,
+and the SQLite catalog all use paths within that directory.
+
+When a verified upload finishes, its partial-state JSON also acts as the
+publication journal. Before exposing either final file the receiver records
+the exact metadata (including the assigned receive time), recording ID, size
+and digest. It publishes metadata without replacing any file, hard-links the
+verified WAV on the same volume, commits the SQLite registration, then removes
+the partial and finally the journal. Reopening the store replays pending
+intents. Conflicting content leaves the originals and intent available for
+inspection. Recovery after process termination needs no request from the device.
+
+Use a private local directory with hard links and one cooperating writer.
+Windows reparse-point checks occur before opening files. They cannot prevent a
+different process running under the same account from changing a path later.
+An administrative process can also bypass the cooperative lock. This experiment
+does not configure or validate a Windows DACL. The crash tests kill processes
+at publication boundaries. Write caches and interrupted electricity require
+separate filesystem and hardware verification. The normal receiver remains
+disabled.

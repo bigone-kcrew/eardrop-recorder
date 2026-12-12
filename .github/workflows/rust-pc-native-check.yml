@@ -24,4 +24,4 @@ jobs:
       - name: Verify default receiver stays disabled
         run: cargo test --locked --manifest-path pc/rust-core/Cargo.toml --no-default-features --test receiver_disabled
       - name: Exercise SQLite recovery, integrity and loopback TLS with synthetic uploads
-        run: cargo test --locked --manifest-path pc/rust-core/Cargo.toml --features synthetic-receiver-tests --test receiver --test synthetic_storage --test http --test tls --test synthetic_listener
+        run: cargo test --locked --manifest-path pc/rust-core/Cargo.toml --features synthetic-receiver-tests --lib --test receiver --test synthetic_storage --test http --test tls --test synthetic_listener

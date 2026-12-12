@@ -7,6 +7,11 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, sync::Mutex};
 
+#[cfg(feature = "synthetic-receiver-tests")]
+mod journal;
+#[cfg(all(feature = "synthetic-receiver-tests", test))]
+mod journal_tests;
+
 const MAX_UPLOAD_BYTES: u64 = 1 << 30;
 const MAX_PARTIAL_BYTES: u64 = 4 << 30;
 const MAX_PARTIAL_COUNT: usize = 128;
@@ -55,7 +60,29 @@ fn json_write(path: &Path, val: &Value) -> std::io::Result<()> {
     Ok(())
 }
 
-pub struct Receiver { root: PathBuf, tokens: eardrop_storage_guard::AuthFile, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard }
+fn validate_db_paths(db: &Path) -> Result<(), ()> {
+    // A static-link check helps fixture tests but is racy; it is not a
+    // security boundary. SQLite's Windows VFS does not enforce NOFOLLOW.
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut path = db.as_os_str().to_owned();
+        path.push(suffix);
+        match fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_file() => {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::MetadataExt;
+                    const REPARSE_POINT: u32 = 0x400;
+                    if meta.file_attributes() & REPARSE_POINT != 0 { return Err(()); }
+                }
+            }
+            Err(e) if !suffix.is_empty() && e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err(()),
+        }
+    }
+    Ok(())
+}
+
+pub struct Receiver { root: PathBuf, tokens: eardrop_storage_guard::AuthFile, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard, #[cfg(feature = "synthetic-receiver-tests")] journaled: bool }
 impl Receiver {
     pub fn new(_root: PathBuf, _tokens: PathBuf, _db: PathBuf) -> std::io::Result<Self> {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "receiver is not available until storage paths are secured"))
@@ -66,7 +93,7 @@ impl Receiver {
         fs::create_dir_all(root.join(".partial"))?;
         let guard = eardrop_storage_guard::Guard::acquire(&root)?;
         let tokens = eardrop_storage_guard::AuthFile::open(&tokens)?;
-        Ok(Self { root, tokens, db, lock: Mutex::new(()), _guard: guard })
+        Ok(Self { root, tokens, db, lock: Mutex::new(()), _guard: guard, journaled: false })
     }
     /// Authenticate before an HTTP caller reads a request body.
     pub fn check(&self, mode: &str, token: &str) -> Option<Response> { self.auth(mode, token) }
@@ -147,24 +174,7 @@ impl Receiver {
         Ok(None)
     }
     fn register(&self, mode: &str, rid: &str, meta: &Value) -> Result<(), ()> {
-        // A static-link check helps fixture tests but is racy; it is not a
-        // security boundary. SQLite's Windows VFS does not enforce NOFOLLOW.
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let mut path = self.db.as_os_str().to_owned();
-            path.push(suffix);
-            match fs::symlink_metadata(path) {
-                Ok(meta) if meta.file_type().is_file() => {
-                    #[cfg(windows)]
-                    {
-                        use std::os::windows::fs::MetadataExt;
-                        const REPARSE_POINT: u32 = 0x400;
-                        if meta.file_attributes() & REPARSE_POINT != 0 { return Err(()); }
-                    }
-                }
-                Err(e) if !suffix.is_empty() && e.kind() == std::io::ErrorKind::NotFound => {}
-                _ => return Err(()),
-            }
-        }
+        validate_db_paths(&self.db)?;
         let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let mut db = Connection::open_with_flags(&self.db, flags).map_err(|_| ())?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|_| ())?;
@@ -201,7 +211,7 @@ impl Receiver {
         tx.commit().map_err(|_| ())
     }
     fn discard(&self, uid: &str) { let _ = fs::remove_file(self.state_path(uid)); let _ = fs::remove_file(self.part_path(uid)); }
-    fn verify_quarantine_file(file: &mut fs::File, size: u64, digest: &str) -> Result<(), ()> {
+    fn verify_file_digest(file: &mut fs::File, size: u64, digest: &str) -> Result<(), ()> {
         if file.metadata().map_err(|_| ())?.len() != size { return Err(()); }
         let mut hasher = Sha256::new(); let mut buf = [0u8; 65536]; let mut count = 0u64;
         loop {
@@ -225,7 +235,7 @@ impl Receiver {
         match fs::OpenOptions::new().read(true).write(true).open(&source) {
             Ok(mut file) => {
                 if !fs::symlink_metadata(&source).map_err(|_| ())?.file_type().is_file() { return Err(()); }
-                Self::verify_quarantine_file(&mut file, size, digest)?;
+                Self::verify_file_digest(&mut file, size, digest)?;
                 file.sync_all().map_err(|_| ())?;
                 match fs::hard_link(&source, &target) {
                     Ok(()) => {},
@@ -239,7 +249,7 @@ impl Receiver {
         let meta = fs::symlink_metadata(&target).map_err(|_| ())?;
         if !meta.file_type().is_file() || meta.len() != size { return Err(()); }
         let mut file = fs::File::open(&target).map_err(|_| ())?;
-        Self::verify_quarantine_file(&mut file, size, digest)?;
+        Self::verify_file_digest(&mut file, size, digest)?;
         match fs::remove_file(&source) { Ok(()) => {}, Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}, Err(_) => return Err(()) }
         fs::remove_file(self.state_path(uid)).map_err(|_| ())?;
         Ok(())
@@ -295,6 +305,12 @@ impl Receiver {
         if let Some(st) = self.state(mode, &uid) {
             if st.get("sha256").and_then(Value::as_str) != Some(sha.as_str()) { return err(409,"id_conflict"); }
             if st.get("total").and_then(Value::as_u64) != Some(total) { return err(409,"id_conflict"); }
+            #[cfg(feature = "synthetic-receiver-tests")]
+            if self.journaled && st.get("publishing") == Some(&Value::Bool(true)) {
+                return match self.replay_publish(&uid, &st) {
+                    Ok(()) => response(200,json!({"upload_id":uid,"offset":total,"done":true})), Err(()) => internal(),
+                };
+            }
             if st.get("quarantine_sha256").is_some() {
                 if self.finish_quarantine(&uid, &st).is_err() { return internal(); }
             } else {
@@ -379,6 +395,11 @@ impl Receiver {
                 Ok(Some(_)) => err(422,"sha256_mismatch"), Ok(None) => err(410,"gone"), Err(()) => internal()
             }
         };
+        #[cfg(feature = "synthetic-receiver-tests")]
+        if self.journaled && st.get("publishing") == Some(&Value::Bool(true)) {
+            if st["sha256"].as_str() != Some(sha.as_str()) { return err(422,"sha256_mismatch"); }
+            return match self.replay_publish(uid, &st) { Ok(()) => response(200,json!({"ok":true})), Err(()) => internal() };
+        }
         let done = st.get("done").and_then(Value::as_bool).unwrap_or(false);
         if st.get("sha256").and_then(Value::as_str) != Some(sha.as_str()) {
             return err(422,"sha256_mismatch");
@@ -417,6 +438,14 @@ impl Receiver {
         meta["mode"] = json!(mode);
         if meta.get("time_valid") == Some(&Value::Bool(false)) && meta.get("received_at").is_none() {
             meta["received_at"] = json!(chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false));
+        }
+        #[cfg(feature = "synthetic-receiver-tests")]
+        if self.journaled {
+            st["meta"] = meta;
+            st["publishing"] = json!(true);
+            if json_write(&self.state_path(uid), &st).is_err() { return internal(); }
+            #[cfg(test)] journal::checkpoint("intent");
+            return match self.replay_publish(uid, &st) { Ok(()) => response(200,json!({"ok":true})), Err(()) => internal() };
         }
         if dest.join(format!("{rid}.wav")).exists() { return internal(); }
         if json_write(&dest.join(format!("{rid}.json")), &meta).is_err() { return internal(); }
