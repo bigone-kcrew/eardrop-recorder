@@ -20,7 +20,33 @@ fn identifier(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-pub fn send(
+#[cfg(not(test))]
+pub(super) fn send(
+    tls: &mut crate::pinned_tls::Verified,
+    wav: &mut (impl Read + Seek),
+    host: &str,
+    port: u16,
+    prefix: &str,
+    token: &str,
+    request: Request<'_>,
+) -> io::Result<Reply> {
+    exchange(tls, wav, host, port, prefix, token, request)
+}
+
+#[cfg(test)]
+pub(super) fn send(
+    tls: &mut (impl Read + Write),
+    wav: &mut (impl Read + Seek),
+    host: &str,
+    port: u16,
+    prefix: &str,
+    token: &str,
+    request: Request<'_>,
+) -> io::Result<Reply> {
+    exchange(tls, wav, host, port, prefix, token, request)
+}
+
+fn exchange(
     tls: &mut (impl Read + Write),
     wav: &mut (impl Read + Seek),
     host: &str,
