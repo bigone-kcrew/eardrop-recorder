@@ -15,7 +15,7 @@ impl Connection for Conn<'_> {
 }
 impl Transport for Fake {
  type Error=(); type Connection<'a>=Conn<'a>;
- fn connect(&mut self,_:bool)->Result<Conn<'_>,()>{Ok(Conn(self))}
+ fn connect(&mut self,_:&str)->Result<Conn<'_>,Error<()>>{Ok(Conn(self))}
  fn wait(&mut self,_:u32)->bool {self.waits+=1; !self.abort} fn aborted(&self)->bool {self.abort}
 }
 fn run(f:&mut Fake)->Result<(),Error<()>> { upload_session::upload(f,PIN,"secret","meeting",b"{}",SHA,10) }
@@ -43,7 +43,7 @@ fn run(f:&mut Fake)->Result<(),Error<()>> { upload_session::upload(f,PIN,"secret
  struct ChangedConn<'a>(&'a mut Changing);
  impl Connection for ChangedConn<'_> { type Error=(); fn peer_sha256(&self)->Option<&str>{Some(if self.0.sends==0{PIN}else{SHA})}
  fn send(&mut self,_:&str,_:Request<'_>)->Result<Reply,()>{self.0.sends+=1;Ok(Reply::Start{id:"x".into(),offset:0,done:false})} }
- impl Transport for Changing {type Error=();type Connection<'a>=ChangedConn<'a>;fn connect(&mut self,_:bool)->Result<ChangedConn<'_>,()>{Ok(ChangedConn(self))} fn wait(&mut self,_:u32)->bool{true} fn aborted(&self)->bool{false}}
+ impl Transport for Changing {type Error=();type Connection<'a>=ChangedConn<'a>;fn connect(&mut self,_:&str)->Result<ChangedConn<'_>,Error<()>>{Ok(ChangedConn(self))} fn wait(&mut self,_:u32)->bool{true} fn aborted(&self)->bool{false}}
  let mut f=Changing{sends:0}; assert_eq!(upload_session::upload(&mut f,PIN,"secret","meeting",b"{}",SHA,10),Err(Error::Pin(PinFailure::Mismatch))); assert_eq!(f.sends,1);
 }
 #[test] fn json_adapter_and_session_exchange_real_json() {
@@ -73,7 +73,7 @@ fn run(f:&mut Fake)->Result<(),Error<()>> { upload_session::upload(f,PIN,"secret
   }
  }
  impl Transport for Wire {type Error=();type Connection<'a>=WireConn<'a>;
-  fn connect(&mut self,_:bool)->Result<WireConn<'_>,()>{Ok(WireConn(self))}
+  fn connect(&mut self,_:&str)->Result<WireConn<'_>,Error<()>>{Ok(WireConn(self))}
   fn wait(&mut self,_:u32)->bool{true} fn aborted(&self)->bool{false}
  }
  let mut wire=Wire{step:0};

@@ -8,6 +8,7 @@ publish = false
 recording-experiment = []
 
 [dependencies]
+httparse = "=1.10.1"
 eardrop-firmware-core = { path = "../rust-core" }
 esp-idf-svc = { version = "=0.54.0", default-features = false, features = ["std", "binstart"] }
 

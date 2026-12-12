@@ -6,7 +6,9 @@
 
 도구 설치 후 이 폴더에서 `cargo build --locked --release` 또는 `bash ci/build.sh`를 실행합니다. CI에서는 공식 [Xtensa 툴체인 안내](https://docs.espressif.com/projects/rust/book/getting-started/toolchain.html)를 따라 설치하고 위 빌드만 실행하세요. 이 프로젝트는 자동 플래시 runner를 설정하지 않습니다.
 
-ESP-IDF v5.4.4 환경에서 녹음 코디네이터와 핀 고정 TLS 어댑터의 ESP32-S3 타깃 컴파일을 각각 확인했습니다. 두 실험의 실행 경로는 호스트 모의 시험으로 검증 중입니다. 녹음 스레드가 디스크 오류, 패닉, 두 번째 스레드 생성 실패로 중단될 때 상대 스레드의 종료를 기다리는 시험도 포함합니다. 실제 마이크·SD 녹음, 자체 서명 서버와의 통신, OTA와 실기기 구동은 미검증입니다. [녹음 타깃 빌드](https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/48846267417) · [TLS 타깃 빌드](https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/48847022624)
+ESP-IDF v5.4.4에서 녹음 코디네이터와 CA·인증서 지문 검증 어댑터를 함께 컴파일했습니다. 녹음 태스크의 디스크 오류·패닉·생성 실패 때 상대 태스크를 종료하고 대기하는 경로는 호스트에서 확인했습니다. [통합 타깃 빌드](https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/48897305833)
+
+업로드 어댑터는 TLS 연결을 검증한 뒤 같은 연결로 시작 메타데이터, WAV 조각, 완료 요청 중 하나를 전송합니다. 기기에는 WAV 조각 전체를 올리지 않고 4KiB씩 읽습니다. 공개 키트 서버 규격에 맞춰 응답 헤더와 본문은 각각 8KiB까지 받습니다. 길이가 명시되거나 연결 종료로 끝나는 HTTP 응답을 지원합니다. Wi-Fi 연결, SD 업로드 대기열과 실제 기기 핀 검증은 아직 시험해야 합니다. HTTP 헤더 해석에는 httparse 1.10.1을 사용합니다. [MIT 라이선스](LICENSE-httparse-MIT.txt)
 
 I2S 실험 함수는 기존 GPIO14/15/38/45/16 및 16비트 모노 왼쪽 슬롯으로 설정하지만 실행 흐름에서는 호출하지 않습니다. ES8311 주소 0x18용 레지스터 시퀀스와 I2C 어댑터는 모의 테스트만 했으며 호출하지 않습니다. I2C 버스 생성(GPIO47/48), 오디오 전원·코덱 초기화 연결과 실제 녹음 경로는 구현하지 않았고 오디오 입력을 검증하지 않았습니다.
 

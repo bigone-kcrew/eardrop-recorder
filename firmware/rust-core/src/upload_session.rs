@@ -26,7 +26,7 @@ pub trait Connection {
 pub trait Transport {
     type Error;
     type Connection<'a>: Connection<Error=Self::Error> where Self:'a;
-    fn connect(&mut self, pin_mode: bool) -> Result<Self::Connection<'_>, Self::Error>;
+    fn connect(&mut self, pin: &str) -> Result<Self::Connection<'_>, Error<Self::Error>>;
     fn wait(&mut self, millis: u32) -> bool; // false if aborted
     fn aborted(&self) -> bool;
 }
@@ -36,7 +36,7 @@ fn exchange<T:Transport>(t:&mut T, pin:&str, token:&str, request:Request<'_>) ->
     if t.aborted() { return Err(Error::Aborted); }
     // Reject malformed configured pins before any network or credential use.
     if !pin.is_empty() && crate::pin_normalize(pin).is_none() { return Err(Error::Pin(PinFailure::Invalid)); }
-    let mut connection=t.connect(!pin.is_empty()).map_err(Error::Network)?;
+    let mut connection=t.connect(pin)?;
     if !pin.is_empty() {
         let failure=pin_check(pin,connection.peer_sha256().unwrap_or(""));
         if failure != PinFailure::None { return Err(Error::Pin(failure)); }

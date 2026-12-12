@@ -9,6 +9,7 @@ mod recorder_experiment;
 mod pinned_tls;
 mod storage;
 mod tls_transport;
+mod upload_http;
 
 fn main() -> Result<(), esp_idf_svc::sys::EspError> {
     esp_idf_svc::sys::link_patches();
