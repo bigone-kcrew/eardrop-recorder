@@ -36,3 +36,20 @@ does not configure or validate a Windows DACL. The crash tests kill processes
 at publication boundaries. Write caches and interrupted electricity require
 separate filesystem and hardware verification. The normal receiver remains
 disabled.
+
+## Explicit LAN transport preview
+
+The separate, default-off `experimental-lan-receiver` feature connects one TLS
+listener to the journaled store. Its caller supplies an existing dedicated
+directory, certificate/key, and a specific local IPv4 interface and port.
+Loopback, RFC 1918, and link-local addresses are accepted. A wildcard or public
+address, invalid TLS identity, missing or invalid token store, or an active
+store owner fails startup. One request per TLS connection, four concurrent
+connections, and a 30-second network deadline bound the listener. Radios, user
+files and public interfaces are not needed for its loopback integration test.
+
+The caller must provision the private directory and pass its actual certificate
+fingerprint to the recorder. Tokens are currently scoped to mode; simultaneous
+independent devices in the same mode need separate ownership before sharing a
+store. Directory ACL verification and revocation/pairing UI are still pending.
+The app does not enable this feature by default.

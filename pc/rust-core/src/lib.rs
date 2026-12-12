@@ -68,5 +68,12 @@ pub use recordings::list_recordings;
 pub mod audio;
 #[cfg(feature = "synthetic-receiver-tests")]
 pub mod synthetic_storage;
+#[cfg(any(feature = "synthetic-receiver-tests", feature = "experimental-lan-receiver"))]
+#[path = "synthetic_listener.rs"]
+mod listener;
 #[cfg(feature = "synthetic-receiver-tests")]
-pub mod synthetic_listener;
+pub mod synthetic_listener {
+    pub use crate::listener::Listener as SyntheticListener;
+}
+#[cfg(feature = "experimental-lan-receiver")]
+pub mod lan_receiver;

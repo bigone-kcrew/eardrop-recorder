@@ -1,5 +1,5 @@
 //! Experimental single-request HTTP adapter for fixture tests only.
-//! No listener is provided; never expose this prototype to a network.
+//! TLS listener entry points are separately feature-gated.
 use crate::receiver::{Receiver, Response};
 use serde_json::{json, Value};
 use std::io::{self, Read, Write};

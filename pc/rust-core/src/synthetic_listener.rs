@@ -1,4 +1,4 @@
-//! Loopback-only TLS listener for disposable synthetic tests; never ship enabled.
+//! Bounded TLS listener shared by explicitly enabled preview and fixture entry points.
 use crate::{http::serve_http, receiver::Receiver};
 use std::{io::{self, Read, Write}, net::{SocketAddr, TcpListener, TcpStream}, sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering}}, thread::{self, JoinHandle}, time::{Duration, Instant}};
 
@@ -28,12 +28,17 @@ impl Write for DeadlineStream {
 struct Active(Arc<AtomicUsize>);
 impl Drop for Active { fn drop(&mut self) { self.0.fetch_sub(1, Ordering::SeqCst); } }
 
-pub struct SyntheticListener { pub address: SocketAddr, stopping: Arc<AtomicBool>, thread: Option<JoinHandle<()>> }
-impl SyntheticListener {
+pub struct Listener { pub address: SocketAddr, stopping: Arc<AtomicBool>, thread: Option<JoinHandle<()>> }
+impl Listener {
     /// Binds only IPv4 loopback on an ephemeral port and never touches real data.
+    #[cfg(feature = "synthetic-receiver-tests")]
     pub fn start(receiver: Arc<Receiver>, tls: Arc<rustls::ServerConfig>, max_connections: usize, timeout: Duration) -> io::Result<Self> {
+        Self::bind(receiver, tls, SocketAddr::from(([127,0,0,1], 0)), max_connections, timeout)
+    }
+
+    pub(crate) fn bind(receiver: Arc<Receiver>, tls: Arc<rustls::ServerConfig>, bind: SocketAddr, max_connections: usize, timeout: Duration) -> io::Result<Self> {
         if max_connections == 0 || timeout.is_zero() || timeout > Duration::from_secs(60) { return Err(io::ErrorKind::InvalidInput.into()); }
-        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let listener = TcpListener::bind(bind)?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
         let stopping = Arc::new(AtomicBool::new(false));
@@ -44,7 +49,7 @@ impl SyntheticListener {
             while !shutdown.load(Ordering::SeqCst) {
                 workers.retain(|worker| !worker.is_finished());
                 match listener.accept() {
-                    Ok((socket, peer)) if peer.ip().is_loopback() => {
+                    Ok((socket, peer)) if accepts_peer(bind, peer) => {
                         // Windows may inherit the listener's nonblocking mode.
                         if socket.set_nonblocking(false).is_err() { continue; }
                         let accepted = loop {
@@ -79,6 +84,27 @@ impl SyntheticListener {
         if let Some(thread) = self.thread.take() { let _ = thread.join(); }
     }
 }
-impl Drop for SyntheticListener {
+impl Drop for Listener {
     fn drop(&mut self) { self.stopping.store(true, Ordering::SeqCst); if let Some(thread) = self.thread.take() { let _ = thread.join(); } }
+}
+
+fn accepts_peer(bind: SocketAddr, peer: SocketAddr) -> bool {
+    if bind.ip().is_loopback() { return peer.ip().is_loopback(); }
+    matches!(peer.ip(), std::net::IpAddr::V4(ip) if ip.is_private() || ip.is_link_local())
+}
+
+
+#[cfg(test)]
+mod address_tests {
+    use super::*;
+    #[test]
+    fn loopback_and_lan_sockets_only_accept_their_expected_peers() {
+        let loopback = "127.0.0.1:4000".parse().unwrap();
+        let selected = "192.168.1.12:4000".parse().unwrap();
+        assert!(accepts_peer(loopback, loopback));
+        assert!(!accepts_peer(loopback, selected));
+        assert!(accepts_peer(selected, "10.1.2.3:3000".parse().unwrap()));
+        assert!(accepts_peer(selected, "169.254.1.5:3000".parse().unwrap()));
+        assert!(!accepts_peer(selected, "8.8.8.8:3000".parse().unwrap()));
+    }
 }

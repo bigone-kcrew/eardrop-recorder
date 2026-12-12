@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, sync::Mutex};
 
-#[cfg(feature = "synthetic-receiver-tests")]
+#[cfg(any(feature = "synthetic-receiver-tests", feature = "experimental-lan-receiver"))]
 mod journal;
 #[cfg(all(feature = "synthetic-receiver-tests", test))]
 mod journal_tests;
@@ -82,7 +82,7 @@ fn validate_db_paths(db: &Path) -> Result<(), ()> {
     Ok(())
 }
 
-pub struct Receiver { root: PathBuf, tokens: eardrop_storage_guard::AuthFile, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard, #[cfg(feature = "synthetic-receiver-tests")] journaled: bool }
+pub struct Receiver { root: PathBuf, tokens: eardrop_storage_guard::AuthFile, db: PathBuf, lock: Mutex<()>, _guard: eardrop_storage_guard::Guard, #[cfg(any(feature = "synthetic-receiver-tests", feature = "experimental-lan-receiver"))] journaled: bool }
 impl Receiver {
     pub fn new(_root: PathBuf, _tokens: PathBuf, _db: PathBuf) -> std::io::Result<Self> {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "receiver is not available until storage paths are secured"))
@@ -305,7 +305,7 @@ impl Receiver {
         if let Some(st) = self.state(mode, &uid) {
             if st.get("sha256").and_then(Value::as_str) != Some(sha.as_str()) { return err(409,"id_conflict"); }
             if st.get("total").and_then(Value::as_u64) != Some(total) { return err(409,"id_conflict"); }
-            #[cfg(feature = "synthetic-receiver-tests")]
+            #[cfg(any(feature = "synthetic-receiver-tests", feature = "experimental-lan-receiver"))]
             if self.journaled && st.get("publishing") == Some(&Value::Bool(true)) {
                 return match self.replay_publish(&uid, &st) {
                     Ok(()) => response(200,json!({"upload_id":uid,"offset":total,"done":true})), Err(()) => internal(),
@@ -395,7 +395,7 @@ impl Receiver {
                 Ok(Some(_)) => err(422,"sha256_mismatch"), Ok(None) => err(410,"gone"), Err(()) => internal()
             }
         };
-        #[cfg(feature = "synthetic-receiver-tests")]
+        #[cfg(any(feature = "synthetic-receiver-tests", feature = "experimental-lan-receiver"))]
         if self.journaled && st.get("publishing") == Some(&Value::Bool(true)) {
             if st["sha256"].as_str() != Some(sha.as_str()) { return err(422,"sha256_mismatch"); }
             return match self.replay_publish(uid, &st) { Ok(()) => response(200,json!({"ok":true})), Err(()) => internal() };
@@ -439,7 +439,7 @@ impl Receiver {
         if meta.get("time_valid") == Some(&Value::Bool(false)) && meta.get("received_at").is_none() {
             meta["received_at"] = json!(chrono::Local::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, false));
         }
-        #[cfg(feature = "synthetic-receiver-tests")]
+        #[cfg(any(feature = "synthetic-receiver-tests", feature = "experimental-lan-receiver"))]
         if self.journaled {
             st["meta"] = meta;
             st["publishing"] = json!(true);

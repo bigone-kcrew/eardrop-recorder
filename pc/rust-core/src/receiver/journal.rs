@@ -35,7 +35,12 @@ pub(super) fn checkpoint(phase: &str) {
 impl Receiver {
     /// The supplied root must be an existing, private, disposable local directory.
     /// Only this experimental receiver may write it.
+    #[cfg(feature = "synthetic-receiver-tests")]
     pub fn new_for_synthetic_store(root: &Path) -> io::Result<Self> {
+        Self::open_dedicated_store(root)
+    }
+
+    pub(crate) fn open_dedicated_store(root: &Path) -> io::Result<Self> {
         let guard = eardrop_storage_guard::Guard::acquire(root)?;
         let partial = root.join(".partial");
         match fs::create_dir(&partial) {
