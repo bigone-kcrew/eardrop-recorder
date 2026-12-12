@@ -26,6 +26,12 @@ struct Spec {
     sha256: &'static str,
 }
 impl Model {
+    /// Load and verify the same bounded bytes that will be passed to the engine.
+    /// `dir` must be the caller's trusted model directory.
+    pub fn load_from(self, dir: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
+        load_snapshot(&self.spec(), dir, cancel)
+    }
+
     fn spec(self) -> Spec {
         match self {
   Self::WhisperTiny => Spec {name:"whisper-tiny.bin",url:"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",size:77691713,sha256:"be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"},
@@ -37,6 +43,7 @@ impl Model {
 pub enum Error {
     Busy,
     Cancelled,
+    Missing,
     Io,
     Network,
     InvalidResponse,
@@ -45,11 +52,39 @@ pub enum Error {
 }
 fn regular(path: &Path) -> Result<bool, Error> {
     match fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_file() => Ok(true),
+        Ok(m) if m.file_type().is_file() && !is_reparse_point(&m) => Ok(true),
         Ok(_) => Err(Error::Io),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(_) => Err(Error::Io),
     }
+}
+
+#[cfg(windows)]
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn is_reparse_point(_: &fs::Metadata) -> bool {
+    false
+}
+
+fn model_directory(path: &Path) -> Result<(), Error> {
+    let inspect = |entry: &Path| -> Result<(), Error> {
+        match fs::symlink_metadata(entry) {
+            Ok(metadata) if metadata.file_type().is_dir() && !is_reparse_point(&metadata) => Ok(()),
+            Ok(_) => Err(Error::Io),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(Error::Io),
+        }
+    };
+    // Check the app-owned directory and model folder, including dangling links.
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        inspect(parent)?;
+    }
+    inspect(path)
 }
 fn hash(file: &mut File, cancel: &AtomicBool) -> Result<String, Error> {
     file.seek(SeekFrom::Start(0)).map_err(|_| Error::Io)?;
@@ -67,6 +102,47 @@ fn hash(file: &mut File, cancel: &AtomicBool) -> Result<String, Error> {
     }
     Ok(format!("{:x}", sha.finalize()))
 }
+
+fn load_snapshot(spec: &Spec, dir: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, Error> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Error::Cancelled);
+    }
+    model_directory(dir)?;
+    let path = dir.join(spec.name);
+    if !regular(&path)? {
+        return Err(Error::Missing);
+    }
+    let file = File::open(path).map_err(|_| Error::Io)?;
+    let metadata = file.metadata().map_err(|_| Error::Io)?;
+    if !metadata.is_file() || metadata.len() != spec.size {
+        return Err(Error::Integrity);
+    }
+    let size = usize::try_from(spec.size).map_err(|_| Error::Integrity)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(size).map_err(|_| Error::Io)?;
+    let mut file = file.take(spec.size + 1);
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 65536];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let count = file.read(&mut buffer).map_err(|_| Error::Io)?;
+        if count == 0 {
+            break;
+        }
+        if count > size - bytes.len() {
+            return Err(Error::Integrity);
+        }
+        digest.update(&buffer[..count]);
+        bytes.extend_from_slice(&buffer[..count]);
+    }
+    if bytes.len() != size || format!("{:x}", digest.finalize()) != spec.sha256 {
+        return Err(Error::Integrity);
+    }
+    Ok(bytes)
+}
+
 /// Caller must explicitly select a model. Existing destination is never replaced.
 pub fn download(model: Model, dir: &Path, cancel: &AtomicBool) -> Result<(), Error> {
     let client = Client::builder()
@@ -87,7 +163,9 @@ fn download_with_client(
     if cancel.load(Ordering::Relaxed) {
         return Err(Error::Cancelled);
     }
+    model_directory(dir)?;
     fs::create_dir_all(dir).map_err(|_| Error::Io)?;
+    model_directory(dir)?;
     let lock_path = dir.join(format!("{}.lock", spec.name));
     if regular(&lock_path)? {} // Reject symlinks before opening.
     let lock = OpenOptions::new()
@@ -192,6 +270,54 @@ mod tests {
         net::TcpListener,
         sync::atomic::AtomicBool,
     };
+
+    #[test]
+    fn preview_uses_only_a_complete_verified_snapshot() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("test.bin");
+        let data = b"test model";
+        let spec = Spec {
+            name: "test.bin",
+            url: "",
+            size: data.len() as u64,
+            sha256: "e6a8036e9cb9f8c9f52ffd985c4d6f0498d94e6919f4c67b6423da0176e549fa",
+        };
+        let cancel = AtomicBool::new(false);
+        assert_eq!(load_snapshot(&spec, temp.path(), &cancel), Err(Error::Missing));
+        fs::write(&path, b"test mode! brief").unwrap();
+        assert_eq!(load_snapshot(&spec, temp.path(), &cancel), Err(Error::Integrity));
+        fs::write(&path, b"test mode!").unwrap();
+        assert_eq!(load_snapshot(&spec, temp.path(), &cancel), Err(Error::Integrity));
+        fs::write(&path, data).unwrap();
+        let snapshot = load_snapshot(&spec, temp.path(), &cancel).unwrap();
+        fs::write(&path, b"changed source").unwrap();
+        assert_eq!(snapshot, data);
+        cancel.store(true, Ordering::SeqCst);
+        assert_eq!(load_snapshot(&spec, temp.path(), &cancel), Err(Error::Cancelled));
+        assert_eq!(fs::read(&path).unwrap(), b"changed source");
+    }
+
+    #[test]
+    fn app_model_directory_rejects_a_parent_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("legacy");
+        fs::create_dir(&target).unwrap();
+        let link = temp.path().join("native");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        #[cfg(windows)]
+        {
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&target)
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        assert_eq!(model_directory(&link.join("models")), Err(Error::Io));
+        assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+    }
     const BODY: &[u8] = b"synthetic model bytes";
     fn setup(
         response_body: &'static [u8],

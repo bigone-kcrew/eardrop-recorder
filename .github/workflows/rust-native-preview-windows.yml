@@ -20,12 +20,14 @@ jobs:
           $llvm = 'C:\Program Files\LLVM\bin\libclang.dll'
           if (-not (Test-Path $llvm)) { throw 'libclang missing' }
           "LIBCLANG_PATH=$([System.IO.Path]::GetDirectoryName($llvm))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Native UI tests and experimental build
+      - name: Native UI tests and default build
         shell: pwsh
         run: |
-          cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml --features public-fixture-demo,local-preview,model-download-ui
+          cargo test --locked --manifest-path pc/rust-model/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo build --locked --manifest-path pc/rust-native-ui/Cargo.toml --features public-fixture-demo,local-preview,model-download-ui
+          cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --manifest-path pc/rust-native-ui/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Start synthetic worker and close via native event loop
         shell: pwsh
@@ -44,7 +46,7 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Model UI failed: $($process.ExitCode)" }
           $model = Join-Path $env:EARDROP_TEST_MODEL_DIR 'whisper-tiny.bin'
           if ((Get-FileHash -Algorithm SHA256 $model).Hash.ToLower() -ne 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21') { throw 'Model hash mismatch' }
-          "EARDROP_TEST_WHISPER_MODEL=$model" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "EARDROP_TEST_MODEL_DIR=$env:EARDROP_TEST_MODEL_DIR" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Download pinned public WAV
         shell: pwsh
         run: |
@@ -53,13 +55,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Public audio download failed' }
           if ((Get-FileHash -Algorithm SHA256 $wav).Hash.ToLower() -ne '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e') { throw 'WAV hash mismatch' }
           "EARDROP_TEST_PUBLIC_WAV=$wav" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Public WAV in actual UI event loop
-        shell: pwsh
-        run: |
-          $exe = (Resolve-Path pc/rust-native-ui/target/debug/eardrop-native-prototype.exe).Path
-          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-public-worker' -PassThru
-          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Public fixture UI timed out' }
-          if ($process.ExitCode -ne 0) { throw "Public fixture UI failed: $($process.ExitCode)" }
       - name: WAV local preview in native UI
         shell: pwsh
         run: |

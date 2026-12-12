@@ -44,20 +44,43 @@ pub fn transcribe(
     if !model.is_file() {
         return Err(SttError("GGML 음성 인식 모델을 찾지 못했습니다."));
     }
-    // Silence library logs, which can otherwise contain paths or recognized speech.
-    whisper_rs::install_logging_hooks();
+    let model = model
+        .to_str()
+        .ok_or(SttError("모델 경로를 읽지 못했습니다."))?;
+    transcribe_with(input, language, threads, |options| {
+        WhisperContext::new_with_params(model, options)
+    })
+}
+
+/// The caller supplies an in-memory model snapshot it has already verified.
+pub fn transcribe_verified_model(
+    model: &[u8],
+    input: &Path,
+    language: &str,
+    threads: i32,
+) -> Result<Vec<Segment>, SttError> {
+    transcribe_with(input, language, threads, |options| {
+        WhisperContext::new_from_buffer_with_params(model, options)
+    })
+}
+
+fn transcribe_with(
+    input: &Path,
+    language: &str,
+    threads: i32,
+    init: impl FnOnce(WhisperContextParameters<'_>) -> Result<WhisperContext, whisper_rs::WhisperError>,
+) -> Result<Vec<Segment>, SttError> {
+    static LOGGING: std::sync::Once = std::sync::Once::new();
+    // Library logs can otherwise contain paths or recognized speech.
+    LOGGING.call_once(whisper_rs::install_logging_hooks);
     if language.contains('\0') || whisper_rs::get_lang_id(language).is_none() {
         return Err(SttError("지원하지 않는 음성 언어입니다."));
     }
     let audio = decode_file(input).map_err(|_| SttError("오디오를 읽지 못했습니다."))?;
     validate_input(audio.sample_rate, &audio.samples)?;
-    let model = model
-        .to_str()
-        .ok_or(SttError("모델 경로를 읽지 못했습니다."))?;
     let mut options = WhisperContextParameters::default();
     options.use_gpu(false);
-    let context = WhisperContext::new_with_params(model, options)
-        .map_err(|_| SttError("GGML 모델을 불러오지 못했습니다."))?;
+    let context = init(options).map_err(|_| SttError("GGML 모델을 불러오지 못했습니다."))?;
     let mut state = context
         .create_state()
         .map_err(|_| SttError("음성 인식 준비에 실패했습니다."))?;

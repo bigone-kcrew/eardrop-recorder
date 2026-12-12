@@ -7,8 +7,6 @@ publish = false
 
 [features]
 public-fixture-demo = ["dep:sha2"]
-local-preview = ["native-windows-gui/file-dialog", "native-windows-gui/textbox"]
-model-download-ui = ["dep:eardrop-model-experiment", "native-windows-gui/file-dialog"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -17,9 +15,10 @@ sha2 = { version = "0.10", optional = true }
 tempfile = "3"
 url = "2"
 eardrop-compat = { path = "../rust-core" }
-eardrop-model-experiment = { path = "../rust-model", optional = true }
+eardrop-model-experiment = { path = "../rust-model" }
 eardrop-process-experiment = { path = "../rust-process" }
+eardrop-whisper-experiment = { path = "../rust-stt" }
 eardrop-worker-experiment = { path = "../rust-worker" }
 
 [target.'cfg(windows)'.dependencies]
-native-windows-gui = { version = "=1.0.13", default-features = false, features = ["list-view", "frame", "combobox", "notice", "animation-timer"] }
+native-windows-gui = { version = "=1.0.13", default-features = false, features = ["list-view", "frame", "combobox", "notice", "animation-timer", "file-dialog", "textbox"] }
