@@ -1,5 +1,12 @@
 # 변경 기록
 
+## 0.1.0-preview.2
+
+- **New** · Whisper tiny와 Cohere Transcribe 2·Nano 중 한국어 전사 모델을 선택합니다.
+- **New** · 회의에 Nemotron-3-Diarization을 적용해 발언에 화자 번호를 표시합니다. 음성 메모·강연은 전사만 합니다.
+- **New** · Windows GUI와 Linux·Windows CLI에서 TXT, Markdown, CSV, JSON으로 저장합니다.
+- **Fix** · 44.1 kHz M4A에서 기존 입력 샘플 한도로 30분 전에 처리되던 문제를 완화했습니다.
+
 ## 0.1.0-preview.1
 
 ### Added
