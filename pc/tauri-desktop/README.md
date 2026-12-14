@@ -8,3 +8,5 @@ Tauri 2와 shadcn/ui로 구성한 Windows 독립 창입니다. 전사·화자 �
 - **기기 연결**에서 같은 폴더의 `eardrop-firmware.exe`를 실행합니다. 무선 수신은 별도 Rust 수신기를 사용합니다.
 
 빌드는 Windows에서 `npm ci` 후 `npm run tauri -- build --no-bundle -- --locked`로 실행합니다.
+
+[설치 화면과 HTML 결과 예시](설치안내.html)
