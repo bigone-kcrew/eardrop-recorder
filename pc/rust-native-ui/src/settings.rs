@@ -11,6 +11,8 @@ pub struct Settings {
     pub draft: Draft,
     pub output_dir: String,
     pub stt_model: String,
+    pub stt_device: String,
+    pub diar_device: String,
     pub meeting_diar: String,
     pub memo_diar: String,
     pub memo_style: String,
@@ -24,7 +26,8 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { draft: Draft::default(), output_dir: String::new(), stt_model: "small".into(),
+        Self { draft: Draft::default(), output_dir: String::new(), stt_model: "whisper-tiny".into(),
+            stt_device: "cpu".into(), diar_device: "cpu".into(),
             meeting_diar: "none".into(), memo_diar: "none".into(), memo_style: "memo".into(),
             llm_timeout: 180, ingest_port: 8443, copy_audio: true, auto_process: false,
             header_name: String::new(), header_value: String::new() }
@@ -36,8 +39,10 @@ impl Settings {
         if !(30..=600).contains(&self.llm_timeout) || self.ingest_port < 1024 {
             return Err(SettingsError("제한 시간은 30~600초, 수신 포트는 1024~65535여야 합니다."));
         }
-        if !["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"].contains(&self.stt_model.as_str())
-            || !["none", "nemotron"].contains(&self.meeting_diar.as_str())
+        if crate::local_preview::SpeechModel::from_id(&self.stt_model).is_none()
+            || self.stt_device.parse::<crate::device::Device>().is_err()
+            || self.diar_device.parse::<crate::device::Device>().is_err()
+            || crate::local_preview::Diarization::from_id(&self.meeting_diar).is_none()
             || !["none", "nemotron"].contains(&self.memo_diar.as_str())
             || !["memo", "lecture"].contains(&self.memo_style.as_str()) {
             return Err(SettingsError("지원하지 않는 설정값이 있어 저장하지 않았습니다."));
@@ -95,7 +100,11 @@ impl SettingsStore {
                 .map_err(|_| SettingsError("설정 파일 형식을 확인할 수 없어 저장을 중지했습니다."))?,
             None => Settings::default(),
         };
-        let data: Settings = data;
+        let mut data: Settings = data;
+        // The old settings screen could save base, although the UI only ran tiny.
+        if data.stt_model == "base" {
+            data.stt_model = "whisper-tiny".into();
+        }
         data.validate()?;
         Ok(Self { root: root.to_owned(), original, data })
     }

@@ -7,3 +7,5 @@ pub mod model_download;
 pub mod received;
 
 mod cohere;
+
+pub mod device;

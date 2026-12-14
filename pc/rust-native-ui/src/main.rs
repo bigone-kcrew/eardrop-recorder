@@ -9,7 +9,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     use eardrop_native_prototype::{worker_demo::Demo, llm_bridge::Connection, received::{self, Received}, settings::{default_root, SettingsStore}, state::{update_secret, Draft, Page, Provider}};
-    use eardrop_native_prototype::local_preview::{engine_directory, Options, SpeechModel};
+    use eardrop_native_prototype::device::Device;
+    use eardrop_native_prototype::local_preview::{engine_directory, Diarization, Options, SpeechModel};
     use eardrop_process_experiment::Mode;
     use native_windows_gui as nwg;
     use std::{cell::{Cell, RefCell}, rc::Rc, sync::mpsc, thread};
@@ -36,7 +37,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         preview_save: nwg::Button, preview_path: nwg::FileDialog, preview_format: nwg::ComboBox<String>,
         model_download: nwg::Button, model_cancel: nwg::Button, model_status: nwg::Label,
         local_model: nwg::ComboBox<String>, local_mode: nwg::ComboBox<String>,
-        local_diar: nwg::CheckBox, diar_download: nwg::Button,
+        local_diar: nwg::ComboBox<String>, diar_download: nwg::Button,
+        local_stt_device: nwg::TextInput, local_diar_device: nwg::TextInput,
         labels: Vec<nwg::Label>,
     }
     fn list_columns(list: &nwg::ListView) {
@@ -89,6 +91,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (text,y) in [("AI 공급자",48),("API 주소",88),("AI 모델",128),("API 키 (빈칸은 유지)",168),("인증 헤더 이름",208),("헤더 값 (빈칸은 유지)",248),("제한 시간(초)",288),("음성 인식 모델",328),("회의 화자 구분",368),("음성 메모 화자 구분",408),("출력 폴더",448)] {
         add_label(&ui.settings, text, (0,y), (175,28))?;
     }
+    add_label(&ui.home, "전사 장치", (0,467), (82,28))?;
+    add_label(&ui.home, "화자 구분 장치", (220,467), (112,28))?;
+    add_label(&ui.home, "cpu / cuda:0 / vulkan:0", (465,467), (275,28))?;
     add_label(&ui.settings, "기기 수신 포트", (0,488), (175,28))?;
     add_label(&ui.settings, "문서 형식", (558,408), (80,28))?;
     ui.labels = label_controls;
@@ -105,14 +110,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     nwg::ComboBox::builder().position((310,430)).size((140,120)).parent(&ui.home)
         .collection(["음성 메모", "강연", "회의"].map(String::from).to_vec())
         .selected_index(Some(0)).build(&mut ui.local_mode)?;
-    nwg::CheckBox::builder().position((460,430)).size((285,28)).text("회의 화자 구분 (Nemotron)").enabled(false)
-        .parent(&ui.home).build(&mut ui.local_diar)?;
-    nwg::Button::builder().text("수신 폴더 열기").position((0,468)).size((160,32)).parent(&ui.home).build(&mut ui.received_open)?;
-    nwg::Button::builder().text("선택 녹음 전사").enabled(false).position((170,468)).size((160,32)).parent(&ui.home).build(&mut ui.received_start)?;
+    nwg::ComboBox::builder().position((460,430)).size((285,120))
+        .collection(Diarization::ALL.map(|choice| choice.label().to_owned()).to_vec())
+        .selected_index(Some(0)).parent(&ui.home).build(&mut ui.local_diar)?;
+    ui.local_diar.set_enabled(false);
+    nwg::TextInput::builder().position((84,464)).size((125,28)).text("cpu")
+        .parent(&ui.home).build(&mut ui.local_stt_device)?;
+    nwg::TextInput::builder().position((334,464)).size((120,28)).text("cpu")
+        .parent(&ui.home).build(&mut ui.local_diar_device)?;
+    ui.local_diar_device.set_enabled(false);
+    nwg::Button::builder().text("수신 폴더 열기").position((0,505)).size((160,32)).parent(&ui.home).build(&mut ui.received_open)?;
+    nwg::Button::builder().text("선택 녹음 전사").enabled(false).position((170,505)).size((160,32)).parent(&ui.home).build(&mut ui.received_start)?;
     nwg::FileDialog::builder().title("녹음 수신 폴더 선택").action(nwg::FileDialogAction::OpenDirectory).build(&mut ui.received_folder)?;
-    nwg::Button::builder().text("합성 작업 시험").position((0,520)).size((160,34)).parent(&ui.home).build(&mut ui.demo_start)?;
-    nwg::Button::builder().text("시험 취소").position((170,520)).size((130,34)).parent(&ui.home).build(&mut ui.demo_cancel)?;
-    nwg::Label::builder().text("합성 작업 대기: 실제 녹음은 사용하지 않습니다.").position((310,525)).size((490,32)).parent(&ui.home).build(&mut ui.demo_status)?;
+    nwg::Button::builder().text("합성 작업 시험").position((350,505)).size((160,34)).parent(&ui.home).build(&mut ui.demo_start)?;
+    nwg::Button::builder().text("시험 취소").position((520,505)).size((130,34)).parent(&ui.home).build(&mut ui.demo_cancel)?;
+    nwg::Label::builder().text("합성 작업 대기: 실제 녹음은 사용하지 않습니다.").position((350,540)).size((490,23)).parent(&ui.home).build(&mut ui.demo_status)?;
     {
         nwg::Button::builder().text("파일 전사").position((0,560)).size((160,32)).parent(&ui.home).build(&mut ui.local_start)?;
         nwg::Button::builder().text("전사 취소").enabled(false).position((170,560)).size((130,32)).parent(&ui.home).build(&mut ui.local_cancel)?;
@@ -129,7 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         nwg::Button::builder().text("선택 모델 설치").position((0,520)).size((180,32)).parent(&ui.results).build(&mut ui.model_download)?;
         nwg::Button::builder().text("받기 취소").enabled(false).position((190,520)).size((130,32)).parent(&ui.results).build(&mut ui.model_cancel)?;
-        nwg::Button::builder().text("Nemotron 설치").position((585,520)).size((155,32))
+        nwg::Button::builder().text("화자 모델 설치").position((585,520)).size((155,32))
             .parent(&ui.results).build(&mut ui.diar_download)?;
         nwg::Label::builder().text("받은 녹음 탭에서 전사 모델을 고를 수 있습니다.").position((0,560)).size((800,30)).parent(&ui.results).build(&mut ui.model_status)?;
     }
@@ -138,13 +150,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collection(vec!["직접 지정", "EXAONE", "NVIDIA NIM", "OpenRouter"].into_iter().map(String::from).collect())
         .selected_index(Some(0)).build(&mut ui.provider)?;
     nwg::ComboBox::builder().position((180,324)).size((370,200)).parent(&ui.settings)
-        .collection(vec!["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"].into_iter().map(String::from).collect())
-        .selected_index(Some(2)).build(&mut ui.speech_model)?;
-    for (combo, y) in [(&mut ui.meeting_diar, 364), (&mut ui.memo_diar, 404)] {
-        nwg::ComboBox::builder().position((180,y)).size((370,100)).parent(&ui.settings)
-            .collection(vec![String::from("화자 구분 안 함"), String::from("Nemotron")])
-            .selected_index(Some(0)).build(combo)?;
-    }
+        .collection(SpeechModel::ALL.map(|m| m.label().to_owned()).to_vec())
+        .selected_index(Some(0)).build(&mut ui.speech_model)?;
+    nwg::ComboBox::builder().position((180,364)).size((370,120)).parent(&ui.settings)
+        .collection(Diarization::ALL.map(|choice| choice.label().to_owned()).to_vec())
+        .selected_index(Some(0)).build(&mut ui.meeting_diar)?;
+    nwg::ComboBox::builder().position((180,404)).size((370,100)).parent(&ui.settings)
+        .collection(vec![String::from("화자 구분 안 함")])
+        .selected_index(Some(0)).build(&mut ui.memo_diar)?;
     nwg::ComboBox::builder().position((640,404)).size((140,100)).parent(&ui.settings)
         .collection(vec![String::from("음성 메모"), String::from("강연")])
         .selected_index(Some(0)).build(&mut ui.memo_style)?;
@@ -206,9 +219,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.timeout.set_text(&store.data.llm_timeout.to_string());
                 ui.ingest_port.set_text(&store.data.ingest_port.to_string());
                 ui.output.set_text(&store.data.output_dir);
-                ui.speech_model.set_selection(["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"].iter().position(|v| *v == store.data.stt_model));
-                ui.meeting_diar.set_selection(Some(usize::from(store.data.meeting_diar == "nemotron")));
-                ui.memo_diar.set_selection(Some(usize::from(store.data.memo_diar == "nemotron")));
+                let index = SpeechModel::ALL.iter().position(|&m| Some(m) == SpeechModel::from_id(&store.data.stt_model)).unwrap_or_default();
+                ui.speech_model.set_selection(Some(index));
+                ui.local_model.set_selection(Some(index));
+                ui.local_stt_device.set_text(&store.data.stt_device);
+                ui.local_diar_device.set_text(&store.data.diar_device);
+                let diar_index = Diarization::ALL.iter().position(|choice| choice.id() == store.data.meeting_diar).unwrap_or_default();
+                ui.meeting_diar.set_selection(Some(diar_index));
+                ui.local_diar.set_selection(Some(diar_index));
+                ui.memo_diar.set_selection(Some(0));
                 ui.memo_style.set_selection(Some(usize::from(store.data.memo_style == "lecture")));
                 ui.copy_audio.set_check_state(if store.data.copy_audio { nwg::CheckBoxState::Checked } else { nwg::CheckBoxState::Unchecked });
                 ui.auto_process.set_check_state(if store.data.auto_process { nwg::CheckBoxState::Checked } else { nwg::CheckBoxState::Unchecked });
@@ -387,7 +406,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if closing.get() { return; }
                 let Some(dir) = model_dir.as_ref().cloned() else { return; };
                 let (model, label) = if handle == ui.diar_download.handle {
-                    (eardrop_model_experiment::Model::NemotronDiarizationQ8, "Nemotron-3-Diarization (107 MB)")
+                    match ui.local_diar.selection() {
+                        Some(1) => (eardrop_model_experiment::Model::NemotronDiarizationQ8, "Nemotron-3-Diarization (107 MB)"),
+                        Some(2) => (eardrop_model_experiment::Model::SherpaSegmentation, "sherpa-onnx 구간·화자 모델 (약 46 MB)"),
+                        _ => { nwg::modal_info_message(&ui.window, "화자 모델 설치", "받은 녹음에서 회의와 화자 모델을 먼저 고르세요."); return; }
+                    }
                 } else {
                     let selected = SpeechModel::ALL[ui.local_model.selection().unwrap_or_default()];
                     (selected.model(), selected.label())
@@ -481,10 +504,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Some(2) => Mode::Meeting,
                     _ => Mode::Memo,
                 };
+                let diarization = if matches!(mode, Mode::Meeting) {
+                    Diarization::ALL[ui.local_diar.selection().unwrap_or_default()]
+                } else { Diarization::None };
+                let stt = ui.local_stt_device.text().trim().parse::<Device>();
+                let diar = if diarization == Diarization::Nemotron { ui.local_diar_device.text().trim().parse::<Device>() } else { Ok(Device::Cpu) };
+                let (Ok(stt_device), Ok(diar_device)) = (stt, diar) else {
+                    nwg::modal_error_message(&ui.window, "장치 선택", "장치를 cpu, cuda:0, vulkan:0 형식으로 지정해 주세요.");
+                    return;
+                };
                 let options = Options {
                     model: SpeechModel::ALL[ui.local_model.selection().unwrap_or_default()],
                     mode,
-                    diarize: matches!(mode, Mode::Meeting) && ui.local_diar.check_state() == nwg::CheckBoxState::Checked,
+                    diarization,
+                    stt_device,
+                    diar_device,
                     engines: engine_directory().unwrap_or_default(),
                     title: audio.file_stem().and_then(|name| name.to_str()).unwrap_or("로컬 전사").to_owned(),
                     start_iso,
@@ -564,7 +598,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if handle == ui.save.handle {
                 let timeout = ui.timeout.text().trim().parse::<u16>();
                 let port = ui.ingest_port.text().trim().parse::<u16>();
-                let model = ui.speech_model.selection().and_then(|i| ["tiny", "base", "small", "medium", "large-v3", "large-v3-turbo"].get(i));
+                let model = ui.speech_model.selection().and_then(|i| SpeechModel::ALL.get(i));
+                let stt_device = ui.local_stt_device.text().trim().parse::<Device>();
+                let diar_device = ui.local_diar_device.text().trim().parse::<Device>();
+                let (Ok(stt_device), Ok(diar_device)) = (stt_device, diar_device) else {
+                    nwg::modal_error_message(&ui.window, "장치 선택", "받은 녹음 탭의 전사·화자 구분 장치를 확인해 주세요.");
+                    return;
+                };
                 let (Ok(timeout), Ok(port), Some(model)) = (timeout, port, model) else {
                     nwg::modal_error_message(&ui.window, "설정 저장", "제한 시간과 수신 포트에 숫자를 입력하고 모델을 선택해 주세요.");
                     return;
@@ -574,8 +614,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut d = state.borrow_mut();
                 d.url = ui.url.text(); d.model = ui.model.text();
                 update_secret(&mut d.key, ui.key.text(), ui.clear_key.check_state() == nwg::CheckBoxState::Checked);
-                store.data.output_dir = ui.output.text(); store.data.stt_model = (*model).into();
-                store.data.meeting_diar = if ui.meeting_diar.selection() == Some(1) { "nemotron" } else { "none" }.into();
+                store.data.output_dir = ui.output.text(); store.data.stt_model = model.id().into();
+                store.data.stt_device = stt_device.to_string();
+                store.data.diar_device = diar_device.to_string();
+                store.data.meeting_diar = Diarization::ALL[ui.meeting_diar.selection().unwrap_or_default()].id().into();
                 store.data.memo_diar = if ui.memo_diar.selection() == Some(1) { "nemotron" } else { "none" }.into();
                 store.data.memo_style = if ui.memo_style.selection() == Some(1) { "lecture" } else { "memo" }.into();
                 store.data.llm_timeout = timeout; store.data.ingest_port = port;
@@ -588,6 +630,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::mem::swap(&mut store.data.draft, &mut *d);
                 match result {
                     Ok(()) => {
+                        ui.local_model.set_selection(ui.speech_model.selection());
+                        ui.local_diar.set_selection(ui.meeting_diar.selection());
+                        ui.local_diar_device.set_enabled(ui.local_mode.selection() == Some(2) && store.data.meeting_diar == "nemotron");
                         ui.key.set_text(""); ui.header_value.set_text("");
                         ui.clear_key.set_check_state(nwg::CheckBoxState::Unchecked); ui.clear_header.set_check_state(nwg::CheckBoxState::Unchecked);
                         dirty.set(false);
@@ -608,6 +653,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }) {
                 ui.local_mode.set_selection(Some(if meeting { 2 } else { 0 }));
                 ui.local_diar.set_enabled(meeting);
+                ui.local_diar_device.set_enabled(meeting && ui.local_diar.selection() == Some(1));
             }
             ui.received_start.set_enabled(!closing.get() && ui.local_start.enabled() && received_catalog.borrow().is_some() && ui.home_list.selected_item().is_some());
         } else if event == nwg::Event::OnNotice && handle == ui.probe_notice.handle {
@@ -620,7 +666,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         } else if event == nwg::Event::OnComboxBoxSelection {
             if handle == ui.local_mode.handle {
-                ui.local_diar.set_enabled(ui.local_mode.selection() == Some(2));
+                let meeting = ui.local_mode.selection() == Some(2);
+                ui.local_diar.set_enabled(meeting);
+                ui.local_diar_device.set_enabled(meeting && ui.local_diar.selection() == Some(1));
+                return;
+            }
+            if handle == ui.local_diar.handle {
+                ui.local_diar_device.set_enabled(ui.local_mode.selection() == Some(2) && ui.local_diar.selection() == Some(1));
                 return;
             }
             if handle == ui.local_model.handle || handle == ui.preview_format.handle { return; }
