@@ -84,7 +84,7 @@ Whisper CPU 전사는 기존 whisper.cpp 경로를 확장한다. Whisper GPU는 
 
 - Whisper small·medium·large-v3-turbo·large-v3를 CPU 모델 목록과 설치에 연결했다. 네 모델의 SHA-256이 일치했고 공개 한국어 WAV와 같은 음원의 44.1 kHz AAC-LC M4A에서 각각 전사와 원본 보존을 확인했다. Whisper GPU와 Cohere는 CrispASR, Nemotron은 NeMo-Speech.cpp에 장치 선택을 전달한다.
 - Whisper·Cohere 전사와 Nemotron 화자 구분의 각 CUDA·Vulkan 지정에 대해, GPU가 없는 환경에서 오류로 종료하고 결과 파일을 만들지 않는 것을 확인했다.
-- sherpa-onnx CPU 옵션은 두 가중치 다운로드와 SHA-256 검증, 공개 한국어 음원의 화자 표기까지 확인했다. Community-1과 Sortformer 4spk는 비교 후보로 남아 있다.
+- sherpa-onnx CPU 옵션은 두 가중치 다운로드와 SHA-256 검증, 공개 한국어 음원의 화자 표기까지 확인했다. 약 30분의 한국어 회의에서 기본 클러스터링이 구간 250개와 화자 라벨 65개를 반환했다. 같은 파일의 기존 Nemotron 결과는 7개 라벨이었다. 정답 화자 구간이 없어 정확도를 비교할 수 없고, sherpa-onnx는 실험 옵션으로 유지한다. Community-1과 Sortformer 4spk는 비교 후보로 남아 있다.
 - 현재 GUI는 장치 식별자(`cpu`, `cuda:0`, `vulkan:0` 등)를 입력받는다. 실제 장치명 목록 표시는 별도 작업이다.
 - 합성 엔진으로 Whisper CUDA 전사와 Nemotron Vulkan 화자 구분의 인자 전달, 장치 번호 보정, 결과 병합을 확인했다. Windows 최종 후보는 [Actions 49273781705](https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/49273781705)에서 검증한다. 실제 GPU 가속과 장비별 속도·메모리 측정은 RTX 3050 및 5825U에서 묶어서 수행한다.
 

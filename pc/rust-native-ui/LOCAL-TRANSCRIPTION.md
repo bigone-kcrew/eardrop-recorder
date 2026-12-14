@@ -48,7 +48,7 @@ engines="$HOME/.local/share/eardrop-native/engines"
 받은 녹음 탭에 전사 장치와 화자 구분 장치를 따로 입력합니다. CLI의 대응 옵션은 `--stt-device`와 `--diar-device`입니다. 기본값은 `cpu`이며 장치 지정 형식은 `cuda:0`, `vulkan:0`입니다. GPU가 없거나 선택한 백엔드가 준비되지 않았으면 오류를 표시합니다.
 
 - 선택한 백엔드용 CrispASR을 `engines/crispasr-cuda/` 또는 `engines/crispasr-vulkan/`에 둡니다. Nemotron은 NeMo 패키지의 `bin` 내용을 `engines/nemo-speech-cuda/` 또는 `engines/nemo-speech-vulkan/`에 둡니다. 각 실행 파일 옆에 동봉 라이브러리를 유지합니다.
-- sherpa-onnx는 CPU를 사용합니다. [sherpa-onnx v2.0.4 CPU 배포](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)의 `sherpa-onnx-offline-speaker-diarization` 실행 파일과 필요한 라이브러리를 `engines/sherpa-onnx-offline-speaker-diarization/`에 둡니다. 설치할 때 두 가중치를 내려받아 검증합니다. [세그먼트 모델 원본 배포](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models) · [3D-Speaker 변환 배포](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
+- sherpa-onnx는 실험용 CPU 옵션입니다. 긴 회의에서 화자 수를 지나치게 많이 추정할 수 있으므로 실제 인원과 비교하고, 기본 회의 처리에는 Nemotron을 사용하세요. [sherpa-onnx v2.0.4 CPU 배포](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4)의 `sherpa-onnx-offline-speaker-diarization` 실행 파일과 필요한 라이브러리를 `engines/sherpa-onnx-offline-speaker-diarization/`에 둡니다. 설치할 때 두 가중치를 내려받아 검증합니다. [세그먼트 모델 원본 배포](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models) · [3D-Speaker 변환 배포](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models)
 - GPU 기능은 시험 경로입니다. RTX 3050 CUDA 및 5825U Vulkan의 가속·메모리는 실장비에서 확인해야 합니다.
 
 ```bash
