@@ -199,7 +199,13 @@ impl Engine for LocalEngine {
 }
 
 fn engine_path(dir: &Path, name: &str) -> PathBuf {
-    dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+    let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let isolated = dir.join(name).join(&filename);
+    if isolated.is_file() {
+        isolated
+    } else {
+        dir.join(filename)
+    }
 }
 
 pub fn engine_directory() -> io::Result<PathBuf> {

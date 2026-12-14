@@ -2,7 +2,7 @@
 
 Windows 앱의 **받은 녹음**에서 한국어 전사 모델과 문서 종류를 고릅니다. **결과 → 선택 모델 설치**로 Whisper tiny 또는 Cohere 모델을 설치합니다. 회의에서 화자를 나누려면 **Nemotron 설치** 후 **회의 화자 구분**을 켭니다. 파일 전사와 수신 목록의 선택 녹음 전사에서 같은 옵션을 씁니다.
 
-**결과**에서 TXT, Markdown, CSV, JSON을 선택해 새 파일에 저장합니다. Markdown은 음성 메모, 강연 또는 회의에 맞춘 문서입니다. CSV에는 발언 시각과 텍스트가 들어가며 회의에서는 화자 필드도 들어갑니다. JSON에는 문서 유형, 발언 구간, 텍스트와 화자 번호가 들어갑니다. 자동 요약이나 결정사항을 생성하려면 별도의 요약 기능이 필요합니다.
+**결과**에서 TXT, Markdown, CSV, JSON을 선택해 새 파일에 저장합니다. Markdown은 음성 메모, 강연 또는 회의에 맞춘 문서입니다. CSV에는 발언 시각과 텍스트가 들어가며 회의에서는 화자 필드도 들어갑니다. JSON에는 문서 유형, 발언 구간, 텍스트와 화자 번호가 들어갑니다. 현재 결과는 전사 기반입니다. AI 요약과 결정사항 자동 추출은 준비 중입니다.
 
 ## 엔진 준비
 
@@ -10,7 +10,7 @@ Whisper tiny는 앱에 들어 있는 엔진으로 실행합니다. Cohere와 Nem
 
 - [CrispASR v0.8.59](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.59) CPU 패키지의 `crispasr` 또는 `crispasr.exe`는 두 Cohere 모델에 사용합니다.
 - [NeMo-Speech.cpp v0.3.1](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.3.1) CPU 패키지의 `nemo-speech` 또는 `nemo-speech.exe`는 Nemotron 화자 구분에 사용합니다.
-- Windows GUI는 앱 파일 옆 `engines` 폴더에서 두 실행 파일을 찾습니다. 압축에 라이브러리나 `bin` 디렉터리가 있으면 함께 배치합니다. Linux CLI에서는 `--engines`로 위치를 지정할 수 있습니다.
+- Windows에서는 CrispASR의 실행 파일과 함께 제공된 DLL을 앱 파일 옆 `engines/crispasr/`에, NeMo-Speech.cpp의 `bin` 폴더 내용은 `engines/nemo-speech/`에 둡니다. 두 엔진의 DLL을 섞지 마세요. Linux에서도 `--engines`로 지정한 폴더 아래 각 엔진을 따로 두거나 실행 파일을 직접 배치할 수 있습니다.
 - 모델 설치는 인터넷을 사용하며 다운로드한 파일을 SHA-256으로 검증합니다. 전사와 화자 구분은 로컬 오디오를 사용합니다.
 
 | 모델 | 설치 이름 | 다운로드 |

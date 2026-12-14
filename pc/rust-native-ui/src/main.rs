@@ -589,6 +589,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 state.borrow_mut().page = page;
             }
         } else if event == nwg::Event::OnListViewItemChanged && handle == ui.home_list.handle {
+            if let Some(meeting) = received_catalog.borrow().as_ref().and_then(|(_, rows)| {
+                rows.get(ui.home_list.selected_item()?).map(|row| row.mode == "meeting")
+            }) {
+                ui.local_mode.set_selection(Some(if meeting { 2 } else { 0 }));
+                ui.local_diar.set_enabled(meeting);
+            }
             ui.received_start.set_enabled(!closing.get() && ui.local_start.enabled() && received_catalog.borrow().is_some() && ui.home_list.selected_item().is_some());
         } else if event == nwg::Event::OnNotice && handle == ui.probe_notice.handle {
             probe_running.set(false); ui.probe.set_enabled(true); ui.save.set_enabled(true);
