@@ -125,17 +125,20 @@ function App() {
         </TabsList>
       </div>
     </header>
-    <main className="mx-auto max-w-6xl space-y-4 px-5 py-6">
+    <main className="mx-auto w-full max-w-6xl space-y-4 px-5 py-6">
       <div role="status" aria-live="polite">{notice || worker.error ? <p className="rounded-lg border bg-card p-3 text-sm">{notice || worker.error}</p> : null}</div>
       <TabsContent value="inbox" className="space-y-4">
         <h1 className="text-xl font-bold">받은 녹음</h1>
         <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
           <Card>
             <CardHeader><CardTitle>녹음 처리</CardTitle><CardDescription>WAV·M4A 파일을 열거나 받은 녹음에서 선택합니다.</CardDescription></CardHeader>
-            <CardContent className="flex flex-wrap gap-2">
+            <CardContent className="space-y-4">
+              <label className="grid max-w-xs gap-1 text-sm">파일 문서 형식<select value={mode} onChange={(e) => setMode(e.target.value)}><option value="memo">음성 메모</option><option value="lecture">강연</option><option value="meeting">회의</option></select></label>
+              <div className="flex flex-wrap gap-2">
               <Button onClick={() => void start()} disabled={active || downloading}>파일 전사</Button>
               <Button variant="outline" onClick={() => void chooseInbox()}>수신 폴더 열기</Button>
               <Button variant="outline" onClick={() => void action(() => invoke("cancel", { download: false }))} disabled={!active}>취소</Button>
+              </div>
             </CardContent>
           </Card>
           <Card>
@@ -184,7 +187,6 @@ function App() {
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-sm">전사 모델<select value={model} onChange={(e) => setModel(e.target.value as ModelId)}>{Object.entries(models).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-              <label className="grid gap-1 text-sm">파일 문서 형식<select value={mode} onChange={(e) => setMode(e.target.value)}><option value="memo">음성 메모</option><option value="lecture">강연</option><option value="meeting">회의</option></select></label>
               <label className="grid gap-1 text-sm">회의 화자 구분<select value={diarization} onChange={(e) => setDiarization(e.target.value)}><option value="none">사용 안 함</option><option value="nemotron">Nemotron</option><option value="sherpa-3dspeaker">sherpa-onnx + 3D-Speaker</option></select></label>
               <label className="grid gap-1 text-sm">전사 장치<input type="text" value={sttDevice} onChange={(e) => setSttDevice(e.target.value)} /></label>
               <label className="grid gap-1 text-sm">화자 구분 장치<input type="text" value={diarDevice} onChange={(e) => setDiarDevice(e.target.value)} /></label>

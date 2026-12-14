@@ -31,9 +31,9 @@ jobs:
           toolchain: '1.100.1'
       - run: npm ci
       - name: Build Tauri Windows application
-        run: npm run tauri -- build --no-bundle
+        run: npm run tauri -- build --no-bundle -- --locked
       - name: Test the HTML export
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - name: Verify WebView2 loads the shadcn frontend and calls Rust
         run: |
           $exe = 'src-tauri/target/release/eardrop-desktop.exe'
