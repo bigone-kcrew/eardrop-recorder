@@ -212,6 +212,118 @@ pub fn diarize_on_device(
     parse_output(&output)
 }
 
+/// Run sherpa-onnx's pinned CPU CLI and parse its timestamped speaker rows.
+pub fn sherpa_diarize(
+    engine: &Path,
+    segmentation: &Path,
+    embedding: &Path,
+    wav: &Path,
+    cancel: &AtomicBool,
+) -> Result<Vec<Turn>, DiarError> {
+    let engine = regular(engine, "sherpa-onnx 실행 파일을 찾지 못했습니다.")?;
+    let segmentation = regular(segmentation, "sherpa-onnx 구간 모델을 찾지 못했습니다.")?;
+    let embedding = regular(embedding, "sherpa-onnx 화자 모델을 찾지 못했습니다.")?;
+    let wav = regular(wav, "음성 파일을 찾지 못했습니다.")?;
+    let mut command = Command::new(&engine);
+    command.env_clear().current_dir(
+        engine
+            .parent()
+            .ok_or(DiarError("sherpa-onnx 실행 경로가 올바르지 않습니다."))?,
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", root);
+        }
+    }
+    command.args([
+        "--segmentation.provider=cpu",
+        "--embedding.provider=cpu",
+        "--segmentation.num-threads=4",
+        "--embedding.num-threads=4",
+    ]);
+    for (prefix, path) in [
+        ("--segmentation.pyannote-model=", segmentation),
+        ("--embedding.model=", embedding),
+    ] {
+        let mut argument = std::ffi::OsString::from(prefix);
+        argument.push(path);
+        command.arg(argument);
+    }
+    command.arg(wav);
+    parse_sherpa_output(&run_process(command, Duration::from_secs(3600), cancel)?)
+}
+
+fn parse_sherpa_output(bytes: &[u8]) -> Result<Vec<Turn>, DiarError> {
+    let error = DiarError("sherpa-onnx 화자 구간을 읽지 못했습니다.");
+    let text = std::str::from_utf8(bytes)
+        .map_err(|_| DiarError("sherpa-onnx 출력 인코딩을 읽지 못했습니다."))?;
+    let mut lines = text.lines().skip_while(|line| line.trim() != "Started");
+    lines
+        .next()
+        .ok_or(DiarError("sherpa-onnx 출력에 시작 표시가 없습니다."))?;
+    let mut turns = Vec::new();
+    for line in lines.filter(|line| !line.trim().is_empty()) {
+        let mut fields = line.split_whitespace();
+        let start: f64 = fields
+            .next()
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| DiarError(error.0))?;
+        let separator = fields.next();
+        let end: f64 = fields
+            .next()
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| DiarError(error.0))?;
+        let speaker = fields
+            .next()
+            .and_then(|v| v.strip_prefix("speaker_"))
+            .and_then(|v| v.parse().ok())
+            .ok_or_else(|| DiarError(error.0))?;
+        if separator != Some("--")
+            || !start.is_finite()
+            || !end.is_finite()
+            || start < 0.0
+            || end <= start
+        {
+            return Err(error);
+        }
+        turns.push(Turn {
+            start,
+            end,
+            speaker,
+        });
+    }
+    Ok(turns)
+}
+
+#[cfg(test)]
+#[test]
+fn sherpa_parser_accepts_speaker_ids_above_nemotron_limit() {
+    let turns = parse_sherpa_output(
+        b"config
+Started
+0.100 -- 2.500 speaker_11
+",
+    )
+    .unwrap();
+    assert_eq!(
+        turns[0],
+        Turn {
+            start: 0.1,
+            end: 2.5,
+            speaker: 11
+        }
+    );
+    assert!(parse_sherpa_output(
+        b"Started
+NaN -- 2.500 speaker_11
+"
+    )
+    .is_err());
+}
+
 #[cfg(test)]
 mod process_tests {
     use super::*;

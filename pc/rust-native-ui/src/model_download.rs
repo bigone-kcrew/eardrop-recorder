@@ -38,7 +38,13 @@ impl Default for Manager {
 }
 impl Manager {
     pub fn start(&mut self, model: Model, dir: PathBuf) -> bool {
-        self.start_with(move |cancel| download(model, &dir, cancel))
+        self.start_with(move |cancel| {
+            download(model, &dir, cancel)?;
+            if matches!(model, Model::SherpaSegmentation) {
+                download(Model::SherpaEmbedding, &dir, cancel)?;
+            }
+            Ok(())
+        })
     }
     fn start_with<F>(&mut self, operation: F) -> bool
     where

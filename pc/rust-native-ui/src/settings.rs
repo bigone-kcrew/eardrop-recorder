@@ -42,7 +42,7 @@ impl Settings {
         if crate::local_preview::SpeechModel::from_id(&self.stt_model).is_none()
             || self.stt_device.parse::<crate::device::Device>().is_err()
             || self.diar_device.parse::<crate::device::Device>().is_err()
-            || !["none", "nemotron"].contains(&self.meeting_diar.as_str())
+            || crate::local_preview::Diarization::from_id(&self.meeting_diar).is_none()
             || !["none", "nemotron"].contains(&self.memo_diar.as_str())
             || !["memo", "lecture"].contains(&self.memo_style.as_str()) {
             return Err(SettingsError("지원하지 않는 설정값이 있어 저장하지 않았습니다."));

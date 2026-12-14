@@ -4,7 +4,7 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use eardrop_native_prototype::{worker_demo::Demo, llm_bridge::Connection, received::{self, Received}, settings::{default_root, SettingsStore}, state::{update_secret, Draft, Page, Provider}};
     use eardrop_native_prototype::device::Device;
-    use eardrop_native_prototype::local_preview::{engine_directory, Options, SpeechModel};
+    use eardrop_native_prototype::local_preview::{engine_directory, Diarization, Options, SpeechModel};
     use eardrop_process_experiment::Mode;
     use native_windows_gui as nwg;
     use std::{cell::{Cell, RefCell}, rc::Rc, sync::mpsc, thread};
@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         preview_save: nwg::Button, preview_path: nwg::FileDialog, preview_format: nwg::ComboBox<String>,
         model_download: nwg::Button, model_cancel: nwg::Button, model_status: nwg::Label,
         local_model: nwg::ComboBox<String>, local_mode: nwg::ComboBox<String>,
-        local_diar: nwg::CheckBox, diar_download: nwg::Button,
+        local_diar: nwg::ComboBox<String>, diar_download: nwg::Button,
         local_stt_device: nwg::TextInput, local_diar_device: nwg::TextInput,
         labels: Vec<nwg::Label>,
     }
@@ -102,8 +102,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     nwg::ComboBox::builder().position((310,430)).size((140,120)).parent(&ui.home)
         .collection(["음성 메모", "강연", "회의"].map(String::from).to_vec())
         .selected_index(Some(0)).build(&mut ui.local_mode)?;
-    nwg::CheckBox::builder().position((460,430)).size((285,28)).text("회의 화자 구분 (Nemotron)").enabled(false)
-        .parent(&ui.home).build(&mut ui.local_diar)?;
+    nwg::ComboBox::builder().position((460,430)).size((285,120))
+        .collection(Diarization::ALL.map(|choice| choice.label().to_owned()).to_vec())
+        .selected_index(Some(0)).parent(&ui.home).build(&mut ui.local_diar)?;
+    ui.local_diar.set_enabled(false);
     nwg::TextInput::builder().position((84,464)).size((125,28)).text("cpu")
         .parent(&ui.home).build(&mut ui.local_stt_device)?;
     nwg::TextInput::builder().position((334,464)).size((120,28)).text("cpu")
@@ -131,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         nwg::Button::builder().text("선택 모델 설치").position((0,520)).size((180,32)).parent(&ui.results).build(&mut ui.model_download)?;
         nwg::Button::builder().text("받기 취소").enabled(false).position((190,520)).size((130,32)).parent(&ui.results).build(&mut ui.model_cancel)?;
-        nwg::Button::builder().text("Nemotron 설치").position((585,520)).size((155,32))
+        nwg::Button::builder().text("화자 모델 설치").position((585,520)).size((155,32))
             .parent(&ui.results).build(&mut ui.diar_download)?;
         nwg::Label::builder().text("받은 녹음 탭에서 전사 모델을 고를 수 있습니다.").position((0,560)).size((800,30)).parent(&ui.results).build(&mut ui.model_status)?;
     }
@@ -142,11 +144,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     nwg::ComboBox::builder().position((180,324)).size((370,200)).parent(&ui.settings)
         .collection(SpeechModel::ALL.map(|m| m.label().to_owned()).to_vec())
         .selected_index(Some(0)).build(&mut ui.speech_model)?;
-    for (combo, y) in [(&mut ui.meeting_diar, 364), (&mut ui.memo_diar, 404)] {
-        nwg::ComboBox::builder().position((180,y)).size((370,100)).parent(&ui.settings)
-            .collection(vec![String::from("화자 구분 안 함"), String::from("Nemotron")])
-            .selected_index(Some(0)).build(combo)?;
-    }
+    nwg::ComboBox::builder().position((180,364)).size((370,120)).parent(&ui.settings)
+        .collection(Diarization::ALL.map(|choice| choice.label().to_owned()).to_vec())
+        .selected_index(Some(0)).build(&mut ui.meeting_diar)?;
+    nwg::ComboBox::builder().position((180,404)).size((370,100)).parent(&ui.settings)
+        .collection(vec![String::from("화자 구분 안 함")])
+        .selected_index(Some(0)).build(&mut ui.memo_diar)?;
     nwg::ComboBox::builder().position((640,404)).size((140,100)).parent(&ui.settings)
         .collection(vec![String::from("음성 메모"), String::from("강연")])
         .selected_index(Some(0)).build(&mut ui.memo_style)?;
@@ -213,9 +216,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.local_model.set_selection(Some(index));
                 ui.local_stt_device.set_text(&store.data.stt_device);
                 ui.local_diar_device.set_text(&store.data.diar_device);
-                if store.data.meeting_diar == "nemotron" { ui.local_diar.set_check_state(nwg::CheckBoxState::Checked); }
-                ui.meeting_diar.set_selection(Some(usize::from(store.data.meeting_diar == "nemotron")));
-                ui.memo_diar.set_selection(Some(usize::from(store.data.memo_diar == "nemotron")));
+                let diar_index = Diarization::ALL.iter().position(|choice| choice.id() == store.data.meeting_diar).unwrap_or_default();
+                ui.meeting_diar.set_selection(Some(diar_index));
+                ui.local_diar.set_selection(Some(diar_index));
+                ui.memo_diar.set_selection(Some(0));
                 ui.memo_style.set_selection(Some(usize::from(store.data.memo_style == "lecture")));
                 ui.copy_audio.set_check_state(if store.data.copy_audio { nwg::CheckBoxState::Checked } else { nwg::CheckBoxState::Unchecked });
                 ui.auto_process.set_check_state(if store.data.auto_process { nwg::CheckBoxState::Checked } else { nwg::CheckBoxState::Unchecked });
@@ -384,16 +388,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.demo_status.set_text(label);
             }
         } else if event == nwg::Event::OnButtonClick {
-            if handle == ui.local_diar.handle {
-                ui.local_diar_device.set_enabled(ui.local_mode.selection() == Some(2)
-                    && ui.local_diar.check_state() == nwg::CheckBoxState::Checked);
-                return;
-            }
             if handle == ui.model_download.handle || handle == ui.diar_download.handle {
                 if closing.get() { return; }
                 let Some(dir) = model_dir.as_ref().cloned() else { return; };
                 let (model, label) = if handle == ui.diar_download.handle {
-                    (eardrop_model_experiment::Model::NemotronDiarizationQ8, "Nemotron-3-Diarization (107 MB)")
+                    match ui.local_diar.selection() {
+                        Some(1) => (eardrop_model_experiment::Model::NemotronDiarizationQ8, "Nemotron-3-Diarization (107 MB)"),
+                        Some(2) => (eardrop_model_experiment::Model::SherpaSegmentation, "sherpa-onnx 구간·화자 모델 (약 46 MB)"),
+                        _ => { nwg::modal_info_message(&ui.window, "화자 모델 설치", "받은 녹음에서 회의와 화자 모델을 먼저 고르세요."); return; }
+                    }
                 } else {
                     let selected = SpeechModel::ALL[ui.local_model.selection().unwrap_or_default()];
                     (selected.model(), selected.label())
@@ -487,9 +490,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Some(2) => Mode::Meeting,
                     _ => Mode::Memo,
                 };
-                let diarize = matches!(mode, Mode::Meeting) && ui.local_diar.check_state() == nwg::CheckBoxState::Checked;
+                let diarization = if matches!(mode, Mode::Meeting) {
+                    Diarization::ALL[ui.local_diar.selection().unwrap_or_default()]
+                } else { Diarization::None };
                 let stt = ui.local_stt_device.text().trim().parse::<Device>();
-                let diar = if diarize { ui.local_diar_device.text().trim().parse::<Device>() } else { Ok(Device::Cpu) };
+                let diar = if diarization == Diarization::Nemotron { ui.local_diar_device.text().trim().parse::<Device>() } else { Ok(Device::Cpu) };
                 let (Ok(stt_device), Ok(diar_device)) = (stt, diar) else {
                     nwg::modal_error_message(&ui.window, "장치 선택", "장치를 cpu, cuda:0, vulkan:0 형식으로 지정해 주세요.");
                     return;
@@ -497,7 +502,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let options = Options {
                     model: SpeechModel::ALL[ui.local_model.selection().unwrap_or_default()],
                     mode,
-                    diarize,
+                    diarization,
                     stt_device,
                     diar_device,
                     engines: engine_directory().unwrap_or_default(),
@@ -598,7 +603,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 store.data.output_dir = ui.output.text(); store.data.stt_model = model.id().into();
                 store.data.stt_device = stt_device.to_string();
                 store.data.diar_device = diar_device.to_string();
-                store.data.meeting_diar = if ui.meeting_diar.selection() == Some(1) { "nemotron" } else { "none" }.into();
+                store.data.meeting_diar = Diarization::ALL[ui.meeting_diar.selection().unwrap_or_default()].id().into();
                 store.data.memo_diar = if ui.memo_diar.selection() == Some(1) { "nemotron" } else { "none" }.into();
                 store.data.memo_style = if ui.memo_style.selection() == Some(1) { "lecture" } else { "memo" }.into();
                 store.data.llm_timeout = timeout; store.data.ingest_port = port;
@@ -612,9 +617,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 match result {
                     Ok(()) => {
                         ui.local_model.set_selection(ui.speech_model.selection());
-                        ui.local_diar.set_check_state(if store.data.meeting_diar == "nemotron" {
-                            nwg::CheckBoxState::Checked
-                        } else { nwg::CheckBoxState::Unchecked });
+                        ui.local_diar.set_selection(ui.meeting_diar.selection());
                         ui.local_diar_device.set_enabled(ui.local_mode.selection() == Some(2) && store.data.meeting_diar == "nemotron");
                         ui.key.set_text(""); ui.header_value.set_text("");
                         ui.clear_key.set_check_state(nwg::CheckBoxState::Unchecked); ui.clear_header.set_check_state(nwg::CheckBoxState::Unchecked);
@@ -636,7 +639,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }) {
                 ui.local_mode.set_selection(Some(if meeting { 2 } else { 0 }));
                 ui.local_diar.set_enabled(meeting);
-                ui.local_diar_device.set_enabled(meeting && ui.local_diar.check_state() == nwg::CheckBoxState::Checked);
+                ui.local_diar_device.set_enabled(meeting && ui.local_diar.selection() == Some(1));
             }
             ui.received_start.set_enabled(!closing.get() && ui.local_start.enabled() && received_catalog.borrow().is_some() && ui.home_list.selected_item().is_some());
         } else if event == nwg::Event::OnNotice && handle == ui.probe_notice.handle {
@@ -651,7 +654,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if handle == ui.local_mode.handle {
                 let meeting = ui.local_mode.selection() == Some(2);
                 ui.local_diar.set_enabled(meeting);
-                ui.local_diar_device.set_enabled(meeting && ui.local_diar.check_state() == nwg::CheckBoxState::Checked);
+                ui.local_diar_device.set_enabled(meeting && ui.local_diar.selection() == Some(1));
+                return;
+            }
+            if handle == ui.local_diar.handle {
+                ui.local_diar_device.set_enabled(ui.local_mode.selection() == Some(2) && ui.local_diar.selection() == Some(1));
                 return;
             }
             if handle == ui.local_model.handle || handle == ui.preview_format.handle { return; }

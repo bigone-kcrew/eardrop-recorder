@@ -10,10 +10,7 @@ use eardrop_worker_experiment::{Job, Stage, Worker};
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
-    sync::{
-        atomic::AtomicBool,
-        Arc, Mutex,
-    },
+    sync::{atomic::AtomicBool, Arc, Mutex},
     time::Duration,
 };
 
@@ -116,10 +113,42 @@ impl SpeechModel {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Diarization {
+    #[default]
+    None,
+    Nemotron,
+    Sherpa,
+}
+
+impl Diarization {
+    pub const ALL: [Self; 3] = [Self::None, Self::Nemotron, Self::Sherpa];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Nemotron => "nemotron",
+            Self::Sherpa => "sherpa-3dspeaker",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "화자 구분 끔",
+            Self::Nemotron => "Nemotron",
+            Self::Sherpa => "sherpa-onnx + 3D-Speaker",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|choice| choice.id() == id)
+    }
+}
+
 pub struct Options {
     pub model: SpeechModel,
     pub mode: Mode,
-    pub diarize: bool,
+    pub diarization: Diarization,
     pub stt_device: Device,
     pub diar_device: Device,
     pub engines: PathBuf,
@@ -153,8 +182,11 @@ impl LocalEngine {
                 .map_err(|error| match error {
                     eardrop_model_experiment::Error::Missing => match model {
                         Model::NemotronDiarizationQ8 => "Nemotron 모델을 먼저 설치해 주세요.",
+                        Model::SherpaSegmentation | Model::SherpaEmbedding => {
+                            "안내에 따라 sherpa-onnx 모델 두 파일을 준비해 주세요."
+                        }
                         _ => "음성 인식 모델을 먼저 설치해 주세요.",
-                    }
+                    },
                     _ => "모델 파일 검사에 실패했습니다. 설치된 파일과 SHA-256을 확인해 주세요.",
                 }),
         )
@@ -172,7 +204,7 @@ impl Engine for LocalEngine {
                 &model,
                 audio.path(),
                 &self.language,
-                self.options.diarize,
+                self.options.diarization != Diarization::None,
                 choice.is_whisper(),
                 self.options.stt_device,
                 cancel,
@@ -199,34 +231,56 @@ impl Engine for LocalEngine {
         .map_err(|_| ())
     }
     fn diarize(&self, input: &Path, cancel: &AtomicBool) -> Result<Vec<Turn>, ()> {
-        let model = self.model_path(Model::NemotronDiarizationQ8, cancel)?;
         let audio = self.report(cohere::prepare_audio(input, PREVIEW_LIMITS, cancel))?;
+        let wav = audio.path().join("audio.wav");
         let device = self.options.diar_device;
-        let engine = engine_path(&self.options.engines, "nemo-speech", device);
-        if device != Device::Cpu {
-            let output = self.report(cohere::probe_engine(
-                &engine,
-                audio.path(),
-                &["doctor", "--json"],
-                cancel,
-            ))?;
-            if !device.in_nemo_diagnostics(&output) {
-                return self.report(Err("NeMo에서 선택한 GPU를 찾지 못했습니다. 엔진과 드라이버를 확인하거나 CPU로 다시 시도하세요."));
+        let turns = match self.options.diarization {
+            Diarization::None => return Ok(Vec::new()),
+            Diarization::Sherpa => {
+                let segmentation = self.model_path(Model::SherpaSegmentation, cancel)?;
+                let embedding = self.model_path(Model::SherpaEmbedding, cancel)?;
+                eardrop_diar_experiment::sherpa_diarize(
+                    &engine_path(
+                        &self.options.engines,
+                        "sherpa-onnx-offline-speaker-diarization",
+                        Device::Cpu,
+                    ),
+                    &segmentation,
+                    &embedding,
+                    &wav,
+                    cancel,
+                )
             }
-        }
-        self.report(
-            eardrop_diar_experiment::diarize_on_device(
-                &engine,
-                &model,
-                &audio.path().join("audio.wav"),
-                &device.to_string(),
-                Duration::from_secs(3600),
-                cancel,
-            )
-            .map_err(|_| {
-                "Nemotron 화자 구분에 실패했습니다. NeMo-Speech.cpp 설치를 확인해 주세요."
-            }),
-        )
+            Diarization::Nemotron => {
+                let model = self.model_path(Model::NemotronDiarizationQ8, cancel)?;
+                let engine = engine_path(&self.options.engines, "nemo-speech", device);
+                if device != Device::Cpu {
+                    let output = self.report(cohere::probe_engine(
+                        &engine,
+                        audio.path(),
+                        &["doctor", "--json"],
+                        cancel,
+                    ))?;
+                    if !device.in_nemo_diagnostics(&output) {
+                        return self.report(Err("NeMo에서 선택한 GPU를 찾지 못했습니다. 엔진과 드라이버를 확인하거나 CPU로 다시 시도하세요."));
+                    }
+                }
+                eardrop_diar_experiment::diarize_on_device(
+                    &engine,
+                    &model,
+                    &wav,
+                    &device.to_string(),
+                    Duration::from_secs(3600),
+                    cancel,
+                )
+            }
+        };
+        self.report(turns.map_err(|_| match self.options.diarization {
+            Diarization::Sherpa => {
+                "sherpa-onnx 화자 구분에 실패했습니다. 실행 파일과 모델을 확인해 주세요."
+            }
+            _ => "Nemotron 화자 구분에 실패했습니다. NeMo-Speech.cpp와 실행 장치를 확인해 주세요.",
+        }))
         .map(|turns| {
             turns
                 .into_iter()
@@ -293,7 +347,7 @@ impl LocalPreview {
             Options {
                 model: SpeechModel::Whisper,
                 mode: Mode::Memo,
-                diarize: false,
+                diarization: Diarization::None,
                 stt_device: Device::Cpu,
                 diar_device: Device::Cpu,
                 engines: PathBuf::new(),
@@ -329,14 +383,14 @@ impl LocalPreview {
         if !matches!(language, "ko" | "en") {
             return Err("지원하지 않는 언어입니다.");
         }
-        if !options.diarize && options.diar_device != Device::Cpu {
-            return Err("화자 구분을 켠 뒤 화자 구분 GPU를 선택해 주세요.");
+        if options.diarization != Diarization::Nemotron && options.diar_device != Device::Cpu {
+            return Err("화자 구분 GPU는 Nemotron에서 선택할 수 있습니다.");
         }
         self.worker.take();
         *self.model_error.lock().unwrap() = None;
         let Options {
             mode,
-            diarize,
+            diarization,
             duration_s,
             ..
         } = options;
@@ -356,7 +410,7 @@ impl LocalPreview {
                 duration_s,
                 markers: vec![],
                 mode,
-                diarize,
+                diarize: diarization != Diarization::None,
             })
             .map_err(|_| "작업을 시작하지 못했습니다.")?;
         self.worker = Some(worker);

@@ -27,6 +27,8 @@ pub enum Model {
     CohereTranscribe2,
     CohereTranscribe2Nano,
     NemotronDiarizationQ8,
+    SherpaSegmentation,
+    SherpaEmbedding,
 }
 struct Spec {
     name: &'static str,
@@ -100,6 +102,18 @@ impl Model {
       url: "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q4_k.gguf",
       size: 283641920,
       sha256: "8371a9b6f043166d2775094de78bf070f949959abb5739be247c5300b8deb3b6",
+  },
+  Self::SherpaSegmentation => Spec {
+      name: "sherpa-segmentation-3.0.onnx",
+      url: "https://huggingface.co/NilEneb/DiakonieWhisper-models/resolve/df14752bbeb208283bf79faf198c89008445ecb1/sherpa-onnx-pyannote-segmentation-3-0.onnx",
+      size: 5992913,
+      sha256: "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
+  },
+  Self::SherpaEmbedding => Spec {
+      name: "sherpa-eres2net.onnx",
+      url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+      size: 39593762,
+      sha256: "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498",
   },
   Self::NemotronDiarizationQ8 => Spec {name:"nemotron3-diarization-q8.gguf",url:"https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/main/Nemotron-3-Diarization.q8_0.gguf",size:107012128,sha256:"08456d9e22cd9a323c0364d98375f3746d6e68507ebb705cd46438c534c7a3a1"},
  }
@@ -355,7 +369,7 @@ mod tests {
         let data = b"test model";
         let spec = Spec {
             name: "test.bin",
-            url: "",
+            url: "https://huggingface.co/NilEneb/DiakonieWhisper-models/resolve/df14752bbeb208283bf79faf198c89008445ecb1/sherpa-onnx-pyannote-segmentation-3-0.onnx",
             size: data.len() as u64,
             sha256: "e6a8036e9cb9f8c9f52ffd985c4d6f0498d94e6919f4c67b6423da0176e549fa",
         };
