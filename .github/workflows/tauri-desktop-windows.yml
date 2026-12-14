@@ -1,0 +1,47 @@
+name: Tauri desktop Windows
+on:
+  push:
+    branches: [tauri-desktop-preview]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      GGML_NATIVE: 'OFF'
+      GGML_AVX: 'OFF'
+      GGML_AVX2: 'OFF'
+      GGML_FMA: 'OFF'
+      GGML_F16C: 'OFF'
+      LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
+    defaults:
+      run:
+        working-directory: pc/tauri-desktop
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: npm ci
+      - name: Build Tauri Windows application
+        run: npm run tauri -- build --no-bundle
+      - name: Test the HTML export
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Verify WebView2 loads the shadcn frontend and calls Rust
+        run: |
+          $exe = 'src-tauri/target/release/eardrop-desktop.exe'
+          $process = Start-Process -FilePath (Resolve-Path $exe) -ArgumentList '--smoke-window' -PassThru
+          if (-not $process.WaitForExit(30000)) { $process.Kill(); throw 'Tauri frontend did not call Rust' }
+          if ($process.ExitCode -ne 0) { throw "Tauri exit code $($process.ExitCode)" }
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-tauri-windows-x64
+          path: pc/tauri-desktop/src-tauri/target/release/eardrop-desktop.exe
+          if-no-files-found: error
