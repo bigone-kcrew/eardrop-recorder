@@ -3,6 +3,8 @@
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use eardrop_native_prototype::{worker_demo::Demo, llm_bridge::Connection, received::{self, Received}, settings::{default_root, SettingsStore}, state::{update_secret, Draft, Page, Provider}};
+    use eardrop_native_prototype::local_preview::{engine_directory, Options, SpeechModel};
+    use eardrop_process_experiment::Mode;
     use native_windows_gui as nwg;
     use std::{cell::{Cell, RefCell}, rc::Rc, sync::mpsc, thread};
 
@@ -25,8 +27,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         local_start: nwg::Button, local_cancel: nwg::Button, local_preview: nwg::TextBox,
         local_status: nwg::Label, audio_dialog: nwg::FileDialog,
         received_open: nwg::Button, received_start: nwg::Button, received_folder: nwg::FileDialog,
-        preview_save: nwg::Button, preview_path: nwg::FileDialog,
+        preview_save: nwg::Button, preview_path: nwg::FileDialog, preview_format: nwg::ComboBox<String>,
         model_download: nwg::Button, model_cancel: nwg::Button, model_status: nwg::Label,
+        local_model: nwg::ComboBox<String>, local_mode: nwg::ComboBox<String>,
+        local_diar: nwg::CheckBox, diar_download: nwg::Button,
         labels: Vec<nwg::Label>,
     }
     fn list_columns(list: &nwg::ListView) {
@@ -47,6 +51,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(rows)
     }
 
+    const OUTPUT_FORMATS: [(&str, &str, &str); 4] = [
+        ("TXT", "txt", "텍스트(*.txt)"),
+        ("Markdown", "md", "Markdown(*.md)"),
+        ("CSV", "csv", "CSV(*.csv)"),
+        ("JSON", "json", "JSON(*.json)"),
+    ];
     nwg::init()?;
     nwg::Font::set_global_family("Malgun Gothic")?;
     let mut ui = Ui::default();
@@ -76,11 +86,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.labels = label_controls;
     nwg::Label::builder().text("키와 헤더 값은 로컬 파일에 암호화 없이 저장됩니다. 실제 처리 연결은 아직 미지원입니다.")
         .position((0,526)).size((800,30)).parent(&ui.settings).build(&mut ui.settings_notice)?;
-    nwg::ListView::builder().position((0,62)).size((800,395)).list_style(nwg::ListViewStyle::Detailed)
+    nwg::ListView::builder().position((0,62)).size((800,357)).list_style(nwg::ListViewStyle::Detailed)
         .flags(nwg::ListViewFlags::VISIBLE | nwg::ListViewFlags::TAB_STOP | nwg::ListViewFlags::SINGLE_SELECTION | nwg::ListViewFlags::ALWAYS_SHOW_SELECTION)
         .parent(&ui.home).build(&mut ui.home_list)?;
     nwg::ListView::builder().position((0,62)).size((800,440)).list_style(nwg::ListViewStyle::Detailed).parent(&ui.results).build(&mut ui.result_list)?;
     list_columns(&ui.home_list); list_columns(&ui.result_list);
+    nwg::ComboBox::builder().position((0,430)).size((300,120)).parent(&ui.home)
+        .collection(SpeechModel::ALL.map(|m| m.label().to_owned()).to_vec())
+        .selected_index(Some(0)).build(&mut ui.local_model)?;
+    nwg::ComboBox::builder().position((310,430)).size((140,120)).parent(&ui.home)
+        .collection(["음성 메모", "강연", "회의"].map(String::from).to_vec())
+        .selected_index(Some(0)).build(&mut ui.local_mode)?;
+    nwg::CheckBox::builder().position((460,430)).size((285,28)).text("회의 화자 구분 (Nemotron)").enabled(false)
+        .parent(&ui.home).build(&mut ui.local_diar)?;
     nwg::Button::builder().text("수신 폴더 열기").position((0,468)).size((160,32)).parent(&ui.home).build(&mut ui.received_open)?;
     nwg::Button::builder().text("선택 녹음 전사").enabled(false).position((170,468)).size((160,32)).parent(&ui.home).build(&mut ui.received_start)?;
     nwg::FileDialog::builder().title("녹음 수신 폴더 선택").action(nwg::FileDialogAction::OpenDirectory).build(&mut ui.received_folder)?;
@@ -94,13 +112,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         nwg::TextBox::builder().position((0,62)).size((800,440)).parent(&ui.results).readonly(true).build(&mut ui.local_preview)?;
         ui.local_preview.set_visible(false);
         nwg::FileDialog::builder().title("전사할 WAV 또는 M4A 선택").action(nwg::FileDialogAction::Open).filters("음성(*.wav;*.m4a)").build(&mut ui.audio_dialog)?;
-        nwg::FileDialog::builder().title("전사 텍스트를 새 파일에 저장").action(nwg::FileDialogAction::Save).filters("텍스트(*.txt)").build(&mut ui.preview_path)?;
-        nwg::Button::builder().text("전사 텍스트 저장").enabled(false).position((330,520)).size((170,32)).parent(&ui.results).build(&mut ui.preview_save)?;
+        nwg::FileDialog::builder().title("새 파일에 저장").action(nwg::FileDialogAction::Save).build(&mut ui.preview_path)?;
+        nwg::ComboBox::builder().position((330,520)).size((110,140)).parent(&ui.results)
+            .collection(OUTPUT_FORMATS.map(|(label, _, _)| label.to_owned()).to_vec())
+            .selected_index(Some(0)).build(&mut ui.preview_format)?;
+        nwg::Button::builder().text("결과 저장").enabled(false).position((445,520)).size((130,32)).parent(&ui.results).build(&mut ui.preview_save)?;
     }
     {
-        nwg::Button::builder().text("Whisper tiny 설치").position((0,520)).size((180,32)).parent(&ui.results).build(&mut ui.model_download)?;
+        nwg::Button::builder().text("선택 모델 설치").position((0,520)).size((180,32)).parent(&ui.results).build(&mut ui.model_download)?;
         nwg::Button::builder().text("받기 취소").enabled(false).position((190,520)).size((130,32)).parent(&ui.results).build(&mut ui.model_cancel)?;
-        nwg::Label::builder().text("Whisper tiny 모델 약 78 MB를 내려받습니다.").position((0,560)).size((800,30)).parent(&ui.results).build(&mut ui.model_status)?;
+        nwg::Button::builder().text("Nemotron 설치").position((585,520)).size((155,32))
+            .parent(&ui.results).build(&mut ui.diar_download)?;
+        nwg::Label::builder().text("받은 녹음 탭에서 전사 모델을 고를 수 있습니다.").position((0,560)).size((800,30)).parent(&ui.results).build(&mut ui.model_status)?;
     }
     nwg::AnimationTimer::builder().parent(&ui.window).interval(std::time::Duration::from_millis(100)).active(true).build(&mut ui.demo_timer)?;
     nwg::ComboBox::builder().position((180,44)).size((370,240)).parent(&ui.settings)
@@ -324,9 +347,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let status = model_manager.borrow_mut().poll();
                 let active = matches!(status, Status::Running | Status::Cancelling);
                 ui.model_download.set_enabled(!active && model_dir.is_some());
+                ui.diar_download.set_enabled(!active && model_dir.is_some());
                 ui.model_cancel.set_enabled(status == Status::Running);
                 ui.model_status.set_text(match status {
-                    Status::Idle => "직접 선택한 뒤 다운로드합니다.",
+                    Status::Idle => "받은 녹음 탭에서 전사 모델을 고른 뒤 설치하세요.",
                     Status::Running => "다운로드 및 무결성 확인 중입니다.",
                     Status::Cancelling => "취소 요청을 보냈습니다. 진행 중인 읽기가 끝나면 중단됩니다.",
                     Status::Completed => "다운로드와 무결성 확인이 끝났습니다.",
@@ -345,20 +369,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.demo_status.set_text(label);
             }
         } else if event == nwg::Event::OnButtonClick {
-            if handle == ui.model_download.handle {
+            if handle == ui.model_download.handle || handle == ui.diar_download.handle {
                 if closing.get() { return; }
                 let Some(dir) = model_dir.as_ref().cloned() else { return; };
+                let (model, label) = if handle == ui.diar_download.handle {
+                    (eardrop_model_experiment::Model::NemotronDiarizationQ8, "Nemotron-3-Diarization (107 MB)")
+                } else {
+                    let selected = SpeechModel::ALL[ui.local_model.selection().unwrap_or_default()];
+                    (selected.model(), selected.label())
+                };
+                let content = format!("{label} 공개 모델을 내려받아 설치하시겠습니까?");
                 let params = nwg::MessageParams {
-                    title: "Whisper tiny 설치",
-                    content: "약 78 MB의 공개 모델을 앱 데이터 폴더에 내려받습니다. 지금 설치하시겠습니까?",
+                    title: "모델 설치",
+                    content: &content,
                     buttons: nwg::MessageButtons::YesNo,
                     icons: nwg::MessageIcons::Question,
                 };
                 if nwg::modal_message(&ui.window, &params) == nwg::MessageChoice::Yes
                     && !closing.get()
-                    && model_manager.borrow_mut().start(eardrop_model_experiment::Model::WhisperTiny, dir)
+                    && model_manager.borrow_mut().start(model, dir)
                 {
                     ui.model_download.set_enabled(false);
+                    ui.diar_download.set_enabled(false);
                     ui.model_cancel.set_enabled(true);
                 }
                 return;
@@ -370,20 +402,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             if handle == ui.preview_save.handle {
                 if closing.get() { return; }
-                let Some(text) = local.borrow().preview() else { return; };
+                if local.borrow().result().is_none() { return; }
+                let (_, extension, filter) = OUTPUT_FORMATS[ui.preview_format.selection().unwrap_or_default()];
+                if ui.preview_path.set_filters(filter).is_err() { return; }
                 if !ui.preview_path.run(Some(&ui.window)) || closing.get() { return; }
                 let Ok(path) = ui.preview_path.get_selected_item() else { return; };
                 let mut path = std::path::PathBuf::from(path);
-                if path.extension().is_none() { path.set_extension("txt"); }
-                match eardrop_native_prototype::local_preview::export_preview(&path, &text) {
-                    Ok(()) => ui.labels[1].set_text("선택한 위치에 전사 텍스트를 저장했습니다."),
+                if !path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(extension)) { path.set_extension(extension); }
+                match local.borrow().save_as(&path) {
+                    Ok(()) => ui.labels[1].set_text("선택한 위치에 결과를 저장했습니다."),
                     Err(error) => {
                         let message = match error.kind() {
                             std::io::ErrorKind::AlreadyExists => "같은 이름의 파일이 있습니다. 새 이름으로 저장하세요.",
-                            std::io::ErrorKind::InvalidInput => "전사 내용과 .txt 파일 이름을 확인하세요.",
-                            _ => "전사 텍스트를 저장하지 못했습니다. 쓰기 가능한 위치를 선택하세요.",
+                            std::io::ErrorKind::InvalidInput => "전사 내용과 확장자(.txt, .md, .csv, .json)를 확인하세요.",
+                            _ => "결과를 저장하지 못했습니다. 쓰기 가능한 위치를 선택하세요.",
                         };
-                        nwg::modal_error_message(&ui.window, "전사 텍스트 저장", message);
+                        nwg::modal_error_message(&ui.window, "결과 저장", message);
                     }
                 }
                 return;
@@ -405,11 +439,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if handle == ui.local_start.handle || handle == ui.received_start.handle {
                 let Some(dir) = model_dir.as_ref().cloned() else { return; };
                 if closing.get() { return; }
-                let audio = if handle == ui.received_start.handle {
+                let (audio, start_iso, duration_s) = if handle == ui.received_start.handle {
                     let selected = {
                         let catalog = received_catalog.borrow();
                         catalog.as_ref().and_then(|(root, rows)| {
-                            rows.get(ui.home_list.selected_item()?).map(|row| row.audio_path(root))
+                            rows.get(ui.home_list.selected_item()?).map(|row| {
+                                row.audio_path(root).map(|path| (path, row.start_iso.clone(), row.duration_s))
+                            })
                         })
                     };
                     match selected {
@@ -423,10 +459,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     if !ui.audio_dialog.run(Some(&ui.window)) || closing.get() { return; }
                     let Ok(audio) = ui.audio_dialog.get_selected_item() else { return; };
-                    audio.into()
+                    (std::path::PathBuf::from(audio), String::new(), 0.0)
                 };
                 let language = if smoke_received { "en" } else { "ko" };
-                match local.borrow_mut().start(audio, dir, language) {
+                let mode = match ui.local_mode.selection() {
+                    Some(1) => Mode::Lecture,
+                    Some(2) => Mode::Meeting,
+                    _ => Mode::Memo,
+                };
+                let options = Options {
+                    model: SpeechModel::ALL[ui.local_model.selection().unwrap_or_default()],
+                    mode,
+                    diarize: matches!(mode, Mode::Meeting) && ui.local_diar.check_state() == nwg::CheckBoxState::Checked,
+                    engines: engine_directory().unwrap_or_default(),
+                    title: audio.file_stem().and_then(|name| name.to_str()).unwrap_or("로컬 전사").to_owned(),
+                    start_iso,
+                    duration_s,
+                };
+                match local.borrow_mut().start_with(audio, dir, language, options) {
                     Ok(()) => {
                         local_presented.set(false);
                         ui.local_start.set_enabled(false);
@@ -549,6 +599,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(_) => { nwg::modal_error_message(&ui.window, "연결 시험 실패", "연결 시험 결과를 받지 못했습니다."); }
             }
         } else if event == nwg::Event::OnComboxBoxSelection {
+            if handle == ui.local_mode.handle {
+                ui.local_diar.set_enabled(ui.local_mode.selection() == Some(2));
+                return;
+            }
+            if handle == ui.local_model.handle || handle == ui.preview_format.handle { return; }
             dirty.set(true);
             if handle == ui.provider.handle {
                 if let Some(provider) = ui.provider.selection().and_then(Provider::from_index) {

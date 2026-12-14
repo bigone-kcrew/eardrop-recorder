@@ -1,5 +1,7 @@
 # Windows 네이티브 창 시험판
 
+[로컬 전사, 화자 구분, 결과 저장과 Linux CLI](LOCAL-TRANSCRIPTION.md)
+
 Windows 네이티브 시험판입니다. 기본 빌드에서 Whisper tiny 모델을 설치하고 로컬 WAV·M4A 파일을 한국어로 전사할 수 있습니다. 기존 녹음 목록은 SQLite 읽기 전용으로 표시합니다. WebView2와 .NET은 필요하지 않습니다.
 
 설정은 Rust 앱 전용 폴더의 `eardrop-native-settings.json`에 저장하며 기존 Python 앱의 `settings.json`은 읽거나 수정하지 않습니다. Windows 기본 경로는 `%LOCALAPPDATA%\eardrop-native`입니다. 공급자별 주소·모델·키는 별도로 유지되며, 저장된 키와 헤더 값은 화면에 다시 표시하지 않습니다. 빈 입력은 기존 값을 유지하고, 삭제 체크박스를 선택해야 해당 값을 지웁니다. 키와 헤더 값은 파일에 **암호화 없이** 저장되므로 기기 사용자 계정의 접근 권한에 유의하세요. 파일 전사에는 설치한 Whisper tiny 모델을 사용합니다.

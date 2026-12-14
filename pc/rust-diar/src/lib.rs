@@ -183,8 +183,12 @@ pub fn diarize_controlled(
     command.env_clear().current_dir(working_dir);
     // Windows loader/runtime needs SystemRoot, but no API keys or proxy values.
     #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        command.env("SystemRoot", root);
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("SystemRoot", root);
+        }
     }
     command
         .arg("diarize")

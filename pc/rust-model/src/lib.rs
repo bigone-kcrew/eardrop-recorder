@@ -20,6 +20,8 @@ const DOWNLOAD_BUDGET: Duration = Duration::from_secs(30 * 60);
 #[derive(Clone, Copy, Debug)]
 pub enum Model {
     WhisperTiny,
+    CohereTranscribe2,
+    CohereTranscribe2Nano,
     NemotronDiarizationQ8,
 }
 struct Spec {
@@ -35,9 +37,42 @@ impl Model {
         load_snapshot(&self.spec(), dir, cancel)
     }
 
+    /// Verify in place for a local executable that memory maps its model.
+    /// The app-owned model directory must remain under the user's control.
+    pub fn verify_path(self, dir: &Path, cancel: &AtomicBool) -> Result<std::path::PathBuf, Error> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        model_directory(dir)?;
+        let spec = self.spec();
+        let path = dir.join(spec.name);
+        if !regular(&path)? {
+            return Err(Error::Missing);
+        }
+        let mut file = File::open(&path).map_err(|_| Error::Io)?;
+        if file.metadata().map_err(|_| Error::Io)?.len() != spec.size
+            || hash(&mut file, cancel)? != spec.sha256
+        {
+            return Err(Error::Integrity);
+        }
+        Ok(path)
+    }
+
     fn spec(self) -> Spec {
         match self {
   Self::WhisperTiny => Spec {name:"whisper-tiny.bin",url:"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",size:77691713,sha256:"be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"},
+  Self::CohereTranscribe2 => Spec {
+      name: "cohere-transcribe-2-q4_k.gguf",
+      url: "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q4_k.gguf",
+      size: 1251917792,
+      sha256: "1d20179c4e6a1025b88be8b688e0fd3889064d81e78ba035c5dc9d1e1a722960",
+  },
+  Self::CohereTranscribe2Nano => Spec {
+      name: "cohere-transcribe-2-nano-q4_k.gguf",
+      url: "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/e6ea048e799a67d0d41085ccb48d72f34a6aaecb/cohere-transcribe-2-nano-q4_k.gguf",
+      size: 283641920,
+      sha256: "8371a9b6f043166d2775094de78bf070f949959abb5739be247c5300b8deb3b6",
+  },
   Self::NemotronDiarizationQ8 => Spec {name:"nemotron3-diarization-q8.gguf",url:"https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/main/Nemotron-3-Diarization.q8_0.gguf",size:107012128,sha256:"08456d9e22cd9a323c0364d98375f3746d6e68507ebb705cd46438c534c7a3a1"},
  }
     }

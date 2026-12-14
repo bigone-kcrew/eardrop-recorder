@@ -333,7 +333,9 @@ pub fn render_md(m: &Minutes) -> String {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    out.push(format!("- 날짜: {}", clean(&date_ko(&m.start_iso))));
+    if !m.start_iso.is_empty() {
+        out.push(format!("- 날짜: {}", clean(&date_ko(&m.start_iso))));
+    }
     out.push(format!("- 길이: {}", fmt_duration(m.duration_s)));
     out.push(format!(
         "- 구분: {}",

@@ -154,7 +154,12 @@ impl<E: Engine> Processor<E> {
             .iter()
             .map(|u| json!({"start":u.start,"end":u.end,"speaker":u.speaker,"text":u.text}))
             .collect();
-        let transcript = json!({"title":title,"mode":mode,"start_iso":request.start_iso,"duration_s":request.duration_s,"personal_style":style,"markers":request.markers,"utterances":us,"summary":summary});
+        let duration_s = if request.duration_s > 0.0 {
+            request.duration_s
+        } else {
+            segments.iter().map(|segment| segment.end).fold(0.0, f64::max)
+        };
+        let transcript = json!({"title":title,"mode":mode,"start_iso":request.start_iso,"duration_s":duration_s,"personal_style":style,"markers":request.markers,"utterances":us,"summary":summary});
         let minutes = Minutes::from_json(&transcript).map_err(|_| ProcessError::Render)?;
         let markdown = render_md(&minutes);
         let csv = render_csv(&minutes);

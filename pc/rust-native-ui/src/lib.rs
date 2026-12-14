@@ -5,3 +5,5 @@ pub mod worker_demo;
 pub mod local_preview;
 pub mod model_download;
 pub mod received;
+
+mod cohere;

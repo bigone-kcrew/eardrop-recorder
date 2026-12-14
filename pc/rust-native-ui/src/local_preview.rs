@@ -1,4 +1,5 @@
 //! Read-only local WAV/M4A transcription and in-memory preview.
+use crate::cohere;
 use eardrop_compat::{
     audio::DecodeLimits,
     merge::{Segment, Turn, Utterance},
@@ -28,19 +29,59 @@ pub fn export_preview(path: &Path, preview: &str) -> io::Result<()> {
             "전사 내용과 .txt 파일 이름을 확인하세요.",
         ));
     }
+    write_new(path, preview.as_bytes())
+}
+
+pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let directory = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "저장 위치를 확인하세요."))?;
+        .unwrap_or(Path::new("."));
     let mut temp = tempfile::NamedTempFile::new_in(directory)?;
-    temp.write_all(preview.as_bytes())?;
+    temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
     temp.persist_noclobber(path)
         .map_err(|failure| failure.error)?;
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeechModel {
+    Whisper,
+    Cohere2,
+    CohereNano,
+}
+
+impl SpeechModel {
+    pub const ALL: [Self; 3] = [Self::Whisper, Self::CohereNano, Self::Cohere2];
+    pub fn model(self) -> Model {
+        match self {
+            Self::Whisper => Model::WhisperTiny,
+            Self::Cohere2 => Model::CohereTranscribe2,
+            Self::CohereNano => Model::CohereTranscribe2Nano,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Whisper => "Whisper tiny (78 MB)",
+            Self::Cohere2 => "Cohere Transcribe 2 (1.25 GB)",
+            Self::CohereNano => "Cohere Transcribe 2 Nano (284 MB)",
+        }
+    }
+}
+
+pub struct Options {
+    pub model: SpeechModel,
+    pub mode: Mode,
+    pub diarize: bool,
+    pub engines: PathBuf,
+    pub title: String,
+    pub start_iso: String,
+    pub duration_s: f64,
+}
+
 struct LocalEngine {
+    options: Options,
     model_dir: PathBuf,
     language: String,
     model_error: Arc<Mutex<Option<&'static str>>>,
@@ -48,12 +89,43 @@ struct LocalEngine {
 
 const PREVIEW_LIMITS: DecodeLimits = DecodeLimits {
     file_bytes: 256 * 1024 * 1024,
-    source_frames: 32 * 1024 * 1024,
+    source_frames: 48_000 * 60 * 30,
     output_frames: 16_000 * 60 * 30,
 };
 
+impl LocalEngine {
+    fn report<T>(&self, result: Result<T, &'static str>) -> Result<T, ()> {
+        result.map_err(|message| *self.model_error.lock().unwrap() = Some(message))
+    }
+
+    fn model_path(&self, model: Model, cancel: &AtomicBool) -> Result<PathBuf, ()> {
+        self.report(
+            model
+                .verify_path(&self.model_dir, cancel)
+                .map_err(|error| match error {
+                    eardrop_model_experiment::Error::Missing => {
+                        "선택한 전사 또는 화자 구분 모델을 먼저 설치해 주세요."
+                    }
+                    _ => "모델 파일 검사에 실패했습니다. 설치된 파일과 SHA-256을 확인해 주세요.",
+                }),
+        )
+    }
+}
+
 impl Engine for LocalEngine {
     fn stt(&self, input: &Path, cancel: &AtomicBool) -> Result<Vec<Segment>, ()> {
+        if self.options.model != SpeechModel::Whisper {
+            let model = self.model_path(self.options.model.model(), cancel)?;
+            let audio = self.report(cohere::prepare_audio(input, PREVIEW_LIMITS, cancel))?;
+            return self.report(cohere::transcribe(
+                &engine_path(&self.options.engines, "crispasr"),
+                &model,
+                audio.path(),
+                &self.language,
+                self.options.diarize,
+                cancel,
+            ));
+        }
         let model = Model::WhisperTiny
             .load_from(&self.model_dir, cancel)
             .map_err(|error| {
@@ -89,8 +161,31 @@ impl Engine for LocalEngine {
         })
         .map_err(|_| ())
     }
-    fn diarize(&self, _: &Path, _: &AtomicBool) -> Result<Vec<Turn>, ()> {
-        Err(())
+    fn diarize(&self, input: &Path, cancel: &AtomicBool) -> Result<Vec<Turn>, ()> {
+        let model = self.model_path(Model::NemotronDiarizationQ8, cancel)?;
+        let audio = self.report(cohere::prepare_audio(input, PREVIEW_LIMITS, cancel))?;
+        self.report(
+            eardrop_diar_experiment::diarize_controlled(
+                &engine_path(&self.options.engines, "nemo-speech"),
+                &model,
+                &audio.path().join("audio.wav"),
+                Duration::from_secs(3600),
+                cancel,
+            )
+            .map_err(|_| {
+                "Nemotron 화자 구분에 실패했습니다. NeMo-Speech.cpp 설치를 확인해 주세요."
+            }),
+        )
+        .map(|turns| {
+            turns
+                .into_iter()
+                .map(|turn| Turn {
+                    start: turn.start,
+                    end: turn.end,
+                    speaker: i64::from(turn.speaker),
+                })
+                .collect()
+        })
     }
     fn summarize(
         &self,
@@ -101,6 +196,17 @@ impl Engine for LocalEngine {
     ) -> Result<serde_json::Value, ()> {
         Err(())
     }
+}
+
+fn engine_path(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
+}
+
+pub fn engine_directory() -> io::Result<PathBuf> {
+    std::env::current_exe()?
+        .parent()
+        .map(|path| path.join("engines"))
+        .ok_or_else(|| std::io::ErrorKind::NotFound.into())
 }
 
 #[derive(Default)]
@@ -116,6 +222,29 @@ impl LocalPreview {
         audio: PathBuf,
         model_dir: PathBuf,
         language: &str,
+    ) -> Result<(), &'static str> {
+        self.start_with(
+            audio,
+            model_dir,
+            language,
+            Options {
+                model: SpeechModel::Whisper,
+                mode: Mode::Memo,
+                diarize: false,
+                engines: PathBuf::new(),
+                title: "로컬 전사".into(),
+                start_iso: String::new(),
+                duration_s: 0.0,
+            },
+        )
+    }
+
+    pub fn start_with(
+        &mut self,
+        audio: PathBuf,
+        model_dir: PathBuf,
+        language: &str,
+        options: Options,
     ) -> Result<(), &'static str> {
         if self.closing {
             return Err("종료 중입니다.");
@@ -137,7 +266,16 @@ impl LocalPreview {
         }
         self.worker.take();
         *self.model_error.lock().unwrap() = None;
+        let Options {
+            mode,
+            diarize,
+            duration_s,
+            ..
+        } = options;
+        let title = options.title.clone();
+        let start_iso = options.start_iso.clone();
         let worker = Worker::new(LocalEngine {
+            options,
             model_dir,
             language: language.into(),
             model_error: self.model_error.clone(),
@@ -145,12 +283,12 @@ impl LocalPreview {
         let id = worker
             .submit(Job {
                 audio,
-                title: "로컬 전사 미리보기".into(),
-                start_iso: String::new(),
-                duration_s: 0.,
+                title,
+                start_iso,
+                duration_s,
                 markers: vec![],
-                mode: Mode::Memo,
-                diarize: false,
+                mode,
+                diarize,
             })
             .map_err(|_| "작업을 시작하지 못했습니다.")?;
         self.worker = Some(worker);
@@ -166,17 +304,44 @@ impl LocalPreview {
             .unwrap()
             .unwrap_or("전사에 실패했습니다. 음성 형식과 크기 제한을 확인하세요.")
     }
+    pub fn result(&self) -> Option<Arc<eardrop_process_experiment::Processed>> {
+        self.worker.as_ref()?.snapshot(self.id?)?.result
+    }
+
     pub fn preview(&self) -> Option<String> {
-        let s = self.worker.as_ref()?.snapshot(self.id?)?;
-        let r = s.result?;
-        let u = r.transcript["utterances"].as_array()?;
+        let result = self.result()?;
         Some(
-            u.iter()
-                .filter_map(|x| x["text"].as_str())
+            result.transcript["utterances"]
+                .as_array()?
+                .iter()
+                .filter_map(|utterance| {
+                    let text = utterance["text"].as_str()?;
+                    Some(match utterance["speaker"].as_i64() {
+                        Some(id) => format!("화자 {id}  {text}"),
+                        None => text.to_owned(),
+                    })
+                })
                 .collect::<Vec<_>>()
                 .join("\n"),
         )
     }
+
+    pub fn save_as(&self, path: &Path) -> io::Result<()> {
+        let result = self.result().ok_or(std::io::ErrorKind::NotFound)?;
+        match path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("txt") => export_preview(path, &self.preview().unwrap_or_default()),
+            Some("md") => write_new(path, result.markdown.as_bytes()),
+            Some("csv") => write_new(path, result.csv.as_bytes()),
+            Some("json") => write_new(path, &serde_json::to_vec_pretty(&result.transcript)?),
+            _ => Err(std::io::ErrorKind::InvalidInput.into()),
+        }
+    }
+
     pub fn cancel(&self) -> bool {
         self.worker
             .as_ref()

@@ -354,6 +354,7 @@ name = "eardrop-native-prototype"
 version = "0.0.1"
 dependencies = [
  "eardrop-compat",
+ "eardrop-diar-experiment",
  "eardrop-model-experiment",
  "eardrop-process-experiment",
  "eardrop-whisper-experiment",
