@@ -1,0 +1,116 @@
+//! Compile-only SD-MMC experiment. No mount or file operation is invoked by main.
+//!
+//! Never format a card. The current prototype is not a recorder storage backend.
+use esp_idf_svc::{
+    fs::fatfs::Fatfs,
+    hal::{gpio::{AnyIOPin, Gpio39, Gpio40, Gpio41}, sd::{mmc::{SdMmcHostDriver, SDMMC1}, SdCardDriver}},
+    io::vfs::MountedFatfs,
+    sys::EspError,
+};
+use std::{fs::{self, File, OpenOptions}, io::{self, Read, Seek, SeekFrom, Write}, path::PathBuf};
+
+pub(super) const MOUNT_PATH: &str = "/sdcard";
+const READ_LIMIT: usize = 1024 * 1024;
+const CHUNK_LIMIT: usize = 64 * 1024;
+type Card = SdCardDriver<SdMmcHostDriver<'static>>;
+type MountedCard = MountedFatfs<Fatfs<Card>>;
+
+#[derive(Debug)]
+#[allow(dead_code)]
+pub enum StorageError { Device(EspError), File(io::Error), InvalidName, TooLarge }
+impl From<EspError> for StorageError { fn from(e: EspError) -> Self { Self::Device(e) } }
+impl From<io::Error> for StorageError { fn from(e: io::Error) -> Self { Self::File(e) } }
+
+/// Single owner of the mount and any operation on it.
+#[allow(dead_code)]
+pub struct Storage { _mounted: MountedCard }
+
+#[allow(dead_code)]
+impl Storage {
+    /// Only a build-time experiment: caller must not run against a real card yet.
+    pub fn mount(slot: SDMMC1<'static>, clk:Gpio39<'static>, cmd:Gpio41<'static>, data:Gpio40<'static>) -> Result<Self, StorageError> {
+        // Existing SD_MMC.setPins(clk=39, cmd=41, d0=40); 1-bit mode.
+        let host = SdMmcHostDriver::new_1bit(
+            slot, cmd, clk, data,
+            AnyIOPin::none(), AnyIOPin::none(), &Default::default(),
+        )?;
+        let card = SdCardDriver::new_mmc(host, &Default::default())?;
+        let fat = Fatfs::new_sdcard(0, card)?;
+        // No format-on-failure path exists here.
+        let mounted = MountedFatfs::mount(fat, MOUNT_PATH, 10)?;
+        // esp-idf-svc 0.54.0 does not check f_mount's return value; force
+        // filesystem access and reject the mount if the root cannot be opened.
+        drop(fs::read_dir(MOUNT_PATH)?);
+        Ok(Self { _mounted: mounted })
+    }
+
+    fn path(name: &str) -> Result<PathBuf, StorageError> {
+        if !eardrop_firmware_core::storage_name::valid_recording_name(name)
+            && !eardrop_firmware_core::storage_name::valid_recording_path(name) {
+            return Err(StorageError::InvalidName);
+        }
+        Ok(PathBuf::from(MOUNT_PATH).join(name))
+    }
+
+    pub fn read_small(&mut self, name: &str) -> Result<Vec<u8>, StorageError> {
+        let file = File::open(Self::path(name)?)?;
+        let mut bytes = Vec::new();
+        file.take((READ_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+        if bytes.len() > READ_LIMIT { return Err(StorageError::TooLarge); }
+        Ok(bytes)
+    }
+
+    /// Read a bounded portion of an existing recording without loading it all.
+    pub fn read_chunk(&mut self, name: &str, offset: u64, out: &mut [u8]) -> Result<usize, StorageError> {
+        if out.len() > CHUNK_LIMIT { return Err(StorageError::TooLarge); }
+        let mut file = File::open(Self::path(name)?)?;
+        file.seek(SeekFrom::Start(offset))?;
+        Ok(file.read(out)?)
+    }
+
+    /// Query available bytes on the mounted SD card once before capture.
+    pub fn prepare_unsynced(&mut self) -> Result<(), StorageError> {
+        fs::create_dir_all(PathBuf::from(MOUNT_PATH).join("rec/unsynced"))?;
+        Ok(())
+    }
+
+    pub fn base_available(&self, base: &str) -> Result<bool,StorageError> {
+        for ext in ["wav","json","sent","conflict","sha","json.tmp"] {
+            if Self::path(&format!("{base}.{ext}"))?.try_exists()? {return Ok(false);}
+        }
+        Ok(true)
+    }
+
+    pub fn open_wav(&self, name: &str) -> Result<File, StorageError> {
+        if !name.ends_with(".wav") || !eardrop_firmware_core::storage_name::valid_recording_path(name) {
+            return Err(StorageError::InvalidName);
+        }
+        Ok(File::open(Self::path(name)?)?)
+    }
+
+    pub fn free_bytes(&self) -> Result<u64, StorageError> {
+        let mut total = 0;
+        let mut free = 0;
+        // SAFETY: constant NUL-terminated mount path and two live out-pointers.
+        esp_idf_svc::sys::esp!(unsafe {
+            esp_idf_svc::sys::esp_vfs_fat_info(c"/sdcard".as_ptr(), &mut total, &mut free)
+        })?;
+        Ok(free)
+    }
+
+    pub fn create_recording(&mut self, name: &str) -> Result<File, StorageError> {
+        if !name.ends_with(".wav") || !eardrop_firmware_core::storage_name::valid_recording_path(name) {
+            return Err(StorageError::InvalidName);
+        }
+        Ok(OpenOptions::new().write(true).create_new(true).open(Self::path(name)?)?)
+    }
+
+    /// Create only a new file in an existing directory. Never overwrite a recording.
+    /// Failure can leave a partial new file; this prototype does not delete it.
+    pub fn write_new(&mut self, name: &str, data: &[u8]) -> Result<(), StorageError> {
+        let mut file = OpenOptions::new().write(true).create_new(true).open(Self::path(name)?)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+        Ok(())
+    }
+}

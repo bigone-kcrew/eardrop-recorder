@@ -1,0 +1,73 @@
+//! Read-only subset of the existing SD configuration used by the recording
+//! experiment. Never log this structure or serialize it back to the card.
+use serde::Deserialize;
+
+#[derive(Deserialize, Default)]
+pub struct Server {
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub pin: String,
+}
+#[derive(Deserialize)]
+pub struct Network {
+    pub ssid: String,
+    #[serde(default)]
+    pub pass: String,
+}
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub device_id: String,
+    pub dual_server_buttons: bool,
+    pub sample_rate: u32,
+    pub mic_gain_db: i32,
+    pub personal: Server,
+    pub meeting: Server,
+    pub wifi: Vec<Network>,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            device_id: "eardrop".into(),
+            dual_server_buttons: false,
+            sample_rate: 16000,
+            mic_gain_db: 36,
+            personal: Server::default(),
+            meeting: Server::default(),
+            wifi: vec![],
+        }
+    }
+}
+
+impl Server {
+    pub fn endpoint(&self) -> Option<(&str, u16, &str)> {
+        if self.token.is_empty()
+            || !self.token.bytes().all(|b| b.is_ascii_graphic())
+            || (!self.pin.is_empty() && eardrop_firmware_core::pin_normalize(&self.pin).is_none())
+        {
+            return None;
+        }
+        let rest = self.url.strip_prefix("https://")?;
+        let at = rest.find('/').unwrap_or(rest.len());
+        let (authority, path) = rest.split_at(at);
+        let (host, port) = match authority.split_once(':') {
+            Some((host, num)) => (host, num.parse::<u16>().ok()?),
+            None => (authority, 443),
+        };
+        if port == 0
+            || host.is_empty()
+            || !host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+            || !path
+                .bytes()
+                .all(|b| b.is_ascii_graphic() && !matches!(b, b'?' | b'#' | b'\\'))
+        {
+            return None;
+        }
+        Some((host, port, path))
+    }
+}

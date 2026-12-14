@@ -1,0 +1,222 @@
+name: Rust native preview model experiment
+on:
+  push:
+    branches: ['main', 'rust-native-preview-ci-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      # Ship CPU code usable on a different machine from the build runner.
+      GGML_NATIVE: 'OFF'
+      GGML_AVX: 'OFF'
+      GGML_AVX2: 'OFF'
+      GGML_FMA: 'OFF'
+      GGML_F16C: 'OFF'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+          components: rust-docs
+      - name: Locate libclang
+        shell: pwsh
+        run: |
+          $llvm = 'C:\Program Files\LLVM\bin\libclang.dll'
+          if (-not (Test-Path $llvm)) { throw 'libclang missing' }
+          "LIBCLANG_PATH=$([System.IO.Path]::GetDirectoryName($llvm))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Native UI tests and default build
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path pc/rust-core/Cargo.toml --test audio
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path pc/rust-model/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path pc/rust-native-ui/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path pc/rust-core/Cargo.toml --features experimental-lan-receiver --test lan_receiver
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Windows x64 preview executables
+        shell: pwsh
+        env:
+          RUSTFLAGS: '-C target-feature=+crt-static'
+          CMAKE_POLICY_DEFAULT_CMP0091: 'NEW'
+          CMAKE_MSVC_RUNTIME_LIBRARY: 'MultiThreaded'
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc --manifest-path pc/rust-native-ui/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --target x86_64-pc-windows-msvc --manifest-path pc/rust-core/Cargo.toml --features experimental-lan-receiver --bin eardrop-receive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $stage = Join-Path $env:RUNNER_TEMP 'eardrop-rust-windows-x64-preview'
+          New-Item -ItemType Directory $stage | Out-Null
+          Copy-Item pc/rust-native-ui/target/x86_64-pc-windows-msvc/release/eardrop-native-prototype.exe $stage
+          Copy-Item pc/rust-core/target/x86_64-pc-windows-msvc/release/eardrop-receive.exe $stage
+          "EARDROP_PREVIEW_STAGE=$stage" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Check packed EXE architecture, native imports and receiver ACL
+        shell: pwsh
+        run: |
+          $readobj = 'C:\Program Files\LLVM\bin\llvm-readobj.exe'
+          $imports = @()
+          foreach ($file in (Get-ChildItem $env:EARDROP_PREVIEW_STAGE -Filter '*.exe')) {
+            $details = & $readobj --file-headers --coff-imports $file.FullName
+            if ($LASTEXITCODE -ne 0 -or -not ($details -match 'IMAGE_FILE_MACHINE_AMD64')) { throw 'Preview EXE is not x64' }
+            $dlls = $details | Select-String '^\s*Name: (.+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+            if (@($dlls).Count -eq 0) { throw 'Could not read EXE imports' }
+            foreach ($dll in $dlls) {
+              if ($dll -match '^(vcruntime|msvcp1|vcomp|concrt|webview|python|libclang|ggml|whisper|mscoree)' -or (-not ($dll -match '^(api|ext)-ms-') -and -not (Test-Path -LiteralPath (Join-Path "$env:SystemRoot\System32" $dll)))) {
+                throw "External runtime import: $dll"
+              }
+            }
+            $imports += $file.Name, ($dlls -join ', '), ''
+          }
+          $imports | Set-Content -Encoding utf8 (Join-Path $env:EARDROP_PREVIEW_STAGE 'WINDOWS-IMPORTS.txt')
+          $cli = Join-Path $env:EARDROP_PREVIEW_STAGE 'eardrop-receive.exe'
+          & ./pc/rust-core/tests/windows/pairing-acl.ps1 -Exe $cli
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Start synthetic worker and close via native event loop
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:EARDROP_PREVIEW_STAGE 'eardrop-native-prototype.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-worker' -PassThru
+          if (-not $process.WaitForExit(30000)) { $process.Kill(); throw 'Worker UI shutdown timed out' }
+          if ($process.ExitCode -ne 0) { throw "Worker UI smoke failed: $($process.ExitCode)" }
+      - name: Install and verify official Whisper through the native event loop
+        shell: pwsh
+        run: |
+          $env:EARDROP_TEST_MODEL_DIR = Join-Path $env:RUNNER_TEMP 'eardrop-public-model'
+          $exe = Join-Path $env:EARDROP_PREVIEW_STAGE 'eardrop-native-prototype.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-model-ui' -PassThru
+          if (-not $process.WaitForExit(240000)) { $process.Kill(); throw 'Model UI timed out' }
+          if ($process.ExitCode -ne 0) { throw "Model UI failed: $($process.ExitCode)" }
+          $model = Join-Path $env:EARDROP_TEST_MODEL_DIR 'whisper-tiny.bin'
+          if ((Get-FileHash -Algorithm SHA256 $model).Hash.ToLower() -ne 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21') { throw 'Model hash mismatch' }
+          "EARDROP_TEST_MODEL_DIR=$env:EARDROP_TEST_MODEL_DIR" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Download pinned public WAV
+        shell: pwsh
+        run: |
+          $wav = Join-Path $env:RUNNER_TEMP 'jfk.wav'
+          curl.exe --fail --location --silent --show-error --retry 2 --output $wav 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav'
+          if ($LASTEXITCODE -ne 0) { throw 'Public audio download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $wav).Hash.ToLower() -ne '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e') { throw 'WAV hash mismatch' }
+          "EARDROP_TEST_PUBLIC_WAV=$wav" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: WAV local preview in native UI
+        shell: pwsh
+        run: |
+          $env:EARDROP_TEST_PREVIEW_OUTPUT = Join-Path $env:RUNNER_TEMP 'eardrop-preview.txt'
+          $exe = Join-Path $env:EARDROP_PREVIEW_STAGE 'eardrop-native-prototype.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-local-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'WAV preview timed out' }
+          if ($process.ExitCode -ne 0) { throw "WAV preview failed: $($process.ExitCode)" }
+          if ((Get-Content -Encoding utf8 -Raw $env:EARDROP_TEST_PREVIEW_OUTPUT) -notmatch 'fellow American') { throw 'Explicit preview export missing' }
+          if ((Get-FileHash -Algorithm SHA256 $env:EARDROP_TEST_PUBLIC_WAV).Hash.ToLower() -ne '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e') { throw 'WAV input changed' }
+      - name: M4A local preview from public fixture
+        shell: pwsh
+        run: |
+          $m4a = Join-Path $env:RUNNER_TEMP 'jfk-public.m4a'
+          curl.exe --fail --location --silent --show-error --retry 2 --output $m4a 'https://raw.githubusercontent.com/argmaxinc/argmax-oss-swift/main/Tests/WhisperKitTests/Resources/jfk_441khz.m4a'
+          if ($LASTEXITCODE -ne 0) { throw 'Public M4A fixture download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $m4a).Hash.ToLower() -ne 'd482b10d5d80e7f49245147efad6a3d94b81df3912b06d5e2c82402c8f5170ff') { throw 'M4A hash mismatch' }
+          $env:EARDROP_TEST_PUBLIC_WAV = $m4a
+          $exe = Join-Path $env:EARDROP_PREVIEW_STAGE 'eardrop-native-prototype.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-local-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'M4A preview timed out' }
+          if ($process.ExitCode -ne 0) { throw "M4A preview failed: $($process.ExitCode)" }
+          if ((Get-FileHash -Algorithm SHA256 $m4a).Hash.ToLower() -ne 'd482b10d5d80e7f49245147efad6a3d94b81df3912b06d5e2c82402c8f5170ff') { throw 'M4A input changed' }
+      - name: Select a received WAV and transcribe through the native window
+        shell: pwsh
+        run: |
+          $env:EARDROP_TEST_INBOX = Join-Path $env:RUNNER_TEMP 'eardrop-test-inbox'
+          @'
+          import hashlib, json, os, shutil, sqlite3
+          from pathlib import Path
+
+          root = Path(os.environ['EARDROP_TEST_INBOX'])
+          device_id = 'synthetic-device'
+          source_recording_id = 'public-fixture'
+          recording_id = hashlib.sha256(f'{device_id}/{source_recording_id}'.encode()).hexdigest()
+          audio = root / 'meeting' / f'{recording_id}.wav'
+          audio.parent.mkdir(parents=True)
+          shutil.copyfile(os.environ['EARDROP_TEST_PUBLIC_WAV'], audio)
+          db = sqlite3.connect(root / 'catalog.sqlite3')
+          db.execute('''CREATE TABLE recordings (rid TEXT PRIMARY KEY, mode TEXT, start_iso TEXT,
+           duration_s REAL, wav_path TEXT, status TEXT, error TEXT, meta TEXT, out_dir TEXT DEFAULT '')''')
+          db.execute('INSERT INTO recordings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                     (recording_id, 'meeting', '2026-01-01T00:00:00', 11, str(audio), 'received', '',
+                      json.dumps({'recording_id': recording_id, 'source_recording_id': source_recording_id,
+                                  'device_id': device_id}), ''))
+          db.commit()
+          db.close()
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Synthetic catalog setup failed' }
+          $catalog = Join-Path $env:EARDROP_TEST_INBOX 'catalog.sqlite3'
+          $audio = (Get-ChildItem -File -Path (Join-Path $env:EARDROP_TEST_INBOX 'meeting') -Filter '*.wav').FullName
+          $catalogHash = (Get-FileHash -Algorithm SHA256 $catalog).Hash
+          $exe = Join-Path $env:EARDROP_PREVIEW_STAGE 'eardrop-native-prototype.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-received-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Selected recording preview timed out' }
+          if ($process.ExitCode -ne 0) { throw "Selected recording preview failed: $($process.ExitCode)" }
+          if ((Get-FileHash -Algorithm SHA256 $catalog).Hash -ne $catalogHash) { throw 'Receive catalog changed' }
+          if ((Get-FileHash -Algorithm SHA256 $audio).Hash.ToLower() -ne '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e') { throw 'Received WAV changed' }
+      - name: Korean transcription and UTF-8 export in the packed EXE
+        shell: pwsh
+        run: |
+          # Public MIT-licensed demonstration sample from wudale/whisper-asr-server.
+          $env:EARDROP_TEST_PUBLIC_WAV = Join-Path $env:RUNNER_TEMP 'eardrop-korean.wav'
+          $env:EARDROP_TEST_KOREAN = '1'
+          $env:EARDROP_TEST_PREVIEW_OUTPUT = Join-Path $env:RUNNER_TEMP 'eardrop-korean.txt'
+          curl.exe --fail --location --silent --show-error --retry 2 --output $env:EARDROP_TEST_PUBLIC_WAV 'https://raw.githubusercontent.com/wudale/whisper-asr-server/main/samples/ko.wav'
+          if ($LASTEXITCODE -ne 0) { throw 'Public Korean sample download failed' }
+          $expected = '412acdb1bfa74ccb71ca7bbe339c39b3953f9b1e931e181359380658929f8941'
+          if ((Get-FileHash -Algorithm SHA256 $env:EARDROP_TEST_PUBLIC_WAV).Hash.ToLower() -ne $expected) { throw 'Korean sample hash mismatch' }
+          $exe = Join-Path $env:EARDROP_PREVIEW_STAGE 'eardrop-native-prototype.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList '--smoke-local-worker' -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Korean preview timed out' }
+          if ($process.ExitCode -ne 0) { throw "Korean preview failed: $($process.ExitCode)" }
+          $text = Get-Content -Encoding utf8 -Raw $env:EARDROP_TEST_PREVIEW_OUTPUT
+          if ($text -notmatch '안녕하세요' -or $text -notmatch '음성 인식') { throw 'Korean UTF-8 export missing text' }
+          if ((Get-FileHash -Algorithm SHA256 $env:EARDROP_TEST_PUBLIC_WAV).Hash.ToLower() -ne $expected) { throw 'Korean WAV input changed' }
+      - name: Package the verified EXEs and third-party sources
+        shell: pwsh
+        run: |
+          $stage = $env:EARDROP_PREVIEW_STAGE
+          $appMeta = Join-Path $env:RUNNER_TEMP 'eardrop-app-cargo.json'
+          $cliMeta = Join-Path $env:RUNNER_TEMP 'eardrop-cli-cargo.json'
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc --manifest-path pc/rust-native-ui/Cargo.toml | Set-Content -Encoding utf8 $appMeta
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc --features experimental-lan-receiver --manifest-path pc/rust-core/Cargo.toml | Set-Content -Encoding utf8 $cliMeta
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python pc/tools/collect_rust_licenses.py $appMeta (Join-Path $stage 'licenses/app')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python pc/tools/collect_rust_licenses.py $cliMeta (Join-Path $stage 'licenses/receiver')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $rustDocs = Join-Path (rustc --print sysroot) 'share/doc/rust'
+          $rustNotices = Join-Path $stage 'licenses/rust-standard-library'
+          New-Item -ItemType Directory $rustNotices | Out-Null
+          Copy-Item -ErrorAction Stop (Join-Path $rustDocs 'COPYRIGHT-library.html') $rustNotices
+          Copy-Item -ErrorAction Stop -Recurse (Join-Path $rustDocs 'licenses') $rustNotices
+          $symphonia = Join-Path $env:RUNNER_TEMP 'symphonia-source'
+          New-Item -ItemType Directory $symphonia | Out-Null
+          $packages = (Get-Content -Raw $appMeta | ConvertFrom-Json).packages
+          foreach ($package in ($packages | Where-Object { $_.name -like 'symphonia*' })) {
+            Copy-Item -Recurse (Split-Path -Parent $package.manifest_path) $symphonia
+          }
+          if (@(Get-ChildItem -Directory $symphonia).Count -ne 8) { throw 'Symphonia source set incomplete' }
+          Copy-Item pc/third_party/Symphonia-MPL-2.0.LICENSE (Join-Path $symphonia 'LICENSE')
+          Compress-Archive -Path "$symphonia\*" -DestinationPath (Join-Path $stage 'symphonia-0.5.5-source.zip')
+          Copy-Item LICENSE $stage
+          Copy-Item 'pc/dist_files/수신기 연결.html' $stage
+          Copy-Item 'pc/dist_files/시작하기.txt' $stage
+          @("Source commit $env:GITHUB_SHA", (rustc --version)) | Set-Content -Encoding utf8 (Join-Path $stage 'BUILD.txt')
+          Get-ChildItem -File $stage -Filter '*.exe' | ForEach-Object { (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower() + '  ' + $_.Name } | Set-Content -Encoding ascii (Join-Path $stage 'SHA256SUMS.txt')
+      - name: Upload Windows x64 preview
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-rust-windows-x64-preview
+          path: ${{ runner.temp }}/eardrop-rust-windows-x64-preview/
+          if-no-files-found: error
+          retention-days: 30

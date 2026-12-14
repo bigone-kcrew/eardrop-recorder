@@ -1,0 +1,1 @@
+https://github.com/embassy-rs/embassy/tree/3e8d8fec15286eb25b8bba7d103c8fc279544551/embassy-futures

@@ -1,0 +1,446 @@
+//! Opt-in board integration. The default build only samples the buttons.
+use crate::{
+    audio,
+    buttons::Buttons,
+    recording_scaffold,
+    runtime_config::{Network, Settings},
+    storage::{Storage, StorageError},
+    tls_transport::TlsTransport,
+};
+use crate::{
+    panel_status::{Screens, View},
+    queue,
+};
+use eardrop_firmware_core::screen::CaptureStatus;
+use eardrop_firmware_core::{
+    ui_state::{ActType, Mode, UiMachine},
+    upload_session, Button, Gesture, GestureDetector,
+};
+use esp_idf_svc::{
+    eventloop::EspSystemEventLoop,
+    hal::{
+        adc::{
+            attenuation,
+            oneshot::{
+                config::{AdcChannelConfig, Calibration},
+                AdcChannelDriver, AdcDriver,
+            },
+        },
+        delay::FreeRtos,
+        gpio::PinDriver,
+        i2c::{I2cConfig, I2cDriver},
+        peripherals::Peripherals,
+        units::Hertz,
+    },
+    sys,
+    wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
+};
+use std::{
+    error::Error,
+    io,
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+fn storage_error(_: StorageError) -> io::Error {
+    io::Error::other("SD operation failed")
+}
+fn write_new_meta(sd: &mut Storage, name: &str, value: &serde_json::Value) -> Result<()> {
+    sd.write_new(name, &serde_json::to_vec(value)?)
+        .map_err(storage_error)?;
+    Ok(())
+}
+
+fn settings(sd: &mut Storage) -> Result<Settings> {
+    match sd.read_small("config.json") {
+        Ok(data) => {
+            let cfg: Settings = serde_json::from_slice(&data)
+                .map_err(|_| io::Error::other("invalid SD configuration"))?;
+            if !matches!(cfg.sample_rate, 16000 | 32000 | 48000) {
+                return Err(io::Error::other("unsupported recording rate").into());
+            }
+            Ok(cfg)
+        }
+        Err(StorageError::File(e)) if e.kind() == io::ErrorKind::NotFound => {
+            Ok(Settings::default())
+        }
+        Err(e) => Err(storage_error(e).into()),
+    }
+}
+
+fn connect(wifi: &mut BlockingWifi<EspWifi<'_>>, networks: &[Network]) -> Result<()> {
+    if wifi.is_connected()? && wifi.is_up()? {
+        return Ok(());
+    }
+    for network in networks {
+        let (Ok(ssid), Ok(password)) = (
+            network.ssid.as_str().try_into(),
+            network.pass.as_str().try_into(),
+        ) else {
+            continue;
+        };
+        if wifi.is_started()? {
+            wifi.stop()?;
+        }
+        let auth_method = if network.pass.is_empty() {
+            AuthMethod::None
+        } else {
+            AuthMethod::WPA2Personal
+        };
+        wifi.set_configuration(&Configuration::Client(ClientConfiguration {
+            ssid,
+            password,
+            auth_method,
+            ..Default::default()
+        }))?;
+        if wifi
+            .start()
+            .and_then(|_| wifi.connect())
+            .and_then(|_| wifi.wait_netif_up())
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    Err(io::Error::other("configured Wi-Fi unavailable").into())
+}
+
+fn sha_file(wav: &mut dyn queue::WavInput, busy: &AtomicBool) -> Result<String> {
+    // ESP-IDF's software SHA context is initialized and freed even on I/O error.
+    struct Hash(sys::mbedtls_sha256_context);
+    impl Drop for Hash {
+        fn drop(&mut self) {
+            unsafe { sys::mbedtls_sha256_free(&mut self.0) }
+        }
+    }
+    let mut hash = Hash(Default::default());
+    unsafe { sys::mbedtls_sha256_init(&mut hash.0) };
+    if unsafe { sys::mbedtls_sha256_starts(&mut hash.0, 0) } != 0 {
+        return Err(io::Error::other("SHA init failed").into());
+    }
+    let mut block = vec![0; 4096];
+    loop {
+        if busy.load(Ordering::Acquire) {
+            return Err(io::Error::from(io::ErrorKind::Interrupted).into());
+        }
+        let n = wav.read(&mut block)?;
+        if n == 0 {
+            break;
+        }
+        if unsafe { sys::mbedtls_sha256_update(&mut hash.0, block.as_ptr(), n) } != 0 {
+            return Err(io::Error::other("SHA update failed").into());
+        }
+    }
+    let mut digest = [0; 32];
+    if unsafe { sys::mbedtls_sha256_finish(&mut hash.0, digest.as_mut_ptr()) } != 0 {
+        return Err(io::Error::other("SHA finalization failed").into());
+    }
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+struct Uploader {
+    sd: queue::SdGate,
+    shutdown: AtomicBool,
+    changed: AtomicBool,
+}
+
+impl Uploader {
+    fn run(&self, wifi: &mut BlockingWifi<EspWifi<'_>>, cfg: &Settings) {
+        let root = std::path::Path::new(crate::storage::MOUNT_PATH);
+        let mut cursor = String::new();
+        let mut ready = Instant::now();
+        while !self.shutdown.load(Ordering::Acquire) {
+            if self.changed.swap(false, Ordering::AcqRel) {
+                ready = Instant::now();
+            }
+            if self.sd.busy.load(Ordering::Acquire) || Instant::now() < ready {
+                FreeRtos::delay_ms(100);
+                continue;
+            }
+            match self.sd.upload(|| queue::next(root, &cursor, &self.sd.busy)) {
+                Ok(Some(base)) => {
+                    let attempt = queue::process(root, &base, &self.sd, |mode, meta, size, wav| {
+                        if self.sd.busy.load(Ordering::Acquire) {
+                            return Err(io::ErrorKind::Interrupted.into());
+                        }
+                        let server = if mode == "personal" {
+                            &cfg.personal
+                        } else {
+                            &cfg.meeting
+                        };
+                        let (host, port, base_path) =
+                            server.endpoint().ok_or(io::ErrorKind::InvalidInput)?;
+                        connect(wifi, &cfg.wifi).map_err(|_| io::ErrorKind::NotConnected)?;
+                        let sha =
+                            sha_file(wav, &self.sd.busy).map_err(|_| io::ErrorKind::Interrupted)?;
+
+                        let mut t = TlsTransport {
+                            host,
+                            port,
+                            base_path,
+                            wav,
+                            abort: &self.sd.busy,
+                        };
+                        match upload_session::upload(
+                            &mut t,
+                            &server.pin,
+                            &server.token,
+                            mode,
+                            meta,
+                            &sha,
+                            size,
+                        ) {
+                            Ok(()) => Ok(queue::Outcome::Ack),
+                            Err(upload_session::Error::Conflict) => Ok(queue::Outcome::Conflict),
+                            Err(_) => Err(io::Error::other("upload remains pending")),
+                        }
+                    });
+                    // Move past a malformed recording or a failing server so that
+                    // one file cannot indefinitely block other devices or modes.
+                    cursor = base;
+                    ready = Instant::now()
+                        + if attempt.is_ok() {
+                            Duration::from_secs(1)
+                        } else {
+                            Duration::from_secs(10)
+                        };
+                }
+                Ok(None) => {
+                    cursor.clear();
+                    ready = Instant::now() + Duration::from_secs(60);
+                }
+                Err(_) => {
+                    ready = Instant::now() + Duration::from_secs(5);
+                }
+            }
+        }
+    }
+}
+
+pub fn run(p: Peripherals) -> Result<()> {
+    let pins = p.pins;
+    let mut buttons = Buttons::new(pins.gpio0, pins.gpio18)?;
+    let mut led = PinDriver::output(pins.gpio3)?;
+    led.set_high()?;
+    let mut power = PinDriver::output(pins.gpio42)?;
+    power.set_high()?;
+    let mut speaker = PinDriver::output(pins.gpio46)?;
+    speaker.set_low()?;
+    let mut sd =
+        Storage::mount(p.sdmmc1, pins.gpio39, pins.gpio41, pins.gpio40).map_err(storage_error)?;
+    let cfg = settings(&mut sd)?;
+    sd.prepare_unsynced().map_err(storage_error)?;
+    let mut bus = I2cDriver::new(
+        p.i2c0,
+        pins.gpio47,
+        pins.gpio48,
+        &I2cConfig::new().baudrate(Hertz(100_000)),
+    )?;
+    let mut i2s = audio::prepare_i2s(
+        p.i2s0,
+        pins.gpio15,
+        pins.gpio16,
+        pins.gpio45,
+        pins.gpio14,
+        pins.gpio38,
+        cfg.sample_rate,
+    )?;
+    let mut battery = AdcChannelDriver::new(
+        AdcDriver::new(p.adc1)?,
+        pins.gpio4,
+        &AdcChannelConfig {
+            attenuation: attenuation::DB_12,
+            calibration: Calibration::Curve,
+            ..Default::default()
+        },
+    )?;
+    let mut battery_mv = move || -> std::result::Result<u32, sys::EspError> {
+        let mut sum = 0u32;
+        for _ in 0..16 {
+            sum += u32::from(battery.read()?);
+            FreeRtos::delay_ms(2);
+        }
+        Ok((sum / 16) * 2)
+    };
+    let events = EspSystemEventLoop::take()?;
+    let mut wifi = BlockingWifi::wrap(EspWifi::new(p.modem, events.clone(), None)?, events)?;
+    let uploader = Uploader {
+        sd: queue::SdGate::default(),
+        shutdown: AtomicBool::new(false),
+        changed: AtomicBool::new(false),
+    };
+    let screens = Screens::new();
+    std::thread::scope(|scope| -> Result<()> {
+        struct Shutdown<'a>(&'a Uploader);
+        impl Drop for Shutdown<'_> {
+            fn drop(&mut self) {
+                self.0.shutdown.store(true, Ordering::Release);
+                self.0.sd.busy.store(true, Ordering::Release);
+            }
+        }
+        let _shutdown = Shutdown(&uploader);
+        // The recording loop stays usable if display-worker allocation fails.
+        let screen_state = &screens;
+        let shutdown = &uploader.shutdown;
+        let dual = cfg.dual_server_buttons;
+        if std::thread::Builder::new()
+            .spawn_scoped(scope, move || {
+                crate::display::run(screen_state, dual, shutdown)
+            })
+            .is_err()
+        {
+            println!("Panel worker unavailable");
+        }
+        let queue_cfg = &cfg;
+        let queue_worker = &uploader;
+        std::thread::Builder::new()
+            .spawn_scoped(scope, move || queue_worker.run(&mut wifi, queue_cfg))?;
+        let mut ui = UiMachine::default();
+        ui.set_dual_server_buttons(cfg.dual_server_buttons);
+        let clock = Instant::now();
+        let mut boot = GestureDetector::default();
+        let mut pwr = GestureDetector::default();
+        loop {
+            FreeRtos::delay_ms(20);
+            let now = clock.elapsed().as_millis() as u32;
+            let (b, w) = (&mut buttons).pressed();
+            let bg = boot.update(now, b);
+            let wg = pwr.update(now, w);
+            let mode = if bg == Gesture::Short && !w {
+                Mode::Personal
+            } else if cfg.dual_server_buttons && wg == Gesture::Short && !b {
+                Mode::Meeting
+            } else {
+                continue;
+            };
+            if battery_mv()? <= 3500 {
+                screens.set(View::Status(CaptureStatus::LowBattery));
+                println!("Recording blocked: low battery");
+                continue;
+            }
+            let _resume_upload = uploader.sd.recording();
+            let mode_name = if mode == Mode::Personal {
+                "personal"
+            } else {
+                "meeting"
+            };
+            let suffix = if mode == Mode::Personal { 'p' } else { 'm' };
+            let mut random = [0u8; 16];
+            unsafe { sys::esp_fill_random(random.as_mut_ptr().cast(), random.len()) };
+            let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
+            let base = format!("rec/unsynced/{id}-{suffix}");
+            if !sd.base_available(&base).map_err(storage_error)? {
+                continue;
+            }
+            let name = format!("{base}.wav");
+            power.set_low()?;
+            FreeRtos::delay_ms(20);
+            if audio::initialize_codec(&mut bus, cfg.sample_rate, cfg.mic_gain_db).is_err() {
+                power.set_high()?;
+                screens.set(View::Status(CaptureStatus::Failed));
+                println!("Recording blocked: codec initialization failed");
+                continue;
+            }
+            let stop = AtomicBool::new(false);
+            let mut markers = Vec::new();
+            let started = Instant::now();
+            ui.on_recording_started(clock.elapsed().as_millis() as u32);
+            led.set_low()?;
+            screens.set(View::Recording {
+                mode,
+                minutes: 0,
+                markers: 0,
+            });
+            let done = AtomicBool::new(false);
+            let record = std::thread::scope(|scope| -> std::result::Result<_, io::Error> {
+                // The FAT mount remains on its owning thread. Only GPIO/ADC polling
+                // moves to a scoped worker while the recording function borrows SD.
+                struct SignalOnExit<'a>(&'a AtomicBool);
+                impl Drop for SignalOnExit<'_> {
+                    fn drop(&mut self) {
+                        self.0.store(true, Ordering::Release);
+                    }
+                }
+                let control = std::thread::Builder::new().spawn_scoped(scope, || {
+                    let _stop_on_exit = SignalOnExit(&stop);
+                    let mut last_battery = Instant::now();
+                    let mut last_screen = View::Recording {
+                        mode,
+                        minutes: 0,
+                        markers: 0,
+                    };
+                    while !done.load(Ordering::Acquire) {
+                        let now = clock.elapsed().as_millis() as u32;
+                        let (b, w) = (&mut buttons).pressed();
+                        let action = ui.on_gesture(now, Button::Boot, boot.update(now, b));
+                        if action.kind == ActType::StopRecording
+                            || started.elapsed() >= Duration::from_secs(4 * 3600)
+                        {
+                            break;
+                        }
+                        if ui.on_gesture(now, Button::Pwr, pwr.update(now, w)).kind
+                            == ActType::AddMarker
+                            && markers.len() < 4096
+                        {
+                            markers.push(started.elapsed().as_secs());
+                        }
+                        let new_view = View::Recording {
+                            mode,
+                            minutes: (started.elapsed().as_secs() / 60) as u16,
+                            markers: markers.len() as u16,
+                        };
+                        if new_view != last_screen {
+                            screens.set(new_view);
+                            last_screen = new_view;
+                        }
+                        if last_battery.elapsed() >= Duration::from_secs(5) {
+                            if battery_mv().unwrap_or(0) <= 3400 {
+                                break;
+                            }
+                            last_battery = Instant::now();
+                        }
+                        FreeRtos::delay_ms(20);
+                    }
+                })?;
+                let signal = SignalOnExit(&done);
+                let result = recording_scaffold::record_wav(
+                    &mut i2s,
+                    &mut sd,
+                    &name,
+                    cfg.sample_rate,
+                    &stop,
+                );
+                drop(signal);
+                control
+                    .join()
+                    .map_err(|_| io::Error::other("recording controls failed"))?;
+                Ok(result)
+            });
+            led.set_high()?;
+            power.set_high()?;
+            ui.on_recording_stopped();
+            let Ok(Ok(info)) = record else {
+                screens.set(View::Status(CaptureStatus::Failed));
+                println!("Recording interrupted; SD file retained");
+                continue;
+            };
+            let meta = serde_json::json!({
+                "recording_id":id, "mode":mode_name, "device_id":cfg.device_id,
+                "time_valid":false, "start":"", "duration_s":u64::from(info.bytes)/(u64::from(cfg.sample_rate)*2),
+                "sample_rate":cfg.sample_rate, "mic_gain_db":cfg.mic_gain_db,
+                "markers":markers, "agc":{"on":false,"mean_gain":1.0},
+                "dropped_bytes":info.dropped_bytes, "recovered":false, "fw_version":"rust-experiment"
+            });
+            if write_new_meta(&mut sd, &format!("{base}.json"), &meta).is_err() {
+                screens.set(View::Status(CaptureStatus::Failed));
+                println!("Metadata save failed; WAV retained");
+                continue;
+            }
+            screens.set(View::Status(CaptureStatus::Saved));
+            if info.storage_limit_reached {
+                println!("Stopped at SD reserve");
+            }
+            uploader.changed.store(true, Ordering::Release);
+        }
+    })
+}

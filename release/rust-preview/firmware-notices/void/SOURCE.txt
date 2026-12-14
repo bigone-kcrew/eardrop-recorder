@@ -1,0 +1,2 @@
+void 1.0.2 declares MIT in its published Cargo.toml. The upstream license text is from a6e061227f47ba8798b7e828ed0ac4e25382eb15.
+https://github.com/reem/rust-void/blob/a6e061227f47ba8798b7e828ed0ac4e25382eb15/LICENSE-MIT
