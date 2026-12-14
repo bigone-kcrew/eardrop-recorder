@@ -65,7 +65,7 @@ export function Firmware({ folder: firmwareFolder }: { folder?: string }) {
     <CardHeader><CardTitle>USB 펌웨어</CardTitle><CardDescription>Waveshare ESP32-S3-ePaper-1.54G (8MB)</CardDescription></CardHeader>
     <CardContent className="space-y-4">
       <ol className="list-decimal space-y-1 pl-5 text-sm">
-        <li>기기를 끄고 평소 쓰는 SD 카드를 빼세요.</li>
+        <li>기기를 끄고 FAT32 microSD 카드를 넣으세요. 기존 카드를 쓴다면 녹음과 설정을 PC에 먼저 복사하세요.</li>
         <li><strong>BOOT 버튼을 누른 채</strong> 데이터 전송용 USB 케이블을 연결한 뒤 버튼을 놓으세요.</li>
         <li><strong>포트 새로고침</strong>을 누르고 녹음기의 COM 포트를 선택하세요.</li>
       </ol>
@@ -87,7 +87,7 @@ export function Firmware({ folder: firmwareFolder }: { folder?: string }) {
           } catch (error) { setMessage(String(error)); }
         }}>이미지 선택</Button>
       </div>
-      <p className="text-sm text-muted-foreground">이전 펌웨어로 돌아갈 수 있도록 먼저 백업해 두세요. 설치를 검증하면 일반 부팅으로 재시작을 요청합니다. USB 작업 도구 다운로드에 인터넷이 필요합니다.</p>
+      <p className="text-sm text-muted-foreground">이전 펌웨어로 돌아갈 수 있도록 먼저 백업해 두세요. 설치를 검증하면 카드가 들어 있는 상태에서 일반 부팅으로 재시작을 요청합니다. USB 작업 도구 다운로드에 인터넷이 필요합니다.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={!port || running} onClick={() => void run("backup")}>백업</Button>
         <Button disabled={!port || !image || running} onClick={() => void run("install")}>설치</Button>

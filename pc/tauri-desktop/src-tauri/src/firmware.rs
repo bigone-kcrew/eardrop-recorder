@@ -90,10 +90,10 @@ pub fn start_firmware(app: tauri::AppHandle, port: String, operation: Operation)
                     progress.step = if name == "backup" {
                         "8MB 백업과 기기 대조를 완료했습니다. SHA-256 파일을 함께 저장했습니다."
                     } else {
-                        "펌웨어 쓰기와 검증을 완료했습니다. 일반 부팅으로 재시작을 요청했습니다."
+                        "펌웨어 쓰기와 검증을 완료했습니다. 일반 부팅으로 재시작을 요청했습니다. 기기 화면의 녹음 대기 표시를 확인하세요."
                     }.into();
                     if let Some(warning) = restart_warning {
-                        progress.step = format!("펌웨어 쓰기와 검증을 완료했습니다. 자동 재시작을 확인하지 못했습니다. USB를 뽑은 뒤 BOOT를 누르지 않고 다시 연결하세요.\n{warning}");
+                        progress.step = format!("펌웨어 쓰기와 검증을 완료했습니다. 자동 재시작을 확인하지 못했습니다. FAT32 microSD가 들어 있는지 확인하고, BOOT를 누르지 않은 채 USB를 다시 연결하세요.\n{warning}");
                     }
                 }
                 Err(error) => {
