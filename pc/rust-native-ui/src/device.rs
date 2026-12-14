@@ -62,17 +62,23 @@ impl Device {
             .any(|name| self.matches_backend_name(name))
     }
 
-    pub(crate) fn in_nemo_diagnostics(self, report: &str) -> bool {
-        let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
-            return false;
-        };
-        report["devices"].as_array().is_some_and(|devices| {
-            devices.iter().any(|device| {
+    /// NeMo 0.3.1 numbers all GPU devices together, even with a named backend.
+    pub(crate) fn nemo_argument(self, report: &str) -> Option<String> {
+        let (backend, _) = self.gpu()?;
+        let report: serde_json::Value = serde_json::from_str(report).ok()?;
+        if report["features"][format!("backend_{backend}")] != true {
+            return None;
+        }
+        report["devices"]
+            .as_array()?
+            .iter()
+            .filter(|device| matches!(device["type"].as_str(), Some("gpu" | "integrated-gpu")))
+            .position(|device| {
                 device["name"]
                     .as_str()
                     .is_some_and(|name| self.matches_backend_name(name))
             })
-        })
+            .map(|index| format!("{backend}:{index}"))
     }
 }
 
@@ -102,8 +108,11 @@ mod tests {
         let crisp = "    [0] cpu name=CPU desc=host\n    [1] gpu name=Vulkan0 desc=AMD\n    [2] gpu name=CUDA0 desc=NVIDIA\n    [3] gpu name=Vulkan1 desc=AMD\n";
         assert!(Device::Vulkan(1).in_crisp_diagnostics(crisp));
         assert!(!Device::Cuda(2).in_crisp_diagnostics(crisp));
-        let nemo = r#"{"devices":[{"name":"CPU"},{"name":"Vulkan0"},{"name":"CUDA0"}]}"#;
-        assert!(Device::Cuda(0).in_nemo_diagnostics(nemo));
-        assert!(!Device::Cuda(2).in_nemo_diagnostics(nemo));
+        let nemo = r#"{"features":{"backend_cuda":true,"backend_vulkan":true},"devices":[{"name":"CPU","type":"cpu"},{"name":"Vulkan0","type":"integrated-gpu"},{"name":"CUDA0","type":"gpu"}]}"#;
+        assert_eq!(
+            Device::Cuda(0).nemo_argument(nemo).as_deref(),
+            Some("cuda:1")
+        );
+        assert!(Device::Cuda(2).nemo_argument(nemo).is_none());
     }
 }

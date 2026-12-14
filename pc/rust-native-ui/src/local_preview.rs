@@ -254,22 +254,24 @@ impl Engine for LocalEngine {
             Diarization::Nemotron => {
                 let model = self.model_path(Model::NemotronDiarizationQ8, cancel)?;
                 let engine = engine_path(&self.options.engines, "nemo-speech", device);
-                if device != Device::Cpu {
+                let argument = if device == Device::Cpu {
+                    device.to_string()
+                } else {
                     let output = self.report(cohere::probe_engine(
                         &engine,
                         audio.path(),
                         &["doctor", "--json"],
                         cancel,
                     ))?;
-                    if !device.in_nemo_diagnostics(&output) {
-                        return self.report(Err("NeMo에서 선택한 GPU를 찾지 못했습니다. 엔진과 드라이버를 확인하거나 CPU로 다시 시도하세요."));
-                    }
-                }
+                    self.report(device.nemo_argument(&output).ok_or(
+                        "NeMo에서 선택한 GPU를 찾지 못했습니다. 엔진과 드라이버를 확인하거나 CPU로 다시 시도하세요.",
+                    ))?
+                };
                 eardrop_diar_experiment::diarize_on_device(
                     &engine,
                     &model,
                     &wav,
-                    &device.to_string(),
+                    &argument,
                     Duration::from_secs(3600),
                     cancel,
                 )
