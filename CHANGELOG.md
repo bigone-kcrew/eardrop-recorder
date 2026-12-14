@@ -1,5 +1,11 @@
 # 변경 기록
 
+## 0.1.0-preview.3
+
+- **New** · Windows PC 앱의 **기기 연결 · 펌웨어 설치**에서 USB 펌웨어를 설치합니다. 기존 8MB 플래시 백업과 검증을 마친 뒤 쓰기를 시작합니다.
+- **New** · Linux용 eardrop-firmware로 같은 이미지의 백업·설치·검증을 실행합니다.
+- **Fix** · 수동 설치 안내에 Windows CMD에서도 동작하는 SHA-256 명령을 추가했습니다.
+
 ## 0.1.0-preview.2
 
 - **New** · Whisper tiny와 Cohere Transcribe 2·Nano 중 한국어 전사 모델을 선택합니다.
