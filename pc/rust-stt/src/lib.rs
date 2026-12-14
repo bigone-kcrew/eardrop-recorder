@@ -76,6 +76,26 @@ pub fn transcribe_verified_model(
     })
 }
 
+/// The model is verified on disk by the caller before opening it.
+pub fn transcribe_verified_path(
+    model: &Path,
+    input: &Path,
+    language: &str,
+    threads: i32,
+    limits: DecodeLimits,
+    cancel: &AtomicBool,
+) -> Result<Vec<Segment>, SttError> {
+    let model = model.to_str().ok_or(SttError("모델 경로를 읽지 못했습니다."))?;
+    let audio = decode_file_bounded(input, limits, cancel)
+        .map_err(|_| SttError("오디오를 읽지 못했습니다."))?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(SttError("전사를 취소했습니다."));
+    }
+    transcribe_with(audio, language, threads, |options| {
+        WhisperContext::new_with_params(model, options)
+    })
+}
+
 fn transcribe_with(
     audio: Audio,
     language: &str,

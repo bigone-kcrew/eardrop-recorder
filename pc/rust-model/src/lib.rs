@@ -20,6 +20,10 @@ const DOWNLOAD_BUDGET: Duration = Duration::from_secs(30 * 60);
 #[derive(Clone, Copy, Debug)]
 pub enum Model {
     WhisperTiny,
+    WhisperLargeV3,
+    WhisperLargeV3Turbo,
+    WhisperMedium,
+    WhisperSmall,
     CohereTranscribe2,
     CohereTranscribe2Nano,
     NemotronDiarizationQ8,
@@ -61,6 +65,30 @@ impl Model {
     fn spec(self) -> Spec {
         match self {
   Self::WhisperTiny => Spec {name:"whisper-tiny.bin",url:"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",size:77691713,sha256:"be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"},
+  Self::WhisperSmall => Spec {
+      name: "ggml-small-q5_1.bin",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+      size: 190085487,
+      sha256: "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+  },
+  Self::WhisperMedium => Spec {
+      name: "ggml-medium-q5_0.bin",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium-q5_0.bin",
+      size: 539212467,
+      sha256: "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+  },
+  Self::WhisperLargeV3Turbo => Spec {
+      name: "ggml-large-v3-turbo-q5_0.bin",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+      size: 574041195,
+      sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+  },
+  Self::WhisperLargeV3 => Spec {
+      name: "ggml-large-v3-q5_0.bin",
+      url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-q5_0.bin",
+      size: 1081140203,
+      sha256: "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+  },
   Self::CohereTranscribe2 => Spec {
       name: "cohere-transcribe-2-q4_k.gguf",
       url: "https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/22225efed010d41d55c7b6e188111088fab07be4/cohere-transcribe-2-q4_k.gguf",

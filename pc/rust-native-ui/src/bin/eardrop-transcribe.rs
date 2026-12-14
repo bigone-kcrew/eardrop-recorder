@@ -1,4 +1,5 @@
 use eardrop_model_experiment::{download, Model};
+use eardrop_native_prototype::device::Device;
 use eardrop_native_prototype::local_preview::{
     engine_directory, LocalPreview, Options, SpeechModel,
 };
@@ -8,21 +9,17 @@ use std::{ffi::OsString, path::PathBuf, sync::atomic::AtomicBool, time::Duration
 
 const USAGE: &str = "사용법
   eardrop-transcribe install MODEL --models DIR
-  eardrop-transcribe INPUT --models DIR --output FILE [--model MODEL] [--mode MODE] [--diarize]
+  eardrop-transcribe INPUT --models DIR --output FILE [--model MODEL] [--mode MODE] [--diarization none|nemotron] [--stt-device DEVICE] [--diar-device DEVICE]
 
-MODEL: whisper, cohere-nano, cohere-2 (install은 nemotron도 지원)
+MODEL: whisper-tiny, whisper-small, whisper-medium, whisper-large-v3, whisper-large-v3-turbo, cohere-nano, cohere-2
+DEVICE: cpu, cuda:N, vulkan:N (N은 0부터 시작)
 MODE: memo, lecture, meeting
 FILE 확장자: .txt, .md, .csv, .json
 외부 엔진 경로는 --engines DIR로 지정할 수 있습니다. 기본값은 실행 파일 옆 engines 폴더입니다.
 ";
 
 fn speech_model(name: &str) -> Result<SpeechModel, &'static str> {
-    match name {
-        "whisper" => Ok(SpeechModel::Whisper),
-        "cohere-nano" => Ok(SpeechModel::CohereNano),
-        "cohere-2" => Ok(SpeechModel::Cohere2),
-        _ => Err("전사 모델 이름을 확인해 주세요."),
-    }
+    SpeechModel::from_id(name).ok_or("전사 모델 이름을 확인해 주세요.")
 }
 
 fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
@@ -37,6 +34,8 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let mut model = SpeechModel::Whisper;
     let mut mode = Mode::Memo;
     let mut diarize = false;
+    let mut stt_device = Device::Cpu;
+    let mut diar_device = Device::Cpu;
     let mut model_dir = None;
     let mut engines = None;
     let mut output = None;
@@ -62,6 +61,25 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
             Some("--output") if !installing => output = Some(PathBuf::from(value)),
             Some("--model") if !installing => {
                 model = speech_model(value.to_str().ok_or("모델 이름을 확인해 주세요.")?)?;
+            }
+            Some("--stt-device") if !installing => {
+                stt_device = value
+                    .to_str()
+                    .ok_or("전사 장치를 확인해 주세요.")?
+                    .parse()?;
+            }
+            Some("--diar-device") if !installing => {
+                diar_device = value
+                    .to_str()
+                    .ok_or("화자 구분 장치를 확인해 주세요.")?
+                    .parse()?;
+            }
+            Some("--diarization") if !installing => {
+                diarize = match value.to_str() {
+                    Some("none") => false,
+                    Some("nemotron") => true,
+                    _ => return Err("화자 구분 모델을 확인해 주세요.".into()),
+                };
             }
             Some("--mode") if !installing => {
                 mode = match value.to_str() {
@@ -115,6 +133,8 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
             model,
             mode,
             diarize,
+            stt_device,
+            diar_device,
             engines,
             title,
             start_iso: String::new(),

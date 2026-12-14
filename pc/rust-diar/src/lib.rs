@@ -172,6 +172,17 @@ pub fn diarize_controlled(
     timeout: Duration,
     cancel: &AtomicBool,
 ) -> Result<Vec<Turn>, DiarError> {
+    diarize_on_device(engine, model, wav, "cpu", timeout, cancel)
+}
+
+pub fn diarize_on_device(
+    engine: &Path,
+    model: &Path,
+    wav: &Path,
+    device: &str,
+    timeout: Duration,
+    cancel: &AtomicBool,
+) -> Result<Vec<Turn>, DiarError> {
     let engine = regular(engine, "화자 구분 실행 파일을 찾지 못했습니다.")?;
     let model = regular(model, "화자 구분 GGUF 모델을 찾지 못했습니다.")?;
     let wav = regular(wav, "음성 파일을 찾지 못했습니다.")?;
@@ -195,7 +206,7 @@ pub fn diarize_controlled(
         .arg(wav)
         .arg("--model")
         .arg(model)
-        .args(["--device", "cpu", "--format", "json"])
+        .args(["--device", device, "--format", "json"])
         .env("NO_COLOR", "1");
     let output = run_process(command, timeout, cancel)?;
     parse_output(&output)

@@ -1,5 +1,5 @@
 //! Read-only local WAV/M4A transcription and in-memory preview.
-use crate::cohere;
+use crate::{cohere, device::Device};
 use eardrop_compat::{
     audio::DecodeLimits,
     merge::{Segment, Turn, Utterance},
@@ -48,25 +48,71 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpeechModel {
     Whisper,
-    Cohere2,
+    WhisperSmall,
+    WhisperMedium,
+    WhisperLargeV3Turbo,
+    WhisperLargeV3,
     CohereNano,
+    Cohere2,
 }
 
 impl SpeechModel {
-    pub const ALL: [Self; 3] = [Self::Whisper, Self::CohereNano, Self::Cohere2];
+    pub const ALL: [Self; 7] = [
+        Self::Whisper,
+        Self::WhisperSmall,
+        Self::WhisperMedium,
+        Self::WhisperLargeV3Turbo,
+        Self::WhisperLargeV3,
+        Self::CohereNano,
+        Self::Cohere2,
+    ];
     pub fn model(self) -> Model {
         match self {
             Self::Whisper => Model::WhisperTiny,
-            Self::Cohere2 => Model::CohereTranscribe2,
+            Self::WhisperSmall => Model::WhisperSmall,
+            Self::WhisperMedium => Model::WhisperMedium,
+            Self::WhisperLargeV3Turbo => Model::WhisperLargeV3Turbo,
+            Self::WhisperLargeV3 => Model::WhisperLargeV3,
             Self::CohereNano => Model::CohereTranscribe2Nano,
+            Self::Cohere2 => Model::CohereTranscribe2,
+        }
+    }
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Whisper => "whisper-tiny",
+            Self::WhisperSmall => "whisper-small",
+            Self::WhisperMedium => "whisper-medium",
+            Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
+            Self::WhisperLargeV3 => "whisper-large-v3",
+            Self::CohereNano => "cohere-nano",
+            Self::Cohere2 => "cohere-2",
         }
     }
     pub fn label(self) -> &'static str {
         match self {
             Self::Whisper => "Whisper tiny (78 MB)",
-            Self::Cohere2 => "Cohere Transcribe 2 (1.25 GB)",
+            Self::WhisperSmall => "Whisper small Q5 (190 MB)",
+            Self::WhisperMedium => "Whisper medium Q5 (539 MB)",
+            Self::WhisperLargeV3Turbo => "Whisper large-v3-turbo Q5 (574 MB)",
+            Self::WhisperLargeV3 => "Whisper large-v3 Q5 (1.08 GB)",
             Self::CohereNano => "Cohere Transcribe 2 Nano (284 MB)",
+            Self::Cohere2 => "Cohere Transcribe 2 (1.25 GB)",
         }
+    }
+    pub fn is_whisper(self) -> bool {
+        !matches!(self, Self::CohereNano | Self::Cohere2)
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        let id = match id {
+            "whisper" | "tiny" => "whisper-tiny",
+            "small" => "whisper-small",
+            "medium" => "whisper-medium",
+            "large-v3" => "whisper-large-v3",
+            "large-v3-turbo" => "whisper-large-v3-turbo",
+            _ => id,
+        };
+        Self::ALL.into_iter().find(|model| model.id() == id)
     }
 }
 
@@ -74,6 +120,8 @@ pub struct Options {
     pub model: SpeechModel,
     pub mode: Mode,
     pub diarize: bool,
+    pub stt_device: Device,
+    pub diar_device: Device,
     pub engines: PathBuf,
     pub title: String,
     pub start_iso: String,
@@ -114,34 +162,22 @@ impl LocalEngine {
 
 impl Engine for LocalEngine {
     fn stt(&self, input: &Path, cancel: &AtomicBool) -> Result<Vec<Segment>, ()> {
-        if self.options.model != SpeechModel::Whisper {
-            let model = self.model_path(self.options.model.model(), cancel)?;
+        let choice = self.options.model;
+        let model = self.model_path(choice.model(), cancel)?;
+        if !choice.is_whisper() || self.options.stt_device != Device::Cpu {
             let audio = self.report(cohere::prepare_audio(input, PREVIEW_LIMITS, cancel))?;
             return self.report(cohere::transcribe(
-                &engine_path(&self.options.engines, "crispasr"),
+                &engine_path(&self.options.engines, "crispasr", self.options.stt_device),
                 &model,
                 audio.path(),
                 &self.language,
                 self.options.diarize,
+                choice.is_whisper(),
+                self.options.stt_device,
                 cancel,
             ));
         }
-        let model = Model::WhisperTiny
-            .load_from(&self.model_dir, cancel)
-            .map_err(|error| {
-                use eardrop_model_experiment::Error;
-                *self.model_error.lock().unwrap() = Some(match error {
-                    Error::Missing => "음성 인식 모델을 먼저 설치해 주세요.",
-                    Error::Integrity => {
-                        "모델 검증에 실패했습니다. 기존 모델을 확인한 뒤 다시 설치해 주세요."
-                    }
-                    _ => "설치된 모델을 읽지 못했습니다.",
-                });
-            })?;
-        if cancel.load(Ordering::Relaxed) {
-            return Err(());
-        }
-        eardrop_whisper_experiment::transcribe_verified_model(
+        eardrop_whisper_experiment::transcribe_verified_path(
             &model,
             input,
             &self.language,
@@ -164,11 +200,25 @@ impl Engine for LocalEngine {
     fn diarize(&self, input: &Path, cancel: &AtomicBool) -> Result<Vec<Turn>, ()> {
         let model = self.model_path(Model::NemotronDiarizationQ8, cancel)?;
         let audio = self.report(cohere::prepare_audio(input, PREVIEW_LIMITS, cancel))?;
+        let device = self.options.diar_device;
+        let engine = engine_path(&self.options.engines, "nemo-speech", device);
+        if device != Device::Cpu {
+            let output = self.report(cohere::probe_engine(
+                &engine,
+                audio.path(),
+                &["doctor", "--json"],
+                cancel,
+            ))?;
+            if !device.in_nemo_diagnostics(&output) {
+                return self.report(Err("NeMo에서 선택한 GPU를 찾지 못했습니다. 엔진과 드라이버를 확인하거나 CPU로 다시 시도하세요."));
+            }
+        }
         self.report(
-            eardrop_diar_experiment::diarize_controlled(
-                &engine_path(&self.options.engines, "nemo-speech"),
+            eardrop_diar_experiment::diarize_on_device(
+                &engine,
                 &model,
                 &audio.path().join("audio.wav"),
+                &device.to_string(),
                 Duration::from_secs(3600),
                 cancel,
             )
@@ -198,9 +248,15 @@ impl Engine for LocalEngine {
     }
 }
 
-fn engine_path(dir: &Path, name: &str) -> PathBuf {
+fn engine_path(dir: &Path, name: &str, device: Device) -> PathBuf {
     let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let isolated = dir.join(name).join(&filename);
+    if let Some((backend, _)) = device.gpu() {
+        let specific = dir.join(format!("{name}-{backend}")).join(&filename);
+        if specific.is_file() {
+            return specific;
+        }
+    }
     if isolated.is_file() {
         isolated
     } else {
@@ -237,6 +293,8 @@ impl LocalPreview {
                 model: SpeechModel::Whisper,
                 mode: Mode::Memo,
                 diarize: false,
+                stt_device: Device::Cpu,
+                diar_device: Device::Cpu,
                 engines: PathBuf::new(),
                 title: "로컬 전사".into(),
                 start_iso: String::new(),
@@ -269,6 +327,9 @@ impl LocalPreview {
         }
         if !matches!(language, "ko" | "en") {
             return Err("지원하지 않는 언어입니다.");
+        }
+        if !options.diarize && options.diar_device != Device::Cpu {
+            return Err("화자 구분을 켠 뒤 화자 구분 GPU를 선택해 주세요.");
         }
         self.worker.take();
         *self.model_error.lock().unwrap() = None;
