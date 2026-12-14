@@ -15,7 +15,8 @@
 <p>통합 ZIP을 풀고 PC 앱에서 <strong>기기 연결 · 펌웨어 설치</strong>를 누릅니다. COM 포트와 펌웨어 이미지를 확인한 뒤 <strong>백업 후 설치</strong>를 누릅니다. 이미지 해시와 기존 펌웨어 백업은 설치 창에서 확인합니다.</p>
 <h2>Linux CLI</h2>
 <p>esptool 4.11.0이 설치된 환경에서 아래 명령의 포트와 백업 폴더를 바꿔 실행합니다.</p>
-<pre>eardrop-firmware install /dev/ttyACM0 ./eardrop-rust-esp32s3-usb.bin ~/eardrop-backups</pre>
+<pre>mkdir -p ~/eardrop-backups
+./eardrop-firmware install /dev/ttyACM0 ./eardrop-rust-esp32s3-usb.bin ~/eardrop-backups</pre>
 <h2>수동 설치 1. 포트와 기기 확인</h2>
 <p>기기를 끈 뒤 기존 SD 카드를 빼서 보관합니다. Windows PC에 데이터 전송용 USB 케이블로 연결하고 장치 관리자에서 COM 포트를 확인합니다. 포트가 나오지 않으면 기기를 끄고 BOOT를 누른 채 USB를 다시 연결한 뒤 놓습니다.</p>
 <p>Python 3가 설치된 PC에서 이 파일이 들어 있는 폴더에 PowerShell을 엽니다. 아래 모든 명령의 <code>COM4</code>는 확인한 포트로 바꿉니다.</p>
@@ -43,6 +44,10 @@ py -m esptool --chip esp32s3 --port COM4 verify_flash 0x0 eardrop-rust-esp32s3-u
 <pre>Get-FileHash .\before-rust.bin -Algorithm SHA256
 py -m esptool --chip esp32s3 --port COM4 write_flash 0x0 before-rust.bin
 py -m esptool --chip esp32s3 --port COM4 verify_flash 0x0 before-rust.bin</pre>
+<p>Linux에서는 같은 기기를 연결한 뒤 실제 포트 이름으로 아래 명령을 실행합니다. 백업 폴더에서 해시가 일치하는지 먼저 확인합니다.</p>
+<pre>sha256sum -c SHA256SUMS.txt
+esptool.py --chip esp32s3 --port /dev/ttyACM0 write_flash 0 before-rust.bin
+esptool.py --chip esp32s3 --port /dev/ttyACM0 verify_flash 0 before-rust.bin</pre>
 <p>검증이 끝나면 기기를 끄고 원래 카드를 넣습니다.</p>
 <p><a href="https://docs.waveshare.com/ESP32-S3-ePaper-1.54G">Waveshare 기기 사양</a> · <a href="https://docs.espressif.com/projects/esptool/en/release-v4/esp32s3/esptool/basic-commands.html">Espressif 설치 명령</a></p>
 </body>
