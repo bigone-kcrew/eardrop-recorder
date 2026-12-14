@@ -1,0 +1,76 @@
+name: Capture released Windows windows
+on:
+  push:
+    branches: [docs-install-capture]
+permissions:
+  contents: read
+jobs:
+  screenshot:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - name: Download the released application
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'eardrop-capture'
+          New-Item -ItemType Directory $root | Out-Null
+          gh release download v0.1.0-preview.3 -R bigone-kcrew/eardrop-recorder --pattern 'eardrop-kit-windows-*.zip' --pattern 'SHA256SUMS.txt' --dir $root
+          if ($LASTEXITCODE) { throw 'Download failed' }
+          $zip = Get-ChildItem $root -Filter '*.zip'
+          $expected = (Select-String -LiteralPath (Join-Path $root 'SHA256SUMS.txt') -SimpleMatch $zip.Name).Line.Split(' ')[0]
+          if ((Get-FileHash $zip).Hash -ne $expected) { throw 'Unexpected ZIP digest' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath (Join-Path $root 'kit')
+          "EARDROP_CAPTURE=$root" >> $env:GITHUB_ENV
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Capture the PC app and USB installer
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public class CaptureWindow {
+            [StructLayout(LayoutKind.Sequential)]
+            public struct RECT { public int Left, Top, Right, Bottom; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr dc, uint flags);
+          }
+          '@
+          $root = $env:EARDROP_CAPTURE
+          $pc = Join-Path $root 'kit\PC'
+          $images = New-Item -ItemType Directory (Join-Path $root 'images')
+          foreach ($item in @(@{Exe='eardrop-native-prototype'; Image='windows-app'}, @{Exe='eardrop-firmware'; Image='windows-usb-installer'})) {
+            $p = Start-Process -FilePath (Join-Path $pc ($item.Exe+'.exe')) -PassThru
+            try {
+              for ($i=0; $i -lt 50; $i++) {
+                Start-Sleep -Milliseconds 200
+                $p.Refresh()
+                if ($p.HasExited) { throw "$($item.Exe) exited" }
+                if ($p.MainWindowHandle -ne [IntPtr]::Zero) { break }
+              }
+              if ($p.MainWindowHandle -eq [IntPtr]::Zero) { throw 'No window handle' }
+              Start-Sleep -Milliseconds 700
+              $rect = New-Object CaptureWindow+RECT
+              if (-not [CaptureWindow]::GetWindowRect($p.MainWindowHandle, [ref]$rect)) { throw 'No window rectangle' }
+              $bitmap = New-Object Drawing.Bitmap(($rect.Right-$rect.Left), ($rect.Bottom-$rect.Top))
+              $g = [Drawing.Graphics]::FromImage($bitmap)
+              $dc = $g.GetHdc()
+              try {
+                if (-not [CaptureWindow]::PrintWindow($p.MainWindowHandle, $dc, 2)) { throw 'PrintWindow failed' }
+              } finally {
+                $g.ReleaseHdc($dc)
+                $g.Dispose()
+              }
+              $bitmap.Save((Join-Path $images.FullName ($item.Image+'.png')), [Drawing.Imaging.ImageFormat]::Png)
+              $bitmap.Dispose()
+            } finally {
+              $null = $p.CloseMainWindow()
+              if (-not $p.WaitForExit(2500)) { $p.Kill() }
+            }
+          }
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-docs-windows-screens
+          path: ${{ runner.temp }}/eardrop-capture/images/
+          if-no-files-found: error
