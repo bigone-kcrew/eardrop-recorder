@@ -13,6 +13,7 @@ tauri = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
 eardrop-native-prototype = { path = "../../rust-native-ui" }
 eardrop-model-experiment = { path = "../../rust-model" }
 eardrop-process-experiment = { path = "../../rust-process" }
@@ -20,4 +21,3 @@ eardrop-worker-experiment = { path = "../../rust-worker" }
 
 [target.'cfg(windows)'.dependencies]
 eardrop-firmware-install = { path = "../../../tools/rust-usb-installer" }
-tempfile = "3"

@@ -54,6 +54,15 @@ fn open_inbox(state: State<'_, Mutex<Desktop>>, folder: PathBuf) -> Result<Value
 }
 
 #[tauri::command]
+fn open_saved_inbox(state: State<'_, Mutex<Desktop>>) -> Result<Option<Value>, String> {
+    let path = locations::load()?.recordings;
+    if !path.join("catalog.sqlite3").is_file() {
+        return Ok(None);
+    }
+    open_inbox(state, path).map(Some)
+}
+
+#[tauri::command]
 fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
     let mut desktop = state.lock().map_err(|e| e.to_string())?;
     let (audio, start_iso, duration_s, mode) = match (job.audio, job.received_index) {
@@ -165,6 +174,8 @@ fn finish_window_smoke(app: tauri::AppHandle) {
 }
 
 mod report;
+mod locations;
+use locations::{folders, set_folders};
 #[cfg(windows)]
 mod firmware;
 #[cfg(windows)]
@@ -173,7 +184,8 @@ use firmware::{firmware_devices, firmware_progress, start_firmware};
 fn main() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Mutex::new(Desktop::default()));
+        .manage(Mutex::new(Desktop::default()))
+        .manage(locations::LocationLock::default());
     #[cfg(windows)]
     let builder = {
         use tauri::Manager;
@@ -186,10 +198,10 @@ fn main() {
         })
     };
     #[cfg(windows)]
-    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, start_job, status, transcript,
+    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders,
             install_model, cancel, save_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
     #[cfg(not(windows))]
-    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, start_job, status, transcript,
+    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders,
             install_model, cancel, save_result, window_smoke_enabled, finish_window_smoke]);
     builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");

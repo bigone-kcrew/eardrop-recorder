@@ -63,6 +63,7 @@ pub fn bundled_image() -> Option<PathBuf> {
     let exe = env::current_exe().ok()?;
     let folder = exe.parent()?;
     [
+        folder.join("지원").join("firmware").join(IMAGE_NAME),
         folder.join(IMAGE_NAME),
         folder.join("..").join("기기").join(IMAGE_NAME),
     ]

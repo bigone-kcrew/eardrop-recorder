@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 type Devices = { ports: string[]; image: string | null };
 type Progress = { operation: "backup" | "install" | null; state: string; step: string; backupFile: string | null };
 
-export function Firmware() {
+export function Firmware({ folder: firmwareFolder }: { folder?: string }) {
   const [ports, setPorts] = useState<string[]>([]);
   const [port, setPort] = useState("");
   const [image, setImage] = useState("");
@@ -53,7 +53,7 @@ export function Firmware() {
     setMessage("");
     try {
       if (kind === "install" && !window.confirm(`${port} 기기의 펌웨어를 교체합니다. 지금 설치할까요?`)) return;
-      const folder = kind === "backup" ? await open({ title: "백업 보관 폴더", directory: true }) : null;
+      const folder = kind === "backup" ? await open({ title: "백업 보관 폴더", directory: true, defaultPath: firmwareFolder }) : null;
       if (kind === "backup" && typeof folder !== "string") return;
       await invoke("start_firmware", { port, operation: kind === "backup" ? { kind, folder } : { kind, image } });
       setProgress(await invoke<Progress>("firmware_progress"));
@@ -82,7 +82,7 @@ export function Firmware() {
         <span className="break-all text-sm">{image.split(/[\\/]/).pop() || "펌웨어 이미지 선택 필요"}</span>
         <Button variant="outline" disabled={running} onClick={async () => {
           try {
-            const file = await open({ title: "펌웨어 이미지 선택", filters: [{ name: "펌웨어", extensions: ["bin"] }] });
+            const file = await open({ title: "펌웨어 이미지 선택", defaultPath: firmwareFolder, filters: [{ name: "펌웨어", extensions: ["bin"] }] });
             if (typeof file === "string") setImage(file);
           } catch (error) { setMessage(String(error)); }
         }}>이미지 선택</Button>

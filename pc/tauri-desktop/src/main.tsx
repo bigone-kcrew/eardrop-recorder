@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Firmware } from "./firmware";
+import { fileIn, FolderSettings, type Folders } from "./folders";
 import "./index.css";
 
 type Recording = { date: string; mode: string; duration: number; status: string };
@@ -29,6 +30,7 @@ const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 
 function App() {
   const [tab, setTab] = useState("inbox");
+  const [folders, setFolders] = useState<Folders>();
   const [inbox, setInbox] = useState<string>();
   const [rows, setRows] = useState<Recording[]>([]);
   const [model, setModel] = useState<ModelId>("whisper-tiny");
@@ -51,6 +53,11 @@ function App() {
       await callback();
     } catch (error) { setNotice(String(error).replace(/^Error: /, "")); }
   }
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    invoke<Folders>("folders").then(setFolders).catch((error) => setNotice(String(error)));
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -88,8 +95,20 @@ function App() {
     return () => { current = false; };
   }, [worker.stage]);
 
+  useEffect(() => {
+    if (!folders || !isTauri()) return;
+    let current = true;
+    invoke<Recording[]>("open_saved_inbox").then((data) => {
+      if (current && data) {
+        setInbox(folders.recordings);
+        setRows(data);
+      }
+    }).catch((error) => { if (current) setNotice(String(error)); });
+    return () => { current = false; };
+  }, [folders]);
+
   const chooseInbox = () => action(async () => {
-    const folder = await open({ title: "녹음 수신 폴더 선택", directory: true, defaultPath: inbox });
+    const folder = await open({ title: "녹음 수신 폴더 선택", directory: true, defaultPath: inbox || folders?.recordings });
     if (typeof folder !== "string") return;
     const data = await invoke<Recording[]>("open_inbox", { folder });
     setInbox(folder);
@@ -110,7 +129,7 @@ function App() {
   });
 
   const saveResult = () => action(async () => {
-    const path = await save({ defaultPath: `이어들어.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
+    const path = await save({ defaultPath: folders ? fileIn(folders.output, `이어들어.${format}`) : `이어들어.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
     if (!path) return;
     await invoke("save_result", { path });
     setNotice("결과를 저장했습니다.");
@@ -179,12 +198,17 @@ function App() {
       </TabsContent>
       <TabsContent value="device" className="space-y-4">
         <h1 className="text-xl font-bold">기기 연결</h1>
-        <Firmware />
-        <Card><CardHeader><CardTitle>Wi-Fi 수신</CardTitle><CardDescription>배포 킷의 수신기를 실행한 뒤 해당 폴더를 선택합니다.</CardDescription></CardHeader>
-          <CardContent><Button variant="outline" onClick={() => void chooseInbox()}>수신 폴더 선택</Button></CardContent></Card>
+        <Firmware folder={folders?.firmware} />
+        <Card><CardHeader><CardTitle>Wi-Fi 수신</CardTitle><CardDescription>수신기를 설정할 때 아래 경로를 수신 폴더로 사용하세요.</CardDescription></CardHeader>
+          <CardContent className="space-y-2">{folders && <p className="break-all text-sm">{folders.recordings}</p>}<Button variant="outline" onClick={() => void chooseInbox()}>수신 폴더 선택</Button></CardContent></Card>
       </TabsContent>
       <TabsContent value="settings" className="space-y-4">
         <h1 className="text-xl font-bold">설정</h1>
+        <FolderSettings folders={folders} onChange={(value) => {
+          setFolders(value);
+          setInbox(undefined);
+          setRows([]);
+        }} />
         <Card><CardHeader><CardTitle>전사와 회의 화자 구분</CardTitle><CardDescription>화자 구분은 회의에 적용됩니다.</CardDescription></CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
