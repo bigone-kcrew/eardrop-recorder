@@ -124,6 +124,9 @@ pub(crate) fn transcribe(
 }
 
 fn backend_confirmed(diagnostics: &str, device: Device, whisper: bool) -> bool {
+    if whisper && diagnostics.lines().any(|line| line.starts_with("whisper_backend_init_gpu: failed to initialize ")) {
+        return false;
+    }
     diagnostics.lines().any(|line| {
         let name = if whisper {
             line.strip_prefix("whisper_backend_init_gpu: using ")

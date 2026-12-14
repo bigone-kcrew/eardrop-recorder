@@ -11,7 +11,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::AtomicBool,
         Arc, Mutex,
     },
     time::Duration,
@@ -151,8 +151,9 @@ impl LocalEngine {
             model
                 .verify_path(&self.model_dir, cancel)
                 .map_err(|error| match error {
-                    eardrop_model_experiment::Error::Missing => {
-                        "선택한 전사 또는 화자 구분 모델을 먼저 설치해 주세요."
+                    eardrop_model_experiment::Error::Missing => match model {
+                        Model::NemotronDiarizationQ8 => "Nemotron 모델을 먼저 설치해 주세요.",
+                        _ => "음성 인식 모델을 먼저 설치해 주세요.",
                     }
                     _ => "모델 파일 검사에 실패했습니다. 설치된 파일과 SHA-256을 확인해 주세요.",
                 }),

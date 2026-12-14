@@ -106,8 +106,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .parent(&ui.home).build(&mut ui.local_diar)?;
     nwg::TextInput::builder().position((84,464)).size((125,28)).text("cpu")
         .parent(&ui.home).build(&mut ui.local_stt_device)?;
-    nwg::TextInput::builder().position((334,464)).size((120,28)).text("cpu").enabled(false)
+    nwg::TextInput::builder().position((334,464)).size((120,28)).text("cpu")
         .parent(&ui.home).build(&mut ui.local_diar_device)?;
+    ui.local_diar_device.set_enabled(false);
     nwg::Button::builder().text("수신 폴더 열기").position((0,505)).size((160,32)).parent(&ui.home).build(&mut ui.received_open)?;
     nwg::Button::builder().text("선택 녹음 전사").enabled(false).position((170,505)).size((160,32)).parent(&ui.home).build(&mut ui.received_start)?;
     nwg::FileDialog::builder().title("녹음 수신 폴더 선택").action(nwg::FileDialogAction::OpenDirectory).build(&mut ui.received_folder)?;
