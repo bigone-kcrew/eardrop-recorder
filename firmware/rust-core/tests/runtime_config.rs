@@ -40,3 +40,15 @@ fn rejects_plain_http_credentials_in_url_and_invalid_fingerprints() {
     server.pin = "aa".repeat(32);
     assert!(server.endpoint().is_some());
 }
+
+#[test]
+fn default_sd_config_is_complete_and_has_no_network_targets() {
+    let bytes = runtime_config::default_sd_config().unwrap();
+    let cfg: Settings = serde_json::from_slice(&bytes).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(cfg.sample_rate, 16000);
+    assert!(!cfg.dual_server_buttons);
+    assert!(cfg.wifi.is_empty());
+    assert!(cfg.personal.endpoint().is_none() && cfg.meeting.endpoint().is_none());
+    assert_eq!(json["personal"]["token"], "");
+}

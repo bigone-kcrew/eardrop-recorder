@@ -105,6 +105,18 @@ impl Storage {
         Ok(OpenOptions::new().write(true).create_new(true).open(Self::path(name)?)?)
     }
 
+    /// Create the initial settings file without replacing an existing one.
+    pub fn create_config(&mut self, data: &[u8]) -> Result<(), StorageError> {
+        let path = Self::path("config.json")?;
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+        if let Err(error) = file.write_all(data).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = fs::remove_file(path);
+            return Err(error.into());
+        }
+        Ok(())
+    }
+
     /// Create only a new file in an existing directory. Never overwrite a recording.
     /// Failure can leave a partial new file; this prototype does not delete it.
     pub fn write_new(&mut self, name: &str, data: &[u8]) -> Result<(), StorageError> {

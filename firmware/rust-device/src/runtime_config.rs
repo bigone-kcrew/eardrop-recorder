@@ -1,8 +1,8 @@
-//! Read-only subset of the existing SD configuration used by the recording
-//! experiment. Never log this structure or serialize it back to the card.
-use serde::Deserialize;
+//! SD configuration used by the recording experiment. Only stock defaults
+//! are serialized to a new file. Never log values read from the card.
+use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Serialize, Default)]
 pub struct Server {
     #[serde(default)]
     pub url: String,
@@ -11,13 +11,13 @@ pub struct Server {
     #[serde(default)]
     pub pin: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 pub struct Network {
     pub ssid: String,
     #[serde(default)]
     pub pass: String,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
     pub device_id: String,
@@ -70,4 +70,8 @@ impl Server {
         }
         Some((host, port, path))
     }
+}
+
+pub fn default_sd_config() -> Result<Vec<u8>, serde_json::Error> {
+    serde_json::to_vec_pretty(&Settings::default())
 }

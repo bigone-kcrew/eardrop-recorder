@@ -62,7 +62,15 @@ fn settings(sd: &mut Storage) -> Result<Settings> {
             Ok(cfg)
         }
         Err(StorageError::File(e)) if e.kind() == io::ErrorKind::NotFound => {
-            Ok(Settings::default())
+            let config = crate::runtime_config::default_sd_config()?;
+            match sd.create_config(&config) {
+                Ok(()) => Ok(Settings::default()),
+                Err(StorageError::File(e)) if e.kind() == io::ErrorKind::AlreadyExists => settings(sd),
+                Err(_) => {
+                    println!("Could not save default SD configuration");
+                    Ok(Settings::default())
+                }
+            }
         }
         Err(e) => Err(storage_error(e).into()),
     }

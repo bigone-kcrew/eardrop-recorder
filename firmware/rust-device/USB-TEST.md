@@ -4,7 +4,7 @@
 
 ## 설치 전 백업
 
-1. 기기를 끈 뒤 평소 쓰던 SD 카드를 빼고 별도로 보관합니다. 시험 녹음에는 별도의 비어 있는 FAT32 카드를 준비합니다. 기존 Windows 키트의 안정판 USB 최초 설치 폴더도 보관하세요.
+1. 기기를 끈 뒤 FAT32 microSD를 넣습니다. 첫 시험에는 여분 카드를 권장합니다. 기존 카드를 쓴다면 녹음과 설정을 PC에 먼저 복사합니다. 기존 Windows 키트의 안정판 USB 최초 설치 폴더도 보관하세요.
 2. Windows PC에 데이터 전송용 USB 케이블로 기기를 연결합니다. 장치 관리자의 포트 번호를 확인합니다. 아래 명령의 `COM4`를 그 포트로 바꿉니다. 연결되지 않으면 기기를 끈 상태에서 BOOT를 누른 채 USB에 다시 연결한 뒤 놓습니다.
 3. Python 3가 설치된 PC에서 PowerShell을 열고 이 파일과 이미지가 있는 폴더에서 실행합니다. 첫 줄은 Espressif의 쓸 도구를 설치합니다.
 
@@ -54,3 +54,9 @@ py -m esptool --chip esp32s3 --port COM4 verify_flash 0x0 before-rust.bin
 검증 후 전원을 끄고 원래 카드를 되넣습니다. 백업이 없다면 기존 안정판 Windows 키트의 USB 최초 설치 절차로 안정판 펌웨어를 다시 설치할 수 있습니다. 이 경우 내부 설정의 복원 범위는 8MB 백업과 다릅니다. 기존 SD 카드 원본은 보존하세요.
 
 [Waveshare 기기 사양](https://docs.waveshare.com/ESP32-S3-ePaper-1.54G) · [Espressif USB 명령](https://docs.espressif.com/projects/esptool/en/release-v4/esp32s3/esptool/basic-commands.html) · [ESP-IDF 파티션 표](https://docs.espressif.com/projects/esp-idf/en/v5.4.4/esp32s3/api-guides/partition-tables.html)
+
+## SD 카드 설정
+
+- 기기가 부팅할 때 FAT32 카드의 `config.json`이 없으면 기본 설정으로 새 파일을 만듭니다. 기본 설정에는 Wi-Fi나 전송 서버가 들어 있지 않습니다.
+- 기존 설정과 녹음을 유지하려면 그대로 사용합니다. 설정만 새로 만들려면 기기를 끈 뒤 카드 리더에서 `config.json`을 `config.old.json`으로 이름을 바꾸고 카드를 다시 넣습니다. 다음 부팅에 기본 설정을 만듭니다.
+- 카드 전체를 비우려면 필요한 데이터를 복사한 뒤 카드 리더를 사용해 해당 카드만 FAT32로 포맷합니다. USB 펌웨어 설치 단계는 PC에 SD 드라이브를 제공하지 않습니다.
