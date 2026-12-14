@@ -57,7 +57,7 @@ Nemotron-3-Diarization(최대 8명)을 기준으로 비교한다. 후보별 모�
 
 ## 엔진과 배포
 
-Whisper CPU 전사는 기존 whisper.cpp 경로를 확장한다. Whisper GPU는 CUDA·Vulkan을 지원하는 별도 실행 엔진으로 연결해 CPU 킷에도 드라이버 의존성이 생기지 않게 한다. Cohere는 CrispASR, Nemotron과 Sortformer는 NeMo-Speech.cpp의 장치 선택을 사용한다. sherpa-onnx와 Community-1은 각 런타임에서 확인된 장치를 사용한다. 각 실행 전에 엔진이 해당 백엔드와 장치를 지원하는지 확인한다. 엔진이 GPU를 선택했다는 증거를 제공하지 못하면 해당 조합을 검증 완료로 표시할 수 없다.
+Whisper CPU 전사는 기존 whisper.cpp 경로를 확장한다. Whisper GPU는 CUDA·Vulkan용 CrispASR 실행 엔진으로 연결해 CPU 킷에도 드라이버 의존성이 생기지 않게 한다. Cohere는 CrispASR, Nemotron과 Sortformer는 NeMo-Speech.cpp의 장치 선택을 사용한다. sherpa-onnx와 Community-1은 각 런타임에서 확인된 장치를 사용한다. 각 실행 전에 엔진이 해당 백엔드와 장치를 지원하는지 확인한다. 엔진이 GPU를 선택했다는 증거를 제공하지 못하면 해당 조합을 검증 완료로 표시할 수 없다.
 
 전사를 끝낸 뒤 엔진을 해제하고 화자 구분을 실행한다. 같은 GPU를 고른 경우에도 두 모델을 동시에 올릴 필요가 없다. 두 결과는 기존 타임스탬프 병합과 TXT·Markdown·CSV·JSON 저장 경로로 보낸다. Cohere의 단어 시각과 Whisper가 제공하는 구간·토큰 시각은 정밀도가 다를 수 있으므로, 화자 전환 검증에 동일한 회의 음원을 사용한다. 구간 시각만 있는 경우 화자 경계가 거칠 수 있음을 알려 준다.
 
@@ -80,11 +80,32 @@ Whisper CPU 전사는 기존 whisper.cpp 경로를 확장한다. Whisper GPU는 
 - 작업 환경에서 GPU 장치 노드가 확인되지 않았다. GPU 없는 검증은 CI에서 진행할 수 있고, 실측은 RTX 3050과 5825U에서 각각 수행한다.
 - 1단계 첫 작업은 Cohere CLI에 CUDA 장치 지정과 사용 불가 오류를 연결하는 것이다. Nemotron CPU 조합으로 먼저 통과시킨다.
 
+### 구현 체크포인트
+
+- Whisper small·medium·large-v3-turbo·large-v3를 CPU 모델 목록과 설치에 연결했다. 네 모델의 SHA-256이 일치했고 공개 한국어 WAV와 같은 음원의 44.1 kHz AAC-LC M4A에서 각각 전사와 원본 보존을 확인했다. Whisper GPU와 Cohere는 CrispASR, Nemotron은 NeMo-Speech.cpp에 장치 선택을 전달한다.
+- Whisper·Cohere 전사와 Nemotron 화자 구분의 각 CUDA·Vulkan 지정에 대해, GPU가 없는 환경에서 오류로 종료하고 결과 파일을 만들지 않는 것을 확인했다.
+- sherpa-onnx CPU 옵션은 두 가중치 다운로드와 SHA-256 검증, 공개 한국어 음원의 화자 표기까지 확인했다. Community-1과 Sortformer 4spk는 비교 후보로 남아 있다.
+- 현재 GUI는 장치 식별자(`cpu`, `cuda:0`, `vulkan:0` 등)를 입력받는다. 실제 장치명 목록 표시는 별도 작업이다.
+- 합성 엔진으로 Whisper CUDA 전사와 Nemotron Vulkan 화자 구분의 인자 전달, 장치 번호 보정, 결과 병합을 확인했다. Windows 최종 후보는 [Actions 49273781705](https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/49273781705)에서 검증한다. 실제 GPU 가속과 장비별 속도·메모리 측정은 RTX 3050 및 5825U에서 묶어서 수행한다.
+
 ## 검증 기준
 
 - **CPU**. 새 Whisper 모델 네 개를 실제 설치한 뒤 각각 공개 한국어 WAV와 M4A로 전사한다. 모델 바꾸기, 회의 화자 구분, GUI와 CLI의 일치, 출력과 원본 보존을 확인한다.
 - **한국어 평가**. 공개 읽기 음성과 소음·겹침·한영 혼용을 포함한 회의 음성에서 문자 오류율(CER), 고유명사·숫자, 화자 전환을 비교한다. 개인 회의 파일은 작업 공간 안에서만 추가 검증에 사용한다. 정답 전사가 없는 파일은 CER 집계에서 제외한다.
 - **GPU 없는 CI**. CUDA·Vulkan 빌드와 패키지의 의존성, CPU 경로, GPU 미탑재 환경의 오류 동작을 확인한다.
 - **실장비**. RTX 3050 6GB에서 CUDA, Ryzen 7 5825U 내장 Radeon에서 Vulkan을 확인한다. 각 환경에서 실제 GPU 사용, 처리 시간, 피크 VRAM 또는 공유 메모리, CPU 재시도를 기록한다. 전사 GPU + 화자 구분 CPU를 먼저 확인하고 두 단계 모두 GPU인 조합도 실측한다.
+
+## 실장비 일괄 확인표
+
+장비마다 드라이버 버전과 엔진 패키지 버전을 기록하고, 같은 한국어 음원과 같은 모델로 CPU와 GPU를 비교한다. RTX 3050은 `cuda:0`, 5825U는 `vulkan:0`으로 시작하되 엔진 진단에 나온 장치 번호를 사용한다.
+
+| 비교 | 전사 장치 | Nemotron 장치 |
+| --- | --- | --- |
+| 기준 | CPU | CPU |
+| 전사 가속 | CUDA 또는 Vulkan | CPU |
+| 화자 구분 가속 | CPU | CUDA 또는 Vulkan |
+| 두 단계 가속 | CUDA 또는 Vulkan | 같은 GPU |
+
+먼저 Cohere Nano, 다음에 Whisper large-v3-turbo로 확인한다. 짧은 음원의 안정성을 확인한 뒤 같은 긴 회의 파일에서 처리 시간, GPU 사용 여부, 최대 VRAM 또는 공유 메모리, 한국어 출력과 화자 번호를 확인한다. GPU 경로에서 오류가 발생하면 같은 모델을 CPU로 지정해 입력과 엔진 문제를 구분한다.
 
 [OpenAI Whisper 모델](https://github.com/openai/whisper) · [whisper.cpp 모델 파일과 크기](https://huggingface.co/ggerganov/whisper.cpp/tree/main) · [Whisper GPU 빌드](https://github.com/ggml-org/whisper.cpp#nvidia-gpu-support) · [CrispASR 설치](https://github.com/CrispStrobe/CrispASR/blob/main/docs/install.md) · [NeMo 장치 선택](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/main/docs/cli.md#select-a-backend)
