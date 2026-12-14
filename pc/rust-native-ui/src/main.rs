@@ -2,6 +2,12 @@
 
 #[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--smoke-firmware-installer")) {
+        if !firmware_installer()?.arg("--smoke-window").status()?.success() {
+            return Err("Firmware installer window smoke failed".into());
+        }
+        return Ok(());
+    }
     use eardrop_native_prototype::{worker_demo::Demo, llm_bridge::Connection, received::{self, Received}, settings::{default_root, SettingsStore}, state::{update_secret, Draft, Page, Provider}};
     use eardrop_native_prototype::local_preview::{engine_directory, Options, SpeechModel};
     use eardrop_process_experiment::Mode;
@@ -11,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[derive(Default)]
     struct Ui {
         window: nwg::Window,
-        home_button: nwg::Button, results_button: nwg::Button, settings_button: nwg::Button,
+        home_button: nwg::Button, results_button: nwg::Button, settings_button: nwg::Button, firmware_button: nwg::Button,
         home: nwg::Frame, results: nwg::Frame, settings: nwg::Frame,
         home_list: nwg::ListView, result_list: nwg::ListView,
         provider: nwg::ComboBox<String>, meeting_diar: nwg::ComboBox<String>,
@@ -65,6 +71,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     nwg::Button::builder().text("받은 녹음").position((24,18)).size((125,34)).parent(&ui.window).build(&mut ui.home_button)?;
     nwg::Button::builder().text("결과").position((156,18)).size((125,34)).parent(&ui.window).build(&mut ui.results_button)?;
     nwg::Button::builder().text("설정").position((288,18)).size((125,34)).parent(&ui.window).build(&mut ui.settings_button)?;
+    nwg::Button::builder().text("기기 연결 · 펌웨어 설치").position((420,18)).size((200,34))
+        .parent(&ui.window).build(&mut ui.firmware_button)?;
     for frame in [&mut ui.home, &mut ui.results, &mut ui.settings] {
         nwg::Frame::builder().position((20,70)).size((825,600)).parent(&ui.window).build(frame)?;
     }
@@ -369,6 +377,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.demo_status.set_text(label);
             }
         } else if event == nwg::Event::OnButtonClick {
+            if handle == ui.firmware_button.handle {
+                if let Err(error) = firmware_installer().and_then(|mut command| command.spawn()) {
+                    nwg::modal_error_message(&ui.window, "펌웨어 설치", &error.to_string());
+                }
+                return;
+            }
             if handle == ui.model_download.handle || handle == ui.diar_download.handle {
                 if closing.get() { return; }
                 let Some(dir) = model_dir.as_ref().cloned() else { return; };
@@ -654,3 +668,15 @@ mod tests {
 }
 #[cfg(not(windows))]
 fn main() { eprintln!("이 시험판은 Windows 네이티브 화면입니다."); }
+
+#[cfg(windows)]
+fn firmware_installer() -> std::io::Result<std::process::Command> {
+    use std::{io, process::Command};
+
+    let installer = std::env::current_exe()?.with_file_name("eardrop-firmware.exe");
+    if !installer.is_file() {
+        return Err(io::Error::new(io::ErrorKind::NotFound,
+            "eardrop-firmware.exe를 찾을 수 없습니다. 배포 ZIP 전체를 같은 폴더에 압축 해제하세요."));
+    }
+    Ok(Command::new(installer))
+}

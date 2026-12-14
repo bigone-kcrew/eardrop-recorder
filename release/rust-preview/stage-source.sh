@@ -18,7 +18,7 @@ rsync -rR --exclude target --exclude .git --exclude __pycache__ \
     pc/third_party/Symphonia-MPL-2.0.LICENSE pc/third_party/native-windows-gui.LICENSE \
     pc/third_party/newline-converter.LICENSE pc/third_party/yasna.LICENSE pc/third_party/whisper-rs.UNLICENSE \
     .github/workflows/rust-device-build.yml .github/workflows/rust-native-preview-windows.yml \
-    release/rust-preview "$output/"
+    tools/rust-usb-installer release/rust-preview "$output/"
 cp -- release/rust-preview/REPOSITORY.md "$output/README.md"
 cp -- release/rust-preview/CHANGELOG.md "$output/CHANGELOG.md"
 cp -- release/rust-preview/gitignore "$output/.gitignore"

@@ -11,7 +11,12 @@
 <body>
 <h1>녹음기 USB 설치와 복구</h1>
 <p><strong>Waveshare ESP32-S3-ePaper-1.54G (8 MB)</strong> 전용입니다. USB로 내부 부트로더, 파티션, 앱을 교체하는 이미지입니다. 펌웨어 파일을 SD 카드에 복사하지 마세요.</p>
-<h2>1. 포트와 기기 확인</h2>
+<h2>Windows 설치 창</h2>
+<p>통합 ZIP을 풀고 PC 앱에서 <strong>기기 연결 · 펌웨어 설치</strong>를 누릅니다. COM 포트와 펌웨어 이미지를 확인한 뒤 <strong>백업 후 설치</strong>를 누릅니다. 이미지 해시와 기존 펌웨어 백업은 설치 창에서 확인합니다.</p>
+<h2>Linux CLI</h2>
+<p>esptool 4.11.0이 설치된 환경에서 아래 명령의 포트와 백업 폴더를 바꿔 실행합니다.</p>
+<pre>eardrop-firmware install /dev/ttyACM0 ./eardrop-rust-esp32s3-usb.bin ~/eardrop-backups</pre>
+<h2>수동 설치 1. 포트와 기기 확인</h2>
 <p>기기를 끈 뒤 기존 SD 카드를 빼서 보관합니다. Windows PC에 데이터 전송용 USB 케이블로 연결하고 장치 관리자에서 COM 포트를 확인합니다. 포트가 나오지 않으면 기기를 끄고 BOOT를 누른 채 USB를 다시 연결한 뒤 놓습니다.</p>
 <p>Python 3가 설치된 PC에서 이 파일이 들어 있는 폴더에 PowerShell을 엽니다. 아래 모든 명령의 <code>COM4</code>는 확인한 포트로 바꿉니다.</p>
 <pre>py -m pip install esptool==4.11.0
@@ -28,6 +33,7 @@ py -m esptool --chip esp32s3 --port COM4 verify_flash 0 before-rust.bin</pre>
 <h2>3. 시험판 설치</h2>
 <pre>Get-FileHash .\eardrop-rust-esp32s3-usb.bin -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt</pre>
+<p>CMD에서는 <code>certutil -hashfile eardrop-rust-esp32s3-usb.bin SHA256</code>을 사용합니다.</p>
 <p>해시가 같을 때만 아래 명령으로 쓰고 검증합니다. 전원을 끄고 별도의 빈 FAT32 시험 카드를 넣어 다시 켭니다.</p>
 <pre>py -m esptool --chip esp32s3 --port COM4 write_flash 0x0 eardrop-rust-esp32s3-usb.bin
 py -m esptool --chip esp32s3 --port COM4 verify_flash 0x0 eardrop-rust-esp32s3-usb.bin</pre>

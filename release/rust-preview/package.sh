@@ -11,6 +11,7 @@ for dir in "$pc" "$firmware"; do
     (cd -- "$dir" && sha256sum --check --strict SHA256SUMS.txt)
 done
 test -s "$pc/eardrop-native-prototype.exe"
+test -s "$pc/eardrop-firmware.exe"
 test -s "$pc/eardrop-receive.exe"
 test -s "$pc/수신기 연결.html"
 test -s "$pc/BUILD.txt"
