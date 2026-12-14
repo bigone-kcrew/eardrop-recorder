@@ -21,6 +21,8 @@ const models = {
   "cohere-2": "Cohere Transcribe 2",
 };
 type ModelId = keyof typeof models;
+type Processing = { model: ModelId; diarization: string; sttDevice: string; diarDevice: string };
+const diarLabels: Record<string, string> = { none: "사용 안 함", nemotron: "Nemotron", "sherpa-3dspeaker": "sherpa-onnx + 3D-Speaker" };
 const labels: Record<string, string> = {
   idle: "대기 중", queued: "대기 중", transcribing: "전사 중", diarizing: "화자 구분 중",
   rendering: "결과 작성 중", completed: "완료", cancelled: "취소됨", failed: "실패",
@@ -42,6 +44,8 @@ function App() {
   const [result, setResult] = useState<Result>();
   const [format, setFormat] = useState("html");
   const [notice, setNotice] = useState("");
+  const [inboxNotice, setInboxNotice] = useState("");
+  const [processingNotice, setProcessingNotice] = useState("");
   const [starting, setStarting] = useState(false);
   const active = starting || ["queued", "transcribing", "diarizing", "rendering"].includes(worker.stage);
   const downloading = ["running", "cancelling"].includes(worker.download);
@@ -57,6 +61,12 @@ function App() {
   useEffect(() => {
     if (!isTauri()) return;
     invoke<Folders>("folders").then(setFolders).catch((error) => setNotice(String(error)));
+    invoke<Processing>("processing_settings").then((value) => {
+      setModel(value.model);
+      setDiarization(value.diarization);
+      setSttDevice(value.sttDevice);
+      setDiarDevice(value.diarDevice);
+    }).catch((error) => setProcessingNotice(String(error)));
   }, []);
 
   useEffect(() => {
@@ -76,7 +86,7 @@ function App() {
     void invoke<boolean>("window_smoke_enabled").then(async (enabled) => {
       if (!enabled) return;
       const snapshot = await invoke<Snapshot>("status");
-      if (snapshot.stage === "idle" && document.querySelector("h1")?.textContent === "받은 녹음") {
+      if (snapshot.stage === "idle" && document.querySelector("h1")?.textContent === "녹음") {
         const usb = await invoke<{ state: string }>("firmware_progress");
         const devices = await invoke<{ ports: string[] }>("firmware_devices");
         if (usb.state === "" && Array.isArray(devices.ports)) await invoke("finish_window_smoke");
@@ -107,13 +117,27 @@ function App() {
     return () => { current = false; };
   }, [folders]);
 
+  const readInbox = async (folder: string) => {
+    setInboxNotice("");
+    try {
+      const data = await invoke<Recording[] | null>("open_inbox", { folder });
+      setInbox(data ? folder : undefined);
+      setRows(data ?? []);
+      if (!data) setInboxNotice("이 폴더는 아직 수신기로 초기화되지 않았습니다. 기기 연결에서 Wi-Fi 수신 설정을 확인하세요.");
+    } catch (error) { setInboxNotice(String(error)); }
+  };
+
   const chooseInbox = () => action(async () => {
     const folder = await open({ title: "녹음 수신 폴더 선택", directory: true, defaultPath: inbox || folders?.recordings });
-    if (typeof folder !== "string") return;
-    const data = await invoke<Recording[]>("open_inbox", { folder });
-    setInbox(folder);
-    setRows(data);
+    if (typeof folder === "string") await readInbox(folder);
   });
+
+  const saveProcessing = async () => {
+    try {
+      await invoke("save_processing_settings", { settings: { model, diarization, sttDevice, diarDevice } });
+      setProcessingNotice("처리 기본값을 저장했습니다.");
+    } catch (error) { setProcessingNotice(String(error)); }
+  };
 
   const start = (receivedIndex?: number) => action(async () => {
     const audio = receivedIndex === undefined
@@ -140,7 +164,7 @@ function App() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3">
         <span className="font-bold">이어들어 녹음기</span>
         <TabsList className="h-auto flex-wrap bg-transparent">
-          <TabsTrigger value="inbox">받은 녹음</TabsTrigger>
+          <TabsTrigger value="inbox">녹음</TabsTrigger>
           <TabsTrigger value="results">결과</TabsTrigger>
           <TabsTrigger value="device">기기 연결</TabsTrigger>
           <TabsTrigger value="settings">설정</TabsTrigger>
@@ -150,26 +174,34 @@ function App() {
     <main className="mx-auto w-full max-w-6xl space-y-4 px-5 py-6">
       <div role="status" aria-live="polite">{notice || worker.error ? <p className="rounded-lg border bg-card p-3 text-sm">{notice || worker.error}</p> : null}</div>
       <TabsContent value="inbox" className="space-y-4">
-        <h1 className="text-xl font-bold">받은 녹음</h1>
+        <h1 className="text-xl font-bold">녹음</h1>
         <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
           <Card>
-            <CardHeader><CardTitle>녹음 처리</CardTitle><CardDescription>WAV·M4A 파일을 열거나 받은 녹음에서 선택합니다.</CardDescription></CardHeader>
+            <CardHeader><CardTitle>파일 전사</CardTitle><CardDescription>PC에 있는 WAV·M4A 파일을 글로 옮깁니다.</CardDescription></CardHeader>
             <CardContent className="space-y-4">
               <label className="grid max-w-xs gap-1 text-sm">파일 문서 형식<select value={mode} onChange={(e) => setMode(e.target.value)}><option value="memo">음성 메모</option><option value="lecture">강연</option><option value="meeting">회의</option></select></label>
               <div className="flex flex-wrap gap-2">
               <Button onClick={() => void start()} disabled={active || downloading}>파일 전사</Button>
-              <Button variant="outline" onClick={() => void chooseInbox()}>수신 폴더 열기</Button>
+
               <Button variant="outline" onClick={() => void action(() => invoke("cancel", { download: false }))} disabled={!active}>취소</Button>
               </div>
             </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle>처리 상태</CardTitle><CardDescription aria-live="polite">{labels[worker.stage]}</CardDescription></CardHeader>
-            <CardContent><Badge variant="secondary">{models[model]}</Badge></CardContent>
+            <CardContent className="space-y-2"><Badge variant="secondary">{models[model]}</Badge>
+              <p className="text-sm text-muted-foreground">회의 화자 구분 · {diarLabels[diarization]}</p>
+            </CardContent>
           </Card>
         </div>
         <Card>
-          <CardHeader><CardTitle>수신 목록</CardTitle><CardDescription>{inbox ? `${rows.length}건` : "수신 폴더를 열면 녹음이 표시됩니다."}</CardDescription></CardHeader>
+          <CardHeader><CardTitle>받은 녹음</CardTitle><CardDescription>{inbox ? `${rows.length}건` : "Wi-Fi 수신을 설정하면 기기에서 보낸 녹음이 표시됩니다."}</CardDescription></CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            {inbox ? <Button variant="outline" size="sm" onClick={() => void readInbox(inbox)}>목록 새로고침</Button>
+              : <Button variant="outline" size="sm" onClick={() => setTab("device")}>Wi-Fi 수신 설정</Button>}
+            <Button variant="outline" size="sm" onClick={() => void chooseInbox()}>수신 폴더 선택</Button>
+            {inboxNotice && <p role="status" className="w-full text-sm">{inboxNotice}</p>}
+          </CardContent>
           {rows.length > 0 && <CardContent className="overflow-x-auto"><table className="w-full text-left text-sm">
             <thead className="text-muted-foreground"><tr><th scope="col">시작</th><th scope="col">구분</th><th scope="col">길이</th><th scope="col">상태</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
             <tbody>{rows.map((row, i) => <tr key={i} className="border-t [&>td]:py-2 [&>td]:pr-3">
@@ -198,9 +230,29 @@ function App() {
       </TabsContent>
       <TabsContent value="device" className="space-y-4">
         <h1 className="text-xl font-bold">기기 연결</h1>
-        <Firmware folder={folders?.firmware} />
-        <Card><CardHeader><CardTitle>Wi-Fi 수신</CardTitle><CardDescription>수신기를 설정할 때 아래 경로를 수신 폴더로 사용하세요.</CardDescription></CardHeader>
-          <CardContent className="space-y-2">{folders && <p className="break-all text-sm">{folders.recordings}</p>}<Button variant="outline" onClick={() => void chooseInbox()}>수신 폴더 선택</Button></CardContent></Card>
+        <Card>
+          <CardHeader><CardTitle>Wi-Fi 녹음 수신</CardTitle>
+            <CardDescription>{inbox ? "수신 목록을 열었습니다. 현재 기기 연결 여부는 수신기에서 확인하세요." : "수신 폴더가 아직 준비되지 않았습니다."}</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {folders && <div><p className="text-sm font-medium">수신 폴더</p><p className="break-all text-sm text-muted-foreground">{inbox || folders.recordings}</p></div>}
+            <details className="rounded-lg border p-3 text-sm">
+              <summary className="cursor-pointer font-medium">Wi-Fi 수신 설정 방법</summary>
+              <ol className="mt-2 list-decimal space-y-1 pl-5">
+                <li>PC와 녹음기를 같은 로컬 네트워크에 연결합니다.</li>
+                <li>ZIP의 지원 폴더에 있는 수신기 연결 안내에 따라 수신기를 실행하고 기기용 토큰과 인증서 지문을 발급합니다.</li>
+                <li>SD 카드의 config.json에 Wi-Fi와 수신 서버 정보를 넣습니다.</li>
+                <li>시험 녹음을 보낸 뒤 아래 버튼으로 실제 수신 폴더를 엽니다.</li>
+              </ol>
+            </details>
+            <Button variant="outline" onClick={() => void chooseInbox()}>수신 폴더 선택</Button>
+            {inboxNotice && <p role="status" className="text-sm">{inboxNotice}</p>}
+          </CardContent>
+        </Card>
+        <details className="rounded-xl border bg-card p-4">
+          <summary className="cursor-pointer font-medium">USB 펌웨어 백업과 설치</summary>
+          <div className="mt-4"><Firmware folder={folders?.firmware} /></div>
+        </details>
       </TabsContent>
       <TabsContent value="settings" className="space-y-4">
         <h1 className="text-xl font-bold">설정</h1>
@@ -214,13 +266,21 @@ function App() {
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-sm">전사 모델<select value={model} onChange={(e) => setModel(e.target.value as ModelId)}>{Object.entries(models).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
               <label className="grid gap-1 text-sm">회의 화자 구분<select value={diarization} onChange={(e) => setDiarization(e.target.value)}><option value="none">사용 안 함</option><option value="nemotron">Nemotron</option><option value="sherpa-3dspeaker">sherpa-onnx + 3D-Speaker</option></select></label>
+            </div>
+            <details className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm font-medium">고급 · 처리 장치</summary>
+              <p className="my-2 text-sm text-muted-foreground">기본값은 CPU입니다. 엔진이 지원하는 경우 cuda:0 또는 vulkan:0을 지정할 수 있습니다.</p>
+              <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-1 text-sm">전사 장치<input type="text" value={sttDevice} onChange={(e) => setSttDevice(e.target.value)} /></label>
               <label className="grid gap-1 text-sm">화자 구분 장치<input type="text" value={diarDevice} onChange={(e) => setDiarDevice(e.target.value)} /></label>
-            </div>
+              </div>
+            </details>
             <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => void saveProcessing()}>처리 기본값 저장</Button>
               <Button variant="outline" disabled={downloading || active} onClick={() => void action(() => invoke("install_model", { id: model }))}>전사 모델 설치</Button>
               <Button variant="outline" disabled={downloading || active || diarization === "none"} onClick={() => void action(() => invoke("install_model", { id: diarization === "sherpa-3dspeaker" ? "sherpa" : diarization }))}>화자 구분 모델 설치</Button>
               {downloading && <Button variant="outline" onClick={() => void action(() => invoke("cancel", { download: true }))}>다운로드 취소</Button>}
+              {processingNotice && <p role="status" className="basis-full text-sm">{processingNotice}</p>}
               {worker.download !== "idle" && <span className="text-sm text-muted-foreground" role="status">{labels[worker.download]}</span>}
             </div>
           </CardContent>

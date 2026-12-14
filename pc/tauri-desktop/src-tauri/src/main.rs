@@ -43,14 +43,18 @@ struct Recording<'a> {
 }
 
 #[tauri::command]
-fn open_inbox(state: State<'_, Mutex<Desktop>>, folder: PathBuf) -> Result<Value, String> {
+fn open_inbox(state: State<'_, Mutex<Desktop>>, folder: PathBuf) -> Result<Option<Value>, String> {
+    if folder.is_dir() && !folder.join("catalog.sqlite3").exists() {
+        state.lock().map_err(|e| e.to_string())?.inbox = None;
+        return Ok(None);
+    }
     let rows = received::list(&folder).map_err(|e| format!("수신 목록을 열 수 없습니다. {e}"))?;
     let view: Vec<_> = rows.iter().map(|row| Recording {
         date: &row.start_iso, mode: &row.mode, duration: row.duration_s, status: &row.status,
     }).collect();
     let view = serde_json::to_value(view).map_err(|e| e.to_string())?;
     state.lock().map_err(|e| e.to_string())?.inbox = Some((folder, rows));
-    Ok(view)
+    Ok(Some(view))
 }
 
 #[tauri::command]
@@ -59,7 +63,7 @@ fn open_saved_inbox(state: State<'_, Mutex<Desktop>>) -> Result<Option<Value>, S
     if !path.join("catalog.sqlite3").is_file() {
         return Ok(None);
     }
-    open_inbox(state, path).map(Some)
+    open_inbox(state, path)
 }
 
 #[tauri::command]
@@ -161,6 +165,40 @@ fn save_result(state: State<'_, Mutex<Desktop>>, path: PathBuf) -> Result<(), St
     desktop.preview.save_as(&path).map_err(|e| e.to_string())
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProcessingSettings {
+    model: String,
+    diarization: String,
+    stt_device: String,
+    diar_device: String,
+}
+
+#[tauri::command]
+fn processing_settings() -> Result<ProcessingSettings, String> {
+    let settings = eardrop_native_prototype::settings::SettingsStore::open(
+        &default_root().map_err(|e| e.to_string())?,
+    ).map_err(|e| e.to_string())?.data;
+    Ok(ProcessingSettings {
+        model: SpeechModel::from_id(&settings.stt_model).ok_or("전사 모델 설정을 확인하세요.")?.id().into(),
+        diarization: settings.meeting_diar,
+        stt_device: settings.stt_device,
+        diar_device: settings.diar_device,
+    })
+}
+
+#[tauri::command]
+fn save_processing_settings(settings: ProcessingSettings) -> Result<(), String> {
+    let mut store = eardrop_native_prototype::settings::SettingsStore::open(
+        &default_root().map_err(|e| e.to_string())?,
+    ).map_err(|e| e.to_string())?;
+    store.data.stt_model = settings.model;
+    store.data.meeting_diar = settings.diarization;
+    store.data.stt_device = settings.stt_device;
+    store.data.diar_device = settings.diar_device;
+    store.save().map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn window_smoke_enabled() -> bool {
     std::env::args_os().any(|arg| arg == "--smoke-window")
@@ -198,10 +236,10 @@ fn main() {
         })
     };
     #[cfg(windows)]
-    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders,
+    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
             install_model, cancel, save_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
     #[cfg(not(windows))]
-    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders,
+    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
             install_model, cancel, save_result, window_smoke_enabled, finish_window_smoke]);
     builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");
