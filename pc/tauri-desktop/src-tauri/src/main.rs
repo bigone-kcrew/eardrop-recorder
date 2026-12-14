@@ -153,15 +153,6 @@ fn save_result(state: State<'_, Mutex<Desktop>>, path: PathBuf) -> Result<(), St
 }
 
 #[tauri::command]
-fn open_firmware_installer() -> Result<(), String> {
-    let path = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("eardrop-firmware.exe");
-    if !path.is_file() || !cfg!(windows) {
-        return Err("Windows 통합 킷에서 eardrop-firmware.exe를 함께 압축 해제하세요.".into());
-    }
-    std::process::Command::new(path).spawn().map(|_| ()).map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 fn window_smoke_enabled() -> bool {
     std::env::args_os().any(|arg| arg == "--smoke-window")
 }
@@ -174,13 +165,32 @@ fn finish_window_smoke(app: tauri::AppHandle) {
 }
 
 mod report;
+#[cfg(windows)]
+mod firmware;
+#[cfg(windows)]
+use firmware::{firmware_devices, firmware_progress, start_firmware};
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Mutex::new(Desktop::default()))
-        .invoke_handler(tauri::generate_handler![open_inbox, start_job, status, transcript,
-            install_model, cancel, save_result, open_firmware_installer, window_smoke_enabled, finish_window_smoke])
-        .run(tauri::generate_context!())
+        .manage(Mutex::new(Desktop::default()));
+    #[cfg(windows)]
+    let builder = {
+        use tauri::Manager;
+        builder.manage(firmware::Firmware::default()).on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.state::<firmware::Firmware>().busy() {
+                    api.prevent_close();
+                }
+            }
+        })
+    };
+    #[cfg(windows)]
+    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, start_job, status, transcript,
+            install_model, cancel, save_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
+    #[cfg(not(windows))]
+    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, start_job, status, transcript,
+            install_model, cancel, save_result, window_smoke_enabled, finish_window_smoke]);
+    builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");
 }

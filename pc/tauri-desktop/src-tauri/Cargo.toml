@@ -17,3 +17,7 @@ eardrop-native-prototype = { path = "../../rust-native-ui" }
 eardrop-model-experiment = { path = "../../rust-model" }
 eardrop-process-experiment = { path = "../../rust-process" }
 eardrop-worker-experiment = { path = "../../rust-worker" }
+
+[target.'cfg(windows)'.dependencies]
+eardrop-firmware-install = { path = "../../../tools/rust-usb-installer" }
+tempfile = "3"

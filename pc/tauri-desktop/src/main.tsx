@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Firmware } from "./firmware";
 import "./index.css";
 
 type Recording = { date: string; mode: string; duration: number; status: string };
@@ -69,7 +70,9 @@ function App() {
       if (!enabled) return;
       const snapshot = await invoke<Snapshot>("status");
       if (snapshot.stage === "idle" && document.querySelector("h1")?.textContent === "받은 녹음") {
-        await invoke("finish_window_smoke");
+        const usb = await invoke<{ state: string }>("firmware_progress");
+        const devices = await invoke<{ ports: string[] }>("firmware_devices");
+        if (usb.state === "" && Array.isArray(devices.ports)) await invoke("finish_window_smoke");
       }
     }).catch((error) => { if (current) setNotice(String(error)); });
     const timer = setInterval(() => void poll(), 350);
@@ -176,8 +179,7 @@ function App() {
       </TabsContent>
       <TabsContent value="device" className="space-y-4">
         <h1 className="text-xl font-bold">기기 연결</h1>
-        <Card><CardHeader><CardTitle>USB 펌웨어 설치</CardTitle><CardDescription>Waveshare ESP32-S3-ePaper-1.54G 전용 설치기를 엽니다.</CardDescription></CardHeader>
-          <CardContent><Button onClick={() => void action(() => invoke("open_firmware_installer"))}>펌웨어 설치 창 열기</Button></CardContent></Card>
+        <Firmware />
         <Card><CardHeader><CardTitle>Wi-Fi 수신</CardTitle><CardDescription>배포 킷의 수신기를 실행한 뒤 해당 폴더를 선택합니다.</CardDescription></CardHeader>
           <CardContent><Button variant="outline" onClick={() => void chooseInbox()}>수신 폴더 선택</Button></CardContent></Card>
       </TabsContent>

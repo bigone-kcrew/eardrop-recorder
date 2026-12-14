@@ -48,9 +48,23 @@ pub fn flash(
     backup: &Path,
     mut run: impl FnMut(&str, &'static str, &[&OsStr]) -> Result<String>,
 ) -> Result<()> {
+    verify_device(&mut run)?;
+    backup_flash(backup, &mut run)?;
+    write_flash(work, &mut run)
+}
+
+pub fn verify_device(
+    mut run: impl FnMut(&str, &'static str, &[&OsStr]) -> Result<String>,
+) -> Result<()> {
     let flash_info = run("플래시 용량 확인", "flash_id", &[])?;
     let security = run("기기 보안 상태 확인", "get_security_info", &[])?;
-    check_device(&flash_info, &security)?;
+    check_device(&flash_info, &security)
+}
+
+pub fn backup_flash(
+    backup: &Path,
+    mut run: impl FnMut(&str, &'static str, &[&OsStr]) -> Result<String>,
+) -> Result<()> {
 
     let backup_file = backup.as_os_str();
     let zero = OsStr::new("0");
@@ -78,10 +92,16 @@ pub fn flash(
         writeln!(checksum, "{}  before-rust.bin", digest(&data))?;
         checksum.sync_all()
     };
-    save_backup().map_err(|e| format!("백업이나 SHA-256을 저장하지 못했습니다. {e}"))?;
+    save_backup().map_err(|e| format!("백업이나 SHA-256을 저장하지 못했습니다. {e}"))
+}
+
+pub fn write_flash(
+    work: &Path,
+    mut run: impl FnMut(&str, &'static str, &[&OsStr]) -> Result<String>,
+) -> Result<()> {
 
     let image = work.join(IMAGE_NAME);
-    let args = [zero, image.as_os_str()];
+    let args = [OsStr::new("0"), image.as_os_str()];
     run("새 펌웨어 쓰기", "write_flash", &args)?;
     run("새 펌웨어 검증", "verify_flash", &args)?;
     Ok(())
@@ -145,6 +165,33 @@ mod tests {
             ]
         );
         assert!(backup.exists());
+    }
+
+    #[test]
+    fn install_writes_and_verifies_without_reading_a_backup() {
+        let mut calls = Vec::new();
+        write_flash(Path::new("."), |_, op, args| {
+            calls.push(op);
+            assert_eq!(args, [OsStr::new("0"), Path::new(".").join(IMAGE_NAME).as_os_str()]);
+            Ok(String::new())
+        }).unwrap();
+        assert_eq!(calls, ["write_flash", "verify_flash"]);
+    }
+
+    #[test]
+    fn backup_reads_and_verifies_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("before-rust.bin");
+        let mut calls = Vec::new();
+        backup_flash(&path, |_, op, _| {
+            calls.push(op);
+            if op == "read_flash" {
+                fs::File::create(&path).unwrap().set_len(FLASH_BYTES as u64).unwrap();
+            }
+            Ok(String::new())
+        }).unwrap();
+        assert_eq!(calls, ["read_flash", "verify_flash"]);
+        assert!(dir.path().join("SHA256SUMS.txt").is_file());
     }
 
     #[test]

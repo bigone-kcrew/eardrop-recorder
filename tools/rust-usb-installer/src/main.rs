@@ -2,8 +2,6 @@
 
 #[cfg(not(windows))]
 mod cli;
-mod esptool;
-mod flash;
 #[cfg(windows)]
 mod windows;
 

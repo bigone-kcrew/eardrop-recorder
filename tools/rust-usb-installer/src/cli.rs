@@ -1,4 +1,4 @@
-use crate::esptool;
+use eardrop_firmware_install::esptool;
 use std::{
     env,
     ffi::OsStr,

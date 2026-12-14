@@ -880,6 +880,7 @@ dependencies = [
 name = "eardrop-desktop"
 version = "0.1.0"
 dependencies = [
+ "eardrop-firmware-install",
  "eardrop-model-experiment",
  "eardrop-native-prototype",
  "eardrop-process-experiment",
@@ -889,6 +890,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "tempfile",
 ]
 
 [[package]]
@@ -896,6 +898,15 @@ name = "eardrop-diar-experiment"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "eardrop-firmware-install"
+version = "0.1.0"
+dependencies = [
+ "native-windows-gui",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
