@@ -23,6 +23,28 @@ jobs:
           "EARDROP_CAPTURE=$root" >> $env:GITHUB_ENV
         env:
           GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare fictional recording list
+        shell: pwsh
+        run: |
+          $library = Join-Path $env:EARDROP_CAPTURE 'example-library'
+          New-Item -ItemType Directory $library | Out-Null
+          $env:EARDROP_DATA = $library
+          @'
+          import os, sqlite3
+          from pathlib import Path
+          with sqlite3.connect(Path(os.environ["EARDROP_DATA"]) / "library.db") as db:
+              db.execute("CREATE TABLE recordings(rid TEXT, start_iso TEXT, mode TEXT, duration_s REAL, status TEXT)")
+              db.executemany("INSERT INTO recordings VALUES (?,?,?,?,?)", [
+                  ("3", "2026-12-08T15:20", "personal", 46, "received"),
+                  ("2", "2026-12-08T13:15", "meeting", 245, "received"),
+                  ("1", "2026-12-08T09:00", "personal", 109, "done"),
+              ])
+          '@ | python -
+          if ($LASTEXITCODE) { throw 'Fixture setup failed' }
+          "EARDROP_DATA=$library" >> $env:GITHUB_ENV
       - name: Capture the PC app and USB installer
         shell: powershell
         run: |
