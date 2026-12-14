@@ -11,7 +11,7 @@ fi
 cd -- "$source_root"
 rsync -rR --exclude target --exclude .git --exclude __pycache__ \
     LICENSE firmware/config.example.json firmware/rust-core firmware/rust-device \
-    firmware/recorder/src/core docs/images/eardrop-icon.png docs/RUST_FIELD_CHECKLIST.md \
+    firmware/recorder/src/core docs/images/{eardrop-icon,windows-app,windows-usb-installer,rust-device-screens}.png docs/RUST_FIELD_CHECKLIST.md \
     pc/rust-core pc/rust-diar pc/rust-model pc/rust-native-ui pc/rust-process \
     pc/rust-storage-guard pc/rust-stt pc/rust-worker 'pc/dist_files/수신기 연결.html' \
     'pc/dist_files/시작하기.txt' pc/tools/collect_rust_licenses.py \

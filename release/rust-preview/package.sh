@@ -48,6 +48,13 @@ cp -- "$guides/usb-guide.html" "$temp/기기/"
 cp -R -- "$guides/firmware-notices" "$temp/기기/licenses/additional"
 cp -- "$guides/../../firmware/config.example.json" "$temp/기기/"
 cp -- "$guides/pc-guide.html" "$temp/PC/"
+for folder in "$temp" "$temp/PC" "$temp/기기"; do
+    mkdir -p -- "$folder/guide-images"
+done
+images="$guides/../../docs/images"
+cp -- "$images/"{windows-app,windows-usb-installer,rust-device-screens}.png "$temp/guide-images/"
+cp -- "$images/windows-app.png" "$temp/PC/guide-images/"
+cp -- "$images/windows-usb-installer.png" "$temp/기기/guide-images/"
 # Write ZIP entries with the UTF-8 flag for Korean filenames on Windows.
 python3 - "$temp" "$out" <<'PYTHON'
 from pathlib import Path
