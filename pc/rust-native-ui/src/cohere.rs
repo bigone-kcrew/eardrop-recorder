@@ -23,7 +23,13 @@ pub(crate) fn prepare_audio(
 ) -> Result<TempDir, &'static str> {
     let audio = decode_file_bounded(input, limits, cancel)
         .map_err(|_| "음성 파일을 읽지 못했습니다. 파일 형식과 길이를 확인해 주세요.")?;
-    let temp = tempfile::tempdir().map_err(|_| "전사 임시 폴더를 만들지 못했습니다.")?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let temp = builder.tempdir().map_err(|_| "전사 임시 폴더를 만들지 못했습니다.")?;
     let write = || -> std::io::Result<()> {
         let mut file = BufWriter::new(std::fs::File::create(temp.path().join("audio.wav"))?);
         let bytes = audio.samples.len() as u32 * 2;
