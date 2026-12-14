@@ -87,7 +87,7 @@ export function Firmware({ folder: firmwareFolder }: { folder?: string }) {
           } catch (error) { setMessage(String(error)); }
         }}>이미지 선택</Button>
       </div>
-      <p className="text-sm text-muted-foreground">이전 펌웨어로 돌아갈 수 있도록 처음 설치하기 전에 백업해 두세요. USB 작업 도구를 받으려면 인터넷이 필요합니다.</p>
+      <p className="text-sm text-muted-foreground">이전 펌웨어로 돌아갈 수 있도록 먼저 백업해 두세요. 설치를 검증하면 일반 부팅으로 재시작을 요청합니다. USB 작업 도구 다운로드에 인터넷이 필요합니다.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={!port || running} onClick={() => void run("backup")}>백업</Button>
         <Button disabled={!port || !image || running} onClick={() => void run("install")}>설치</Button>

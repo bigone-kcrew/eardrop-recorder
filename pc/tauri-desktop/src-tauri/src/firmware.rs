@@ -78,20 +78,23 @@ pub fn start_firmware(app: tauri::AppHandle, port: String, operation: Operation)
             let tool = windows_tools::download_tool(tool_dir.path())?;
             let port = OsStr::new(&port);
             match operation {
-                Operation::Backup { folder } => esptool::backup_only(&tool, port, &folder, update).map(Some),
-                Operation::Install { image } => esptool::install_only(&tool, port, &image, update).map(|()| None),
+                Operation::Backup { folder } => esptool::backup_only(&tool, port, &folder, update).map(|file| (Some(file), None)),
+                Operation::Install { image } => esptool::install_only(&tool, port, &image, update).map(|warning| (None, warning)),
             }
         })();
         if let Ok(mut progress) = worker.lock() {
             match result {
-                Ok(backup) => {
+                Ok((backup, restart_warning)) => {
                     progress.state = "complete";
                     progress.backup_file = backup;
                     progress.step = if name == "backup" {
                         "8MB 백업과 기기 대조를 완료했습니다. SHA-256 파일을 함께 저장했습니다."
                     } else {
-                        "펌웨어 쓰기와 검증을 완료했습니다. USB를 빼고 기기를 다시 켜세요."
+                        "펌웨어 쓰기와 검증을 완료했습니다. 일반 부팅으로 재시작을 요청했습니다."
                     }.into();
+                    if let Some(warning) = restart_warning {
+                        progress.step = format!("펌웨어 쓰기와 검증을 완료했습니다. 자동 재시작을 확인하지 못했습니다. USB를 뽑은 뒤 BOOT를 누르지 않고 다시 연결하세요.\n{warning}");
+                    }
                 }
                 Err(error) => {
                     progress.state = "failed";

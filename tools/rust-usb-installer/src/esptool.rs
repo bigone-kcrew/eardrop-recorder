@@ -42,13 +42,20 @@ pub fn backup_only(exe: &Path, port: &OsStr, parent: &Path, status: impl FnMut(&
     Ok(folder.keep().join("before-rust.bin"))
 }
 
-pub fn install_only(exe: &Path, port: &OsStr, image: &Path, mut status: impl FnMut(&str)) -> Result<()> {
+// An absent warning means esptool accepted the normal boot reset request.
+pub fn install_only(
+    exe: &Path,
+    port: &OsStr,
+    image: &Path,
+    mut status: impl FnMut(&str),
+) -> Result<Option<String>> {
     let work = tempfile::tempdir().map_err(|e| format!("임시 폴더 오류. {e}"))?;
     status("펌웨어 이미지 SHA-256 확인");
     flash::stage_image(image, work.path())?;
     let mut run = runner(exe, port, status);
     flash::verify_device(&mut run)?;
-    flash::write_flash(work.path(), &mut run)
+    flash::write_flash(work.path(), &mut run)?;
+    Ok(run("일반 부팅으로 재시작 요청", "chip_id", &[]).err())
 }
 
 fn runner<'a>(exe: &'a Path, port: &'a OsStr, mut status: impl FnMut(&str) + 'a)
@@ -59,7 +66,7 @@ fn runner<'a>(exe: &'a Path, port: &'a OsStr, mut status: impl FnMut(&str) + 'a)
     let mut cmd = command(exe);
     cmd.args(["--chip", "esp32s3", "--port"])
         .arg(port)
-        .args(["--baud", "460800", "--after", "no_reset"]);
+        .args(["--baud", "460800", "--after", if op == "chip_id" { "hard_reset" } else { "no_reset" }]);
     if op == "get_security_info" {
         cmd.arg("--no-stub");
     }
