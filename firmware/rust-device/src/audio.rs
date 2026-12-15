@@ -56,3 +56,59 @@ pub fn initialize_codec(
 ) -> Result<(), eardrop_firmware_core::es8311::CodecError<EspError>> {
     eardrop_firmware_core::es8311::initialize(&mut CodecRegisters { bus }, rate, gain_db)
 }
+
+#[cfg(feature = "recording-experiment")]
+pub fn play_wav(
+    i2s: &mut I2sDriver<'_, I2sBiDir>,
+    bus: &mut esp_idf_svc::hal::i2c::I2cDriver<'_>,
+    mut file: std::fs::File,
+    rate: u32,
+    mut stopped: impl FnMut() -> bool,
+) -> std::io::Result<()> {
+    use eardrop_firmware_core::es8311::RegisterIo;
+    use esp_idf_svc::hal::delay::TickType;
+    use std::io::{self, Read};
+
+    let mut header = [0; 44];
+    file.read_exact(&mut header)?;
+    let wav = eardrop_firmware_core::wav_recover(&header, file.metadata()?.len());
+    if !wav.ok || !matches!(wav.sample_rate, 16000 | 32000 | 48000) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    initialize_codec(bus, rate, 0).map_err(|_| io::Error::other("playback codec"))?;
+    let mut codec = CodecRegisters { bus };
+    let mute = codec.read(0x31).map_err(io::Error::other)?;
+    codec.write(0x31, mute & !0x60).map_err(io::Error::other)?;
+    codec.write(0x32, 178).map_err(io::Error::other)?;
+    i2s.tx_enable().map_err(io::Error::other)?;
+    let result = (|| {
+        let mut input = [0; 512];
+        let mut output = Vec::with_capacity(input.len() * 3);
+        let mut left = wav.data_bytes;
+        let mut phase = 0;
+        while left > 0 && !stopped() {
+            let size = left.min(input.len() as u32) as usize;
+            file.read_exact(&mut input[..size])?;
+            output.clear();
+            for sample in input[..size].chunks_exact(2) {
+                phase += rate;
+                while phase >= wav.sample_rate {
+                    output.extend_from_slice(sample);
+                    phase -= wav.sample_rate;
+                }
+            }
+            let mut written = 0;
+            while written < output.len() {
+                let count = i2s.write(&output[written..], TickType::new_millis(200).ticks()).map_err(io::Error::other)?;
+                if count == 0 { return Err(io::ErrorKind::WriteZero.into()); }
+                written += count;
+            }
+            left -= size as u32;
+        }
+        if left == 0 { esp_idf_svc::hal::delay::FreeRtos::delay_ms(100); }
+        Ok(())
+    })();
+    let disable = i2s.tx_disable().map_err(io::Error::other);
+    let _ = codec.write(0x31, mute | 0x60);
+    result.and(disable)
+}

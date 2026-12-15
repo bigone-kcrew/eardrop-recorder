@@ -9,8 +9,8 @@ use panel_status::{Screens, Standby, View};
 fn refresh_only_latest_view_and_keep_identical_frames_idle() {
     let screens = Screens::new();
     let ready = View::Standby(Standby::default());
-    assert!(screens.changed(None) == Some(ready));
-    assert!(screens.changed(Some(ready)).is_none());
+    assert!(screens.changed(None) == Some(ready.clone()));
+    assert!(screens.changed(Some(&ready)).is_none());
     screens.set(View::Recording {
         mode: Mode::Meeting,
         minutes: 0,
@@ -21,10 +21,10 @@ fn refresh_only_latest_view_and_keep_identical_frames_idle() {
         minutes: 3,
         markers: 2,
     };
-    screens.set(update);
-    assert!(screens.changed(Some(ready)) == Some(update));
+    screens.set(update.clone());
+    assert!(screens.changed(Some(&ready)) == Some(update.clone()));
     let mut frame = Frame4::try_new().unwrap();
-    panel_status::render(&mut frame, update, true, 16000);
+    panel_status::render(&mut frame, &update, true, 16000);
     assert_eq!(frame.missing_glyphs(), 0);
     assert!(frame.data().iter().any(|&b| b != 0x55));
     let saved = View::Standby(Standby {
@@ -36,14 +36,14 @@ fn refresh_only_latest_view_and_keep_identical_frames_idle() {
         saved: true,
         ..Standby::default()
     });
-    screens.set(saved);
-    panel_status::render(&mut frame, saved, false, 16000);
+    screens.set(saved.clone());
+    panel_status::render(&mut frame, &saved, false, 16000);
     assert_eq!(frame.missing_glyphs(), 0);
     assert_eq!(frame.get(10, 84), Color::Black);
-    assert_eq!(frame.get(10, 112), Color::White);
+    assert_eq!(frame.get(10, 112), Color::Black);
     assert_eq!(frame.get(0, 199), Color::Yellow);
-    assert!(screens.changed(Some(saved)).is_none());
-    panel_status::render(&mut frame, ready, false, 16000);
+    assert!(screens.changed(Some(&saved)).is_none());
+    panel_status::render(&mut frame, &ready, false, 16000);
     assert_eq!(frame.missing_glyphs(), 0);
     assert_eq!(frame.get(0, 199), Color::White);
 }
@@ -51,6 +51,17 @@ fn refresh_only_latest_view_and_keep_identical_frames_idle() {
 #[test]
 fn storage_failure_remains_visible() {
     let mut frame = Frame4::new();
-    panel_status::render(&mut frame, View::Status(CaptureStatus::Failed), false, 16000);
+    panel_status::render(&mut frame, &View::Status(CaptureStatus::Failed), false, 16000);
     assert_eq!(frame.missing_glyphs(), 0);
+}
+
+#[test]
+fn idle_clock_and_small_adc_variations_do_not_flash_the_panel() {
+    let previous = Standby { date: Some((12, 16, "(수)")), time: Some((11, 59)),
+        battery_pct: Some(78), pending_count: Some(2), ..Standby::default() };
+    let now = Standby { time: Some((12, 0)), battery_pct: Some(79), ..previous };
+    assert!(!now.needs_refresh(previous));
+    assert!(Standby { pending_count: Some(1), ..now }.needs_refresh(previous));
+    assert!(Standby { battery_pct: Some(72), ..now }.needs_refresh(previous));
+    assert!(Standby { date: Some((12, 17, "(목)")), ..now }.needs_refresh(previous));
 }

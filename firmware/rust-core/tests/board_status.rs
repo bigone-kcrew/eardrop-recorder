@@ -26,3 +26,12 @@ fn battery_gauge_uses_legacy_thresholds_and_interpolation() {
         assert_eq!(battery_percent(mv), percent);
     }
 }
+
+#[test]
+fn unix_clock_round_trips_through_rtc_registers() {
+    let local = Clock::from_unix_kst(1_767_225_600).unwrap();
+    assert_eq!(local.iso_kst(), "2026-01-01T09:00:00+09:00");
+    assert_eq!(Clock::from_registers(local.write_registers()[1..].try_into().unwrap()), Some(local));
+    assert!(Clock::from_unix_kst(0).is_none());
+    assert!(Clock::from_unix_kst(u64::MAX).is_none());
+}

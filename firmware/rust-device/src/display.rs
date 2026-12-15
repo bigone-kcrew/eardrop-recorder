@@ -70,8 +70,8 @@ pub fn run(screens:&crate::panel_status::Screens, dual:bool, sample_rate:u32, sh
     let mut ready=Instant::now();
     while !shutdown.load(Ordering::Acquire) {
         if Instant::now()>=ready {
-            if let Some(view)=screens.changed(shown) {
-                crate::panel_status::render(&mut frame,view,dual,sample_rate);
+            if let Some(view)=screens.changed(shown.as_ref()) {
+                crate::panel_status::render(&mut frame,&view,dual,sample_rate);
                 // Existing vendor sequence sleeps the controller and releases
                 // panel power after every completed or failed refresh.
                 if epaper::refresh(&mut panel,frame.data(),false).is_err(){

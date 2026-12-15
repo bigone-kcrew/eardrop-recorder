@@ -103,19 +103,21 @@ pub fn next_and_count(
 ) -> io::Result<(Option<String>, u32)> {
     let mut best: Option<String> = None;
     let mut count = 0u32;
-    scan_pending(root, busy, |base| {
+    scan_recordings(root, busy, |base| {
+        if !pending(root, &base)? { return Ok(()); }
         count = count.saturating_add(1);
         if base.as_str() > after && best.as_ref().is_none_or(|b| &base < b) {
             best = Some(base);
         }
+        Ok(())
     })?;
     Ok((best, count))
 }
 
-fn scan_pending(
+pub fn scan_recordings(
     root: &Path,
     busy: &AtomicBool,
-    mut visit: impl FnMut(String),
+    mut visit: impl FnMut(String) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut scan = |rel: &str| {
         files(
@@ -126,8 +128,8 @@ fn scan_pending(
                     return Ok(());
                 };
                 let base = format!("{rel}/{stem}");
-                if valid_recording_path(&format!("{base}.wav")) && pending(root, &base)? {
-                    visit(base);
+                if valid_recording_path(&format!("{base}.wav")) && regular(&root.join(format!("{base}.json")))? {
+                    visit(base)?;
                 }
                 Ok(())
             },
