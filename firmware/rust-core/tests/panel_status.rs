@@ -56,14 +56,14 @@ fn storage_failure_remains_visible() {
 }
 
 #[test]
-fn idle_clock_battery_and_wifi_do_not_flash_the_panel() {
+fn idle_clock_and_small_adc_variations_do_not_flash_the_panel() {
     let previous = Standby { date: Some((12, 16, "(수)")), time: Some((11, 59)),
         battery_pct: Some(78), pending_count: Some(2), ..Standby::default() };
     let now = Standby { time: Some((12, 0)), battery_pct: Some(79), ..previous };
     assert!(!now.needs_refresh(previous));
     assert!(Standby { pending_count: Some(1), ..now }.needs_refresh(previous));
-    assert!(!Standby { battery_pct: Some(100), ..now }.needs_refresh(previous));
-    assert!(!Standby { wifi: eardrop_firmware_core::screen::WifiState::Failed, ..now }.needs_refresh(previous));
+    assert!(Standby { battery_pct: Some(100), ..now }.needs_refresh(previous));
+    assert!(Standby { wifi: eardrop_firmware_core::screen::WifiState::Failed, ..now }.needs_refresh(previous));
     assert!(Standby { date: Some((12, 17, "(목)")), ..now }.needs_refresh(previous));
 }
 
@@ -78,4 +78,15 @@ fn list_and_usb_setup_have_their_device_glyphs() {
     panel_status::render(&mut frame, &View::List { rows: vec![row], page: 0, pages: 1 }, false, 16000);
     assert_eq!(frame.missing_glyphs(), 0);
     assert_eq!(frame.get(152, 27), Color::Black);
+}
+
+#[test]
+fn battery_jumps_need_confirmation_and_failed_reads_keep_last_value() {
+    let mut status = Standby::default();
+    let mut previous = None;
+    for (reading, shown) in [(Some(70), 70), (Some(76), 70), (Some(70), 70),
+        (Some(76), 70), (None, 70), (Some(76), 70), (Some(77), 77)] {
+        status.update_battery(reading, &mut previous);
+        assert_eq!(status.battery_pct, Some(shown));
+    }
 }

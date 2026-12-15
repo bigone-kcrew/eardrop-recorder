@@ -19,15 +19,29 @@ pub struct Standby {
 }
 
 impl Standby {
-    /// Clock, battery and Wi-Fi are snapshots taken when the screen changes.
-    /// Charging and transfer retries can change these values while the device is idle.
     pub fn needs_refresh(self, previous: Self) -> bool {
-        Self {
-            time: previous.time,
-            battery_pct: previous.battery_pct,
-            wifi: previous.wifi,
-            ..self
-        } != previous
+        let battery_changed = match (self.battery_pct, previous.battery_pct) {
+            (Some(now), Some(before)) => (now - before).abs() >= 5,
+            (now, before) => now != before,
+        };
+        battery_changed || Self { time: previous.time, battery_pct: previous.battery_pct, ..self } != previous
+    }
+
+    /// Require consecutive readings in the same direction before publishing a
+    /// significant battery change. Keep the last reading on ADC failure.
+    pub fn update_battery(&mut self, sample: Option<i32>, prior: &mut Option<i32>) {
+        let Some(now) = sample else {
+            *prior = None;
+            return;
+        };
+        match self.battery_pct {
+            None => self.battery_pct = Some(now),
+            Some(base) if prior.is_some_and(|last| {
+                (now >= base + 5 && last >= base + 5) || (now <= base - 5 && last <= base - 5)
+            }) => self.battery_pct = Some(now),
+            _ => {}
+        }
+        *prior = Some(now);
     }
 }
 
