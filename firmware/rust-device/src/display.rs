@@ -61,7 +61,7 @@ impl Io for Panel {
     fn delay_ms(&mut self, ms:u32) { FreeRtos::delay_ms(ms); }
 }
 #[cfg(feature = "recording-experiment")]
-pub fn run(screens:&crate::panel_status::Screens, dual:bool, shutdown:&std::sync::atomic::AtomicBool) {
+pub fn run(screens:&crate::panel_status::Screens, dual:bool, sample_rate:u32, shutdown:&std::sync::atomic::AtomicBool) {
     use eardrop_firmware_core::{epaper,screen::Frame4};
     use std::{sync::atomic::Ordering,time::{Duration,Instant}};
     let Ok(mut frame)=Frame4::try_new() else {return};
@@ -71,7 +71,7 @@ pub fn run(screens:&crate::panel_status::Screens, dual:bool, shutdown:&std::sync
     while !shutdown.load(Ordering::Acquire) {
         if Instant::now()>=ready {
             if let Some(view)=screens.changed(shown) {
-                crate::panel_status::render(&mut frame,view,dual);
+                crate::panel_status::render(&mut frame,view,dual,sample_rate);
                 // Existing vendor sequence sleeps the controller and releases
                 // panel power after every completed or failed refresh.
                 if epaper::refresh(&mut panel,frame.data(),false).is_err(){

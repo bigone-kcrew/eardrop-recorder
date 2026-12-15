@@ -225,8 +225,9 @@ impl Frame4 {
         }
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WifiState {
+    #[default]
     Unknown,
     Ok,
     Failed,
@@ -265,6 +266,10 @@ fn wifi_icon(f: &mut Frame4, x: i32, y: i32, state: WifiState) {
     }
 }
 pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
+    draw_idle_with_actions(f, in_, true);
+}
+
+pub fn draw_idle_with_actions(f: &mut Frame4, in_: &IdleInfo<'_>, list_available: bool) {
     f.clear(Color::White);
     f.draw_text(
         6,
@@ -274,15 +279,13 @@ pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
         Color::Black,
         Align::Left,
     );
-    f.draw_text(
-        170,
-        10,
-        &format!("{}%", in_.battery_pct),
-        12,
-        Color::Black,
-        Align::Right,
-    );
-    battery_icon(f, 174, 5, in_.battery_pct);
+    let battery = if in_.battery_pct < 0 {
+        format!("--%")
+    } else {
+        format!("{}%", in_.battery_pct)
+    };
+    f.draw_text(170, 10, &battery, 12, Color::Black, Align::Right);
+    battery_icon(f, 174, 5, in_.battery_pct.max(0));
     wifi_icon(f, 118, 3, in_.wifi);
     let dw = f.text_width(in_.date_text, 48);
     let ww = f.text_width(in_.week_text, 24);
@@ -302,6 +305,9 @@ pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
         ["녹음 시작", "녹음 목록"]
     };
     for (i, key) in ["BOOT", "PWR"].iter().enumerate() {
+        if i == 1 && !in_.dual_server_buttons && !list_available {
+            break;
+        }
         let y = 84 + i as i32 * 28;
         f.draw_rect(10, y, 181, 25, Color::Black);
         if i == 1 && !in_.dual_server_buttons {
@@ -322,12 +328,16 @@ pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
     let bottom = if in_.pending_count > 0 {
         f.fill_rect(0, 172, 200, 28, Color::Yellow);
         format!("전송 대기 {}건", in_.pending_count)
-    } else {
+    } else if in_.pending_count == 0 {
         format!("모두 전송됨")
+    } else {
+        format!("전송 대기 --")
     };
     f.draw_text(10, 186, &bottom, 14, Color::Black, Align::Left);
     f.draw_text(190, 186, in_.last_text, 12, Color::Black, Align::Right);
 }
+
+const CAPTURE_HEADER_HEIGHT: i32 = 63;
 
 pub struct RecordingView<'a> {
     pub mode: crate::ui_state::Mode,
@@ -342,7 +352,7 @@ pub struct RecordingView<'a> {
 /// Render the recording screen using the same layout as the existing firmware.
 pub fn draw_recording(f: &mut Frame4, view: &RecordingView<'_>) {
     f.clear(Color::White);
-    f.fill_rect(0, 0, 200, 63, Color::Red);
+    f.fill_rect(0, 0, 200, CAPTURE_HEADER_HEIGHT, Color::Red);
     f.fill_circle(23, 31, 11, Color::White);
     f.draw_text(44, 31, "녹음 중", 24, Color::White, Align::Left);
     if view.dual_server_buttons {
@@ -380,29 +390,17 @@ pub fn draw_recording(f: &mut Frame4, view: &RecordingView<'_>) {
         return;
     }
     f.draw_line(10, 146, 190, 146, Color::Black, 1);
-    let w = f.text_width("BOOT", 14) + 8;
-    f.fill_rect(10, 152, w, 17, Color::Black);
-    f.draw_text(14, 160, "BOOT", 14, Color::White, Align::Left);
-    f.draw_text(
-        10 + w + 8,
-        160,
-        "눌러서 정지",
-        14,
-        Color::Black,
-        Align::Left,
-    );
-    let w = f.text_width("PWR", 14) + 8;
-    f.fill_rect(10, 176, w, 17, Color::White);
-    f.draw_rect(10, 176, w, 17, Color::Black);
-    f.draw_text(14, 184, "PWR", 14, Color::Black, Align::Left);
-    f.draw_text(
-        10 + w + 8,
-        184,
-        "눌러서 중요 표시",
-        14,
-        Color::Black,
-        Align::Left,
-    );
+    const BADGE_WIDTH: i32 = 48;
+    const BADGE_CENTER: i32 = 10 + BADGE_WIDTH / 2;
+    const LABEL_X: i32 = 10 + BADGE_WIDTH + 8;
+
+    f.fill_rect(10, 152, BADGE_WIDTH, 17, Color::Black);
+    f.draw_text(BADGE_CENTER, 160, "BOOT", 14, Color::White, Align::Center);
+    f.draw_text(LABEL_X, 160, "눌러서 정지", 14, Color::Black, Align::Left);
+
+    f.draw_rect(10, 176, BADGE_WIDTH, 17, Color::Black);
+    f.draw_text(BADGE_CENTER, 184, "PWR", 14, Color::Black, Align::Center);
+    f.draw_text(LABEL_X, 184, "눌러서 중요 표시", 14, Color::Black, Align::Left);
 }
 
 pub struct UploadView<'a> {
@@ -806,13 +804,13 @@ pub fn draw_capture_status(f: &mut Frame4, status: CaptureStatus, dual: bool) {
         return;
     }
     f.clear(Color::White);
-    f.fill_rect(0, 0, 200, 52, Color::Black);
+    f.fill_rect(0, 0, 200, CAPTURE_HEADER_HEIGHT, Color::Black);
     let heading = if status == CaptureStatus::Saved {
         "녹음 완료"
     } else {
         "녹음 대기"
     };
-    f.draw_text(100, 26, heading, 24, Color::White, Align::Center);
+    f.draw_text(100, CAPTURE_HEADER_HEIGHT / 2, heading, 24, Color::White, Align::Center);
     f.draw_text(12, 84, "BOOT", 16, Color::Black, Align::Left);
     f.draw_text(
         184,

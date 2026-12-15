@@ -48,6 +48,7 @@ impl SdGate {
     }
 }
 
+#[derive(Debug)]
 pub enum Outcome {
     Ack,
     Conflict,
@@ -90,8 +91,32 @@ fn pending(root: &Path, base: &str) -> io::Result<bool> {
 
 /// Return the next pending entry strictly after cursor. The caller wraps
 /// after a bounded pause. Keep just one candidate even on cards with many files.
+#[cfg(test)]
 pub fn next(root: &Path, after: &str, busy: &AtomicBool) -> io::Result<Option<String>> {
+    next_and_count(root, after, busy).map(|(next, _)| next)
+}
+
+pub fn next_and_count(
+    root: &Path,
+    after: &str,
+    busy: &AtomicBool,
+) -> io::Result<(Option<String>, u32)> {
     let mut best: Option<String> = None;
+    let mut count = 0u32;
+    scan_pending(root, busy, |base| {
+        count = count.saturating_add(1);
+        if base.as_str() > after && best.as_ref().is_none_or(|b| &base < b) {
+            best = Some(base);
+        }
+    })?;
+    Ok((best, count))
+}
+
+fn scan_pending(
+    root: &Path,
+    busy: &AtomicBool,
+    mut visit: impl FnMut(String),
+) -> io::Result<()> {
     let mut scan = |rel: &str| {
         files(
             &root.join(rel),
@@ -101,12 +126,8 @@ pub fn next(root: &Path, after: &str, busy: &AtomicBool) -> io::Result<Option<St
                     return Ok(());
                 };
                 let base = format!("{rel}/{stem}");
-                if base.as_str() > after
-                    && best.as_ref().is_none_or(|b| &base < b)
-                    && valid_recording_path(&format!("{base}.wav"))
-                    && pending(root, &base)?
-                {
-                    best = Some(base);
+                if valid_recording_path(&format!("{base}.wav")) && pending(root, &base)? {
+                    visit(base);
                 }
                 Ok(())
             },
@@ -149,8 +170,7 @@ pub fn next(root: &Path, after: &str, busy: &AtomicBool) -> io::Result<Option<St
             )
         },
         busy,
-    )?;
-    Ok(best)
+    )
 }
 
 #[derive(Deserialize)]
@@ -164,15 +184,16 @@ pub fn process(
     base: &str,
     gate: &SdGate,
     send: impl FnOnce(&str, &[u8], u64, &mut (dyn WavInput + '_)) -> io::Result<Outcome>,
-) -> io::Result<()> {
+) -> io::Result<Option<Outcome>> {
     let Some((raw, length, mode, file)) = gate.upload(|| inspect(root, base))? else {
-        return Ok(());
+        return Ok(None);
     };
     let mut wav = SdReader {
         gate,
         file: Some(file),
     };
-    let marker = match send(mode, &raw, length, &mut wav)? {
+    let outcome = send(mode, &raw, length, &mut wav)?;
+    let marker = match outcome {
         Outcome::Ack => "sent",
         Outcome::Conflict => "conflict",
     };
@@ -183,7 +204,8 @@ pub fn process(
             .open(root.join(format!("{base}.{marker}")))?;
         marker.write_all(b"1")?;
         marker.sync_all()
-    })
+    })?;
+    Ok(Some(outcome))
 }
 
 pub trait WavInput: Read + Seek {}

@@ -1,6 +1,4 @@
-//! Compile-only SD-MMC experiment. No mount or file operation is invoked by main.
-//!
-//! Never format a card. The current prototype is not a recorder storage backend.
+//! SD-MMC storage for the recorder. Mount failures never format the card.
 use esp_idf_svc::{
     fs::fatfs::Fatfs,
     hal::{gpio::{AnyIOPin, Gpio39, Gpio40, Gpio41}, sd::{mmc::{SdMmcHostDriver, SDMMC1}, SdCardDriver}},
@@ -17,7 +15,29 @@ type MountedCard = MountedFatfs<Fatfs<Card>>;
 
 #[derive(Debug)]
 #[allow(dead_code)]
-pub enum StorageError { Device(EspError), File(io::Error), InvalidName, TooLarge }
+pub enum StorageError {
+    Device(EspError),
+    File(io::Error),
+    Mount(&'static str, Box<StorageError>),
+    InvalidName,
+    TooLarge,
+}
+impl std::fmt::Display for StorageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Device(error) => write!(f, "{error}"),
+            Self::File(error) => write!(f, "{error}"),
+            Self::Mount(step, error) => write!(f, "{step}: {error}"),
+            Self::InvalidName => f.write_str("invalid filename"),
+            Self::TooLarge => f.write_str("file exceeds read limit"),
+        }
+    }
+}
+impl std::error::Error for StorageError {}
+
+fn mount_step<T, E: Into<StorageError>>(result: Result<T, E>, step: &'static str) -> Result<T, StorageError> {
+    result.map_err(|error| StorageError::Mount(step, Box::new(error.into())))
+}
 impl From<EspError> for StorageError { fn from(e: EspError) -> Self { Self::Device(e) } }
 impl From<io::Error> for StorageError { fn from(e: io::Error) -> Self { Self::File(e) } }
 
@@ -27,20 +47,20 @@ pub struct Storage { _mounted: MountedCard }
 
 #[allow(dead_code)]
 impl Storage {
-    /// Only a build-time experiment: caller must not run against a real card yet.
+    /// Mount the card in one-bit mode and verify that the FAT root is readable.
     pub fn mount(slot: SDMMC1<'static>, clk:Gpio39<'static>, cmd:Gpio41<'static>, data:Gpio40<'static>) -> Result<Self, StorageError> {
         // Existing SD_MMC.setPins(clk=39, cmd=41, d0=40); 1-bit mode.
-        let host = SdMmcHostDriver::new_1bit(
+        let host = mount_step(SdMmcHostDriver::new_1bit(
             slot, cmd, clk, data,
             AnyIOPin::none(), AnyIOPin::none(), &Default::default(),
-        )?;
-        let card = SdCardDriver::new_mmc(host, &Default::default())?;
-        let fat = Fatfs::new_sdcard(0, card)?;
+        ), "initialize SD host")?;
+        let card = mount_step(SdCardDriver::new_mmc(host, &Default::default()), "initialize SD card")?;
+        let fat = mount_step(Fatfs::new_sdcard(0, card), "register FAT drive")?;
         // No format-on-failure path exists here.
-        let mounted = MountedFatfs::mount(fat, MOUNT_PATH, 10)?;
+        let mounted = mount_step(MountedFatfs::mount(fat, MOUNT_PATH, 10), "register FAT filesystem")?;
         // esp-idf-svc 0.54.0 does not check f_mount's return value; force
         // filesystem access and reject the mount if the root cannot be opened.
-        drop(fs::read_dir(MOUNT_PATH)?);
+        drop(mount_step(fs::read_dir(MOUNT_PATH), "open FAT root")?);
         Ok(Self { _mounted: mounted })
     }
 
@@ -103,6 +123,18 @@ impl Storage {
             return Err(StorageError::InvalidName);
         }
         Ok(OpenOptions::new().write(true).create_new(true).open(Self::path(name)?)?)
+    }
+
+    /// Create the initial settings file without replacing an existing one.
+    pub fn create_config(&mut self, data: &[u8]) -> Result<(), StorageError> {
+        let path = Self::path("config.json")?;
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&path)?;
+        if let Err(error) = file.write_all(data).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = fs::remove_file(path);
+            return Err(error.into());
+        }
+        Ok(())
     }
 
     /// Create only a new file in an existing directory. Never overwrite a recording.
