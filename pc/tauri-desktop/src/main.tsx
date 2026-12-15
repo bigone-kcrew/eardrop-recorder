@@ -24,7 +24,7 @@ const models = {
 };
 type ModelId = keyof typeof models;
 type DeviceOption = { id: string; label: string };
-type Hardware = { threads: number; adapters: string[]; stt_cpu: boolean; diar_cpu: boolean; stt: DeviceOption[]; diar: DeviceOption[] };
+type Hardware = { threads: number; memory_mib: number | null; adapters: string[]; stt_cpu: boolean; diar_cpu: boolean; stt: DeviceOption[]; diar: DeviceOption[] };
 const cpu = { id: "cpu", label: "CPU" };
 type Processing = { model: ModelId; diarization: string; sttDevice: string; diarDevice: string };
 const diarLabels: Record<string, string> = { none: "사용 안 함", nemotron: "Nemotron", "sherpa-3dspeaker": "sherpa-onnx + 3D-Speaker" };
@@ -169,6 +169,9 @@ function App() {
       ? await open({ title: "전사할 녹음 선택", filters: [{ name: "음성 파일", extensions: ["wav", "m4a"] }] })
       : undefined;
     if (receivedIndex === undefined && typeof audio !== "string") return;
+    if (hardware && activeDevice(sttDevice, sttOptions, recommendedStt) === "cpu" && !sttCpuAvailable) {
+      throw new Error("선택한 전사 모델에 필요한 실행 엔진을 준비한 뒤 사양을 다시 확인하세요.");
+    }
     setStarting(true);
     try {
       await invoke("start_job", { job: { audio, receivedIndex, model, mode, diarization,
@@ -313,7 +316,7 @@ function App() {
               <summary className="cursor-pointer text-sm font-medium">고급 · 처리 장치</summary>
               <div className="my-2 flex flex-wrap items-center gap-2 text-sm">
                 <Button variant="outline" size="sm" disabled={detecting} onClick={() => void inspectHardware()}>{detecting ? "장치 확인 중…" : "사양 다시 확인"}</Button>
-                {hardware && <span>CPU 논리 코어 {hardware.threads}개 · {hardware.adapters.join(", ") || "OS에서 GPU를 확인하지 못했습니다."}</span>}
+                {hardware && <span>CPU 논리 코어 {hardware.threads}개{hardware.memory_mib ? ` · RAM ${(hardware.memory_mib / 1024).toFixed(1)} GiB` : ""} · {hardware.adapters.join(", ") || "OS에서 GPU를 확인하지 못했습니다."}</span>}
               </div>
               <p className="my-2 text-sm text-muted-foreground">자동은 엔진에서 확인한 CUDA, Vulkan, CPU 순으로 선택합니다. GPU가 장착되어도 엔진이나 드라이버가 준비되기 전에는 선택할 수 없습니다.</p>
               <div className="grid gap-3 sm:grid-cols-2">

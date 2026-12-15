@@ -8,6 +8,8 @@ use std::{fs::{self, OpenOptions}, io::{self, Write}, path::Path};
 const PREFIX: &[u8] = b"EAR1 ";
 const LIMIT: usize = 8192;
 
+pub enum ResultAction { None, ClockSet, Restart }
+
 #[derive(Default)]
 pub struct Setup {
     input: Vec<u8>,
@@ -25,7 +27,7 @@ struct Request {
 }
 
 impl Setup {
-    pub fn poll(&mut self, usb: &mut UsbSerialDriver<'_>, bus: &mut I2cDriver<'_>, root: &Path) -> bool {
+    pub fn poll(&mut self, usb: &mut UsbSerialDriver<'_>, bus: &mut I2cDriver<'_>, root: &Path) -> ResultAction {
         let mut buffer = [0; 256];
         let size = usb.read(&mut buffer, 0).unwrap_or_default().min(buffer.len());
         for &byte in &buffer[..size] {
@@ -43,7 +45,8 @@ impl Setup {
                 };
                 let reply = format!("EAR1 {response}\n");
                 let sent = usb.write(reply.as_bytes(), TickType::new_millis(150).ticks()).unwrap_or_default();
-                if restart && sent == reply.len() { return true; }
+                if restart && sent == reply.len() { return ResultAction::Restart; }
+                if response["ok"] == true && request.time.is_some() { return ResultAction::ClockSet; }
             } else if !self.discard {
                 if self.input.len() == LIMIT {
                     self.input.clear();
@@ -53,7 +56,7 @@ impl Setup {
                 }
             }
         }
-        false
+        ResultAction::None
     }
 }
 
@@ -85,6 +88,9 @@ fn merge_settings(root: &Path, patch: &Value) -> Result<Vec<u8>, &'static str> {
         }
         if matches!(key.as_str(), "personal" | "meeting") {
             let update = value.as_object().ok_or("서버 설정을 확인하세요.")?;
+            if update.keys().any(|field| !matches!(field.as_str(), "url" | "token" | "pin")) {
+                return Err("지원하지 않는 서버 설정 항목입니다.");
+            }
             let mut server = merged.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
             server.extend(update.clone());
             merged.insert(key.clone(), Value::Object(server));

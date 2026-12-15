@@ -12,6 +12,7 @@ pub struct OptionInfo {
 #[derive(Serialize)]
 pub struct Hardware {
     pub threads: usize,
+    pub memory_mib: Option<u64>,
     pub adapters: Vec<String>,
     pub stt_cpu: bool,
     pub diar_cpu: bool,
@@ -72,6 +73,7 @@ pub fn detect(directory: &Path) -> Hardware {
     });
     Hardware {
         threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        memory_mib: memory_mib(),
         adapters: adapters(),
         stt_cpu: engine_path(directory, "crispasr", Device::Cpu).is_file(),
         diar_cpu: engine_path(directory, "nemo-speech", Device::Cpu).is_file(),
@@ -80,14 +82,36 @@ pub fn detect(directory: &Path) -> Hardware {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn memory_mib() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let value = info.lines().find_map(|line| line.strip_prefix("MemTotal:"))?;
+    Some(value.split_whitespace().next()?.parse::<u64>().ok()? / 1024)
+}
+
+#[cfg(target_os = "windows")]
+fn memory_mib() -> Option<u64> {
+    powershell("(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory")
+        .trim().parse::<u64>().ok().map(|bytes| bytes / (1024 * 1024))
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+fn memory_mib() -> Option<u64> { None }
+
+#[cfg(target_os = "windows")]
+fn powershell(command: &str) -> String {
+    let Ok(system_root) = std::env::var("SystemRoot") else { return String::new(); };
+    let executable = Path::new(&system_root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let Ok(temp) = tempfile::tempdir() else { return String::new(); };
+    let script = format!("[Console]::OutputEncoding=[Text.Encoding]::UTF8; {command}");
+    probe_engine(&executable, temp.path(), &["-NoProfile", "-NonInteractive", "-Command", &script], &AtomicBool::new(false))
+        .unwrap_or_default()
+}
+
 #[cfg(target_os = "windows")]
 fn adapters() -> Vec<String> {
-    let Ok(system_root) = std::env::var("SystemRoot") else { return Vec::new(); };
-    let executable = Path::new(&system_root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let Ok(temp) = tempfile::tempdir() else { return Vec::new(); };
-    let script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }";
-    probe_engine(&executable, temp.path(), &["-NoProfile", "-NonInteractive", "-Command", script], &AtomicBool::new(false))
-        .unwrap_or_default().lines().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+    powershell("Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }")
+        .lines().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
 }
 
 #[cfg(target_os = "linux")]

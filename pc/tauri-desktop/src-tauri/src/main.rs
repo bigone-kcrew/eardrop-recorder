@@ -252,7 +252,16 @@ fn save_processing_settings(settings: ProcessingSettings) -> Result<(), String> 
 mod management;
 
 #[tauri::command]
-async fn configure_device(port: String, synchronize: bool, settings: Option<Value>) -> Result<bool, String> {
+async fn configure_device(app: tauri::AppHandle, port: String, synchronize: bool, settings: Option<Value>) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        use tauri::Manager;
+        if app.state::<firmware::Firmware>().busy() {
+            return Err("펌웨어 백업이나 설치를 마친 뒤 기기 설정을 보내세요.".into());
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = app;
     tauri::async_runtime::spawn_blocking(move || management::apply(&port, synchronize, settings))
         .await.map_err(|e| e.to_string())?
 }

@@ -2,7 +2,7 @@ use sha2::{Digest, Sha256};
 use std::{ffi::OsStr, fs, path::Path};
 
 pub const IMAGE_NAME: &str = "eardrop-rust-esp32s3-usb.bin";
-const IMAGE_SHA256: &str = "dba50edf3fc71e8877ba072c3fed834c4085ac0e96b77aaf6ad820c98f506450";
+const IMAGE_SHA256: &str = "932ac8f2efcf3f7512d7c85ff3e894c760f69f4db88e1c523d2c8923bb38e45e";
 const FLASH_BYTES: usize = 8 * 1024 * 1024;
 pub type Result<T> = std::result::Result<T, String>;
 

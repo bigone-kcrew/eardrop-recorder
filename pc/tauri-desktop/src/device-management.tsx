@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -16,6 +16,13 @@ function Server({ name }: { name: string }) {
 
 export function DeviceManagement() {
   const [port, setPort] = useState("");
+  const [ports, setPorts] = useState<string[]>([]);
+  async function loadPorts() {
+    if (!navigator.userAgent.includes("Windows")) return;
+    try { setPorts((await invoke<{ ports: string[] }>("firmware_devices")).ports); }
+    catch { setPorts([]); }
+  }
+  useEffect(() => { void loadPorts(); }, []);
   const [mode, setMode] = useState("");
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
@@ -54,11 +61,14 @@ export function DeviceManagement() {
       finally { setRunning(false); }
     }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm">USB 포트<input required value={port} onChange={(event) => setPort(event.target.value)} placeholder="COM3 또는 /dev/ttyACM0" /></label>
+        <label className="grid gap-1 text-sm">USB 포트<input required value={port} onChange={(event) => setPort(event.target.value)} placeholder="COM3 또는 /dev/ttyACM0" list="device-ports" />
+          <datalist id="device-ports">{ports.map((name) => <option key={name} value={name} />)}</datalist>
+        </label>
         <label className="grid gap-1 text-sm">서버 모드<select value={mode} onChange={(event) => setMode(event.target.value)}>
           <option value="">기존 설정 유지</option><option value="single">단일 서버</option><option value="dual">두 서버</option>
         </select></label>
       </div>
+      {navigator.userAgent.includes("Windows") && <Button type="button" variant="outline" size="sm" onClick={() => void loadPorts()}>포트 새로고침</Button>}
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="sync" defaultChecked /> PC 시각으로 동기화 (한국 표준시)</label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">Wi-Fi SSID<input name="ssid" autoComplete="off" /></label>
