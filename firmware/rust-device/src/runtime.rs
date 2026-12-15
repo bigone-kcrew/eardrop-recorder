@@ -313,6 +313,7 @@ pub fn run(p: Peripherals) -> Result<()> {
         &esp_idf_svc::hal::usb_serial::UsbSerialConfig::new().rx_buffer_size(2048),
     ).ok();
     let mut both_since = None;
+    let mut wait_combo_release = false;
     let mut setup: Option<(Instant, crate::device_setup::Setup)> = None;
     sd.prepare_unsynced().map_err(|error| io::Error::other(format!("create SD rec/unsynced: {error}")))?;
     let mut bus = I2cDriver::new(
@@ -414,14 +415,25 @@ pub fn run(p: Peripherals) -> Result<()> {
             FreeRtos::delay_ms(20);
             let now = clock.elapsed().as_millis() as u32;
             let (b, w) = (&mut buttons).pressed();
+            if wait_combo_release {
+                if b || w { continue; }
+                wait_combo_release = false;
+                both_since = None;
+            }
             if let Some(driver) = usb.as_mut() {
                 if let Some((until, manager)) = setup.as_mut() {
                     if Instant::now() < *until {
                         if driver.is_connected() {
                             let _sd = uploader.sd.recording();
-                            if manager.poll(driver, &mut bus, sd_root) {
-                                FreeRtos::delay_ms(350);
-                                unsafe { sys::esp_restart() };
+                            match manager.poll(driver, &mut bus, sd_root) {
+                                crate::device_setup::ResultAction::Restart => {
+                                    FreeRtos::delay_ms(350);
+                                    unsafe { sys::esp_restart() };
+                                }
+                                crate::device_setup::ResultAction::ClockSet => {
+                                    *until = Instant::now();
+                                }
+                                crate::device_setup::ResultAction::None => {}
                             }
                         }
                         continue;
@@ -433,6 +445,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                 if b && w && driver.is_connected() {
                     if both_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2) {
                         setup = Some((Instant::now() + Duration::from_secs(60), crate::device_setup::Setup::default()));
+                        wait_combo_release = true;
                         ui.force_idle();
                         screens.set(View::UsbSetup);
                         boot = GestureDetector::default();
