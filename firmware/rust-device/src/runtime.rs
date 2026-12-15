@@ -15,7 +15,7 @@ use crate::{
 use eardrop_firmware_core::screen::{CaptureStatus, WifiState};
 use eardrop_firmware_core::{
     ui_state::{ActType, Mode, PressCounter, UiMachine, UiState},
-    upload_session, Button, Gesture, GestureDetector,
+    upload_session, Button, ComboHold, Gesture, GestureDetector,
 };
 use esp_idf_svc::{
     eventloop::EspSystemEventLoop,
@@ -42,6 +42,13 @@ use std::{
     sync::{atomic::{AtomicBool, Ordering}, Mutex},
     time::{Duration, Instant},
 };
+
+// ESP-IDF 5.4 declares these in driver/usb_serial_jtag_vfs.h, which
+// esp-idf-sys 0.39 does not include in its generated bindings.
+extern "C" {
+    fn usb_serial_jtag_vfs_use_driver();
+    fn usb_serial_jtag_vfs_use_nonblocking();
+}
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 fn storage_error(error: StorageError) -> io::Error {
     io::Error::other(error)
@@ -309,12 +316,10 @@ pub fn run(p: Peripherals) -> Result<()> {
     let mut usb = esp_idf_svc::hal::usb_serial::UsbSerialDriver::new(
         p.usb_serial, pins.gpio19, pins.gpio20,
         &esp_idf_svc::hal::usb_serial::UsbSerialConfig::new().rx_buffer_size(2048),
-    ).map_err(|error| {
-        println!("USB management driver unavailable: {error}");
-    }).ok();
-    let mut both_since = None;
-    let mut wait_combo_release = false;
-    let mut setup: Option<(Instant, crate::device_setup::Setup)> = None;
+    );
+    let mut combo = ComboHold::default();
+    let mut combo_held = false;
+    let mut setup: Option<(Instant, Option<crate::device_setup::Setup>)> = None;
     sd.prepare_unsynced().map_err(|error| io::Error::other(format!("create SD rec/unsynced: {error}")))?;
     let mut bus = I2cDriver::new(
         p.i2c0,
@@ -367,7 +372,16 @@ pub fn run(p: Peripherals) -> Result<()> {
     let mut previous_standby = None;
     let mut prior_battery = None;
     let mut prior_wifi = WifiState::Unknown;
-    std::thread::scope(|scope| -> Result<()> {
+    // The USB console and settings replies share the same endpoint. Route
+    // console output through the installed driver instead of writing its FIFO.
+    match &usb {
+        Ok(_) => {
+            unsafe { usb_serial_jtag_vfs_use_driver() };
+            println!("USB management driver ready");
+        }
+        Err(error) => println!("USB management driver unavailable: {error}"),
+    }
+    let result = std::thread::scope(|scope| -> Result<()> {
         struct Shutdown<'a>(&'a Uploader);
         impl Drop for Shutdown<'_> {
             fn drop(&mut self) {
@@ -417,45 +431,57 @@ pub fn run(p: Peripherals) -> Result<()> {
             FreeRtos::delay_ms(20);
             let now = clock.elapsed().as_millis() as u32;
             let (b, w) = (&mut buttons).pressed();
-            if wait_combo_release {
-                if b || w { continue; }
-                wait_combo_release = false;
-                both_since = None;
-            }
-            if let Some(driver) = usb.as_mut() {
-                if let Some((until, manager)) = setup.as_mut() {
-                    if Instant::now() < *until {
-                        {
-                            let _sd = uploader.sd.recording();
-                            match manager.poll(driver, &mut bus, sd_root) {
-                                crate::device_setup::ResultAction::Restart => {
-                                    FreeRtos::delay_ms(350);
-                                    unsafe { sys::esp_restart() };
-                                }
-                                crate::device_setup::ResultAction::ClockSet => {
-                                    *until = Instant::now();
-                                }
-                                crate::device_setup::ResultAction::None => {}
+            if let Some((until, manager)) = setup.as_mut() {
+                if Instant::now() < *until {
+                    if let (Some(manager), Ok(driver)) = (manager.as_mut(), usb.as_mut()) {
+                        let _sd = uploader.sd.recording();
+                        match manager.poll(driver, &mut bus, sd_root) {
+                            crate::device_setup::ResultAction::Restart => {
+                                FreeRtos::delay_ms(350);
+                                unsafe { sys::esp_restart() };
                             }
+                            crate::device_setup::ResultAction::ClockSet => {
+                                *until = Instant::now();
+                            }
+                            crate::device_setup::ResultAction::None => {}
                         }
-                        continue;
-                    }
-                    setup = None;
-                    status_refresh = Instant::now();
-                    previous_standby = None;
-                }
-                if b && w {
-                    if both_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2) {
-                        setup = Some((Instant::now() + Duration::from_secs(60), crate::device_setup::Setup::default()));
-                        wait_combo_release = true;
-                        ui.force_idle();
-                        screens.set(View::UsbSetup);
-                        boot = GestureDetector::default();
-                        pwr = GestureDetector::default();
                     }
                     continue;
                 }
-                both_since = None;
+                setup = None;
+                status_refresh = Instant::now();
+                previous_standby = None;
+                println!("USB setup closed");
+            }
+            if combo.update_with_hold(now, b, w, 2000) {
+                combo_held = true;
+                ui.force_idle();
+                screens.set(if usb.is_ok() { View::UsbSetup } else { View::UsbSetupFailed });
+                println!("USB setup buttons held; release both buttons");
+            }
+            if b && w {
+                boot = GestureDetector::default();
+                pwr = GestureDetector::default();
+                continue;
+            }
+            if combo_held {
+                if b || w { continue; }
+                combo_held = false;
+                if let Ok(driver) = usb.as_mut() {
+                    // Discard commands sent before physical authorization.
+                    let mut stale = [0; 256];
+                    for _ in 0..8 {
+                        if driver.read(&mut stale, 0).unwrap_or_default() == 0 {
+                            break;
+                        }
+                    }
+                    setup = Some((Instant::now() + Duration::from_secs(60), Some(crate::device_setup::Setup::default())));
+                    println!("USB setup open");
+                } else {
+                    setup = Some((Instant::now() + Duration::from_secs(15), None));
+                    println!("USB setup unavailable");
+                }
+                continue;
             }
             let bg = boot.update(now, b);
             let wg = pwr.update(now, w);
@@ -720,5 +746,9 @@ pub fn run(p: Peripherals) -> Result<()> {
             }
             uploader.changed.store(true, Ordering::Release);
         }
-    })
+    });
+    if usb.is_ok() {
+        unsafe { usb_serial_jtag_vfs_use_nonblocking() };
+    }
+    result
 }

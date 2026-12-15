@@ -47,6 +47,10 @@ pub struct ComboHold {
 
 impl ComboHold {
     pub fn update(&mut self, now_ms: u32, boot: bool, pwr: bool) -> bool {
+        self.update_with_hold(now_ms, boot, pwr, 3000)
+    }
+
+    pub fn update_with_hold(&mut self, now_ms: u32, boot: bool, pwr: bool, hold_ms: u32) -> bool {
         if !(boot && pwr) {
             self.active = false;
             self.fired = false;
@@ -56,7 +60,7 @@ impl ComboHold {
             self.active = true;
             self.since = now_ms;
         }
-        if !self.fired && now_ms.wrapping_sub(self.since) >= 3000 {
+        if !self.fired && now_ms.wrapping_sub(self.since) >= hold_ms {
             self.fired = true;
             return true;
         }

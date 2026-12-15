@@ -59,6 +59,7 @@ pub struct ListEntry {
 pub enum View {
     Standby(Standby),
     UsbSetup,
+    UsbSetupFailed,
     List { rows: Vec<ListEntry>, page: usize, pages: usize },
     Status(CaptureStatus),
     Recording {
@@ -135,6 +136,7 @@ pub fn render(frame: &mut Frame4, view: &View, dual: bool, sample_rate: u32) {
             screen::draw_list(frame, &display, "", *page as i32, *pages as i32, dual);
         }
         View::UsbSetup => screen::draw_error(frame, "설정 모드", "USB 설정", screen::ErrorIcon::Warning),
+        View::UsbSetupFailed => screen::draw_error(frame, "USB 설정 실패", "기기 확인", screen::ErrorIcon::Warning),
         View::Status(status) => screen::draw_capture_status(frame, *status, dual),
         View::Recording {
             mode,

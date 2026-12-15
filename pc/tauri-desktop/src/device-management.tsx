@@ -27,7 +27,7 @@ export function DeviceManagement() {
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
   return <Card><CardHeader><CardTitle>USB 기기 관리</CardTitle>
-    <CardDescription>정상 부팅 후 USB를 연결하고 녹음기의 두 버튼을 2초간 눌러 설정 모드로 들어가세요.</CardDescription>
+    <CardDescription>정상 부팅 후 USB를 연결하세요. BOOT와 PWR을 함께 2~3초 누른 뒤 놓고, 녹음기에 설정 모드가 보이면 적용하세요.</CardDescription>
   </CardHeader><CardContent>
     <form className="space-y-4" onSubmit={async (event) => {
       event.preventDefault();
