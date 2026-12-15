@@ -45,7 +45,15 @@ impl Setup {
                 };
                 let reply = format!("EAR1 {response}\n");
                 let sent = usb.write(reply.as_bytes(), TickType::new_millis(150).ticks()).unwrap_or_default();
-                if restart && sent == reply.len() { return ResultAction::Restart; }
+                if restart && sent == reply.len() {
+                    // write() queues the bytes. Wait for USB to send them before the runtime resets.
+                    let flushed = unsafe {
+                        esp_idf_svc::sys::usb_serial_jtag_wait_tx_done(TickType::new_millis(500).ticks())
+                    };
+                    if flushed == esp_idf_svc::sys::ESP_OK {
+                        return ResultAction::Restart;
+                    }
+                }
                 if response["ok"] == true && request.time.is_some() { return ResultAction::ClockSet; }
             } else if !self.discard {
                 if self.input.len() == LIMIT {
