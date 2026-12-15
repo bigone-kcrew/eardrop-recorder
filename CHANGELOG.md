@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 0.1.0-tauri-preview.7
+
+- **Fix** · USB 설정 모드 진입을 보강하고, 설정 저장 응답을 전송한 뒤 녹음기를 재시작합니다. Windows에서 포트 열기 실패와 응답 시간 초과를 구분합니다.
+
 ## 0.1.0-tauri-preview.6
 
 - **New** · USB로 녹음기 시각·Wi-Fi·서버 모드와 오디오를 설정합니다. Windows 앱과 Windows·Linux CLI를 지원합니다.

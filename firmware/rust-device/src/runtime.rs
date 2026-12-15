@@ -311,7 +311,9 @@ pub fn run(p: Peripherals) -> Result<()> {
     let mut usb = esp_idf_svc::hal::usb_serial::UsbSerialDriver::new(
         p.usb_serial, pins.gpio19, pins.gpio20,
         &esp_idf_svc::hal::usb_serial::UsbSerialConfig::new().rx_buffer_size(2048),
-    ).ok();
+    ).map_err(|error| {
+        println!("USB management driver unavailable: {error}");
+    }).ok();
     let mut both_since = None;
     let mut wait_combo_release = false;
     let mut setup: Option<(Instant, crate::device_setup::Setup)> = None;
@@ -423,7 +425,7 @@ pub fn run(p: Peripherals) -> Result<()> {
             if let Some(driver) = usb.as_mut() {
                 if let Some((until, manager)) = setup.as_mut() {
                     if Instant::now() < *until {
-                        if driver.is_connected() {
+                        {
                             let _sd = uploader.sd.recording();
                             match manager.poll(driver, &mut bus, sd_root) {
                                 crate::device_setup::ResultAction::Restart => {
@@ -442,7 +444,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                     status_refresh = Instant::now();
                     previous_standby = None;
                 }
-                if b && w && driver.is_connected() {
+                if b && w {
                     if both_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2) {
                         setup = Some((Instant::now() + Duration::from_secs(60), crate::device_setup::Setup::default()));
                         wait_combo_release = true;

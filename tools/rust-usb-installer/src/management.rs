@@ -26,23 +26,31 @@ fn exchange(port: &str, frame: &str, id: u32) -> Result<String, String> {
     }
     let system = std::env::var_os("SystemRoot").ok_or("Windows 시스템 경로를 찾지 못했습니다.")?;
     let script = r#"
+$ErrorActionPreference = 'Stop'
 [Console]::InputEncoding=[Text.Encoding]::UTF8
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 $port = [System.IO.Ports.SerialPort]::new($env:EARDROP_SETUP_PORT,115200)
 $port.Encoding=[Text.Encoding]::UTF8
 $port.ReadTimeout=500
 $port.WriteTimeout=2500
+$port.DtrEnable=$false
+$port.RtsEnable=$false
 try {
-  $port.Open()
-  $port.WriteLine([Console]::ReadLine())
+  try { $port.Open() } catch { exit 10 }
+  try {
+    $port.DiscardInBuffer()
+    $port.Write("`n" + [Console]::ReadLine() + "`n")
+  } catch { exit 11 }
   $limit=[DateTime]::UtcNow.AddSeconds(7)
   while ([DateTime]::UtcNow -lt $limit) {
     try { $line=$port.ReadLine() } catch [TimeoutException] { continue }
     if ($line.StartsWith('EAR1 ')) {
       $reply=$line.Substring(5)
-      if (($reply | ConvertFrom-Json).id -eq [uint32]$env:EARDROP_SETUP_ID) { [Console]::WriteLine($reply); break }
+      try { $parsed = $reply | ConvertFrom-Json } catch { continue }
+      if ($parsed.id -eq [uint32]$env:EARDROP_SETUP_ID) { [Console]::WriteLine($reply); exit 0 }
     }
   }
+  exit 12
 } finally { $port.Dispose() }
 "#;
     let mut child = Command::new(Path::new(&system).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
@@ -52,7 +60,13 @@ try {
         .spawn().map_err(|_| "USB 설정을 시작할 수 없습니다.")?;
     let sent = child.stdin.take().ok_or("USB 입력을 열지 못했습니다.")?.write_all(frame.as_bytes());
     let output = child.wait_with_output().map_err(|_| "USB 설정을 마치지 못했습니다.")?;
-    if sent.is_err() || !output.status.success() || output.stdout.is_empty() { return Err(no_reply()); }
+    match output.status.code() {
+        Some(10) => return Err(format!("{port} 포트를 열지 못했습니다. ESPHome Web이나 시리얼 모니터를 끄고, 녹음기를 뽑았다 연결해 포트 번호를 확인하세요.")),
+        Some(11) => return Err(format!("{port} 포트는 열렸지만 기기로 설정을 보내지 못했습니다.")),
+        Some(12) => return Err(no_reply()),
+        Some(0) if sent.is_ok() && !output.stdout.is_empty() => {}
+        _ => return Err("Windows USB 통신을 시작하지 못했습니다.".into()),
+    }
     String::from_utf8(output.stdout).map_err(|_| "기기 응답을 읽지 못했습니다.".into())
 }
 
@@ -65,7 +79,7 @@ fn exchange(port: &str, frame: &str, id: u32) -> Result<String, String> {
         .output().map_err(|_| "stty 실행 또는 USB 포트 접근에 실패했습니다.")?;
     if !configured.status.success() { return Err("USB 포트 설정에 실패했습니다. 포트와 접근 권한을 확인하세요.".into()); }
     let mut serial = OpenOptions::new().read(true).write(true).open(path).map_err(|_| "USB 포트를 열지 못했습니다.")?;
-    serial.write_all(frame.as_bytes()).map_err(|_| "기기에 설정을 보내지 못했습니다.")?;
+    serial.write_all(b"\n").and_then(|_| serial.write_all(frame.as_bytes())).map_err(|_| "기기에 설정을 보내지 못했습니다.")?;
     let start = Instant::now();
     let mut line = Vec::new();
     let mut buffer = [0; 128];
@@ -91,5 +105,5 @@ fn exchange(_: &str, _: &str, _: u32) -> Result<String, String> {
 }
 
 fn no_reply() -> String {
-    "기기 응답이 없습니다. 정상 부팅한 상태에서 USB를 연결하고 두 버튼을 2초간 눌러 설정 모드로 들어가세요.".into()
+    "USB 포트를 열고 설정을 보냈으나 기기 응답을 받지 못했습니다. 녹음기 화면에 “설정 모드”가 표시되는지 확인하고 60초 안에 적용하세요.".into()
 }

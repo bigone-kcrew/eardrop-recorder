@@ -8,12 +8,12 @@ Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하
 
 ## 다운로드
 
-**Windows Tauri 시험판 6** · [변경점과 전체 파일](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v0.1.0-tauri-preview.6)
+**Windows Tauri 시험판 7** · [변경점과 전체 파일](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v0.1.0-tauri-preview.7)
 
 | 하려는 일 | 받을 파일 | 압축을 푼 뒤 |
 | --- | --- | --- |
-| Windows에서 앱 사용 및 녹음기 설치 | [Windows 통합 키트 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.6/eardrop-tauri-windows-x64-kit.zip) | `eardrop-desktop.exe` · `이용안내.html` |
-| Linux에서 USB로 녹음기 설치·설정 | [Linux 기기 관리 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.6/eardrop-device-linux-x64.zip) | `USB-TEST.md` |
+| Windows에서 앱 사용 및 녹음기 설치 | [Windows 통합 키트 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.7/eardrop-tauri-windows-x64-kit.zip) | `eardrop-desktop.exe` · `이용안내.html` |
+| Linux에서 USB로 녹음기 설치·설정 | [Linux 기기 관리 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.7/eardrop-device-linux-x64.zip) | `USB-TEST.md` |
 | Linux에서 음성 파일 전사 | [Linux x64 시험 패키지](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-preview.3/eardrop-linux-x64-0.1.0-preview.3.tar.gz) | `LOCAL-TRANSCRIPTION.md` · `USB-INSTALL.md` |
 
 ## 처음 사용하기
