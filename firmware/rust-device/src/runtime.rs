@@ -42,8 +42,8 @@ use std::{
     time::{Duration, Instant},
 };
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
-fn storage_error(_: StorageError) -> io::Error {
-    io::Error::other("SD operation failed")
+fn storage_error(error: StorageError) -> io::Error {
+    io::Error::other(error)
 }
 fn write_new_meta(sd: &mut Storage, name: &str, value: &serde_json::Value) -> Result<()> {
     sd.write_new(name, &serde_json::to_vec(value)?)
@@ -72,7 +72,7 @@ fn settings(sd: &mut Storage) -> Result<Settings> {
                 }
             }
         }
-        Err(e) => Err(storage_error(e).into()),
+        Err(e) => Err(io::Error::other(format!("read SD config.json: {e}")).into()),
     }
 }
 
@@ -237,7 +237,7 @@ pub fn run(p: Peripherals) -> Result<()> {
     let mut sd =
         Storage::mount(p.sdmmc1, pins.gpio39, pins.gpio41, pins.gpio40).map_err(storage_error)?;
     let cfg = settings(&mut sd)?;
-    sd.prepare_unsynced().map_err(storage_error)?;
+    sd.prepare_unsynced().map_err(|error| io::Error::other(format!("create SD rec/unsynced: {error}")))?;
     let mut bus = I2cDriver::new(
         p.i2c0,
         pins.gpio47,

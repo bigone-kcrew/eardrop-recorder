@@ -15,3 +15,6 @@ CONFIG_SPIRAM_USE_CAPS_ALLOC=y
 # Waveshare ESP32-S3-ePaper-1.54G, N8R8. USB factory image.
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+
+# config.json and recording IDs exceed FAT short-name limits.
+CONFIG_FATFS_LFN_HEAP=y
