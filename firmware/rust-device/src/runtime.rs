@@ -291,8 +291,12 @@ pub fn run(p: Peripherals) -> Result<()> {
         let screen_state = &screens;
         let shutdown = &uploader.shutdown;
         let dual = cfg.dual_server_buttons;
+        // ESP-IDF's default pthread stack is too small for these workers.
         if std::thread::Builder::new()
+            .name("eardrop-panel".into())
+            .stack_size(8 * 1024)
             .spawn_scoped(scope, move || {
+                println!("Panel worker started");
                 crate::display::run(screen_state, dual, shutdown)
             })
             .is_err()
@@ -302,7 +306,13 @@ pub fn run(p: Peripherals) -> Result<()> {
         let queue_cfg = &cfg;
         let queue_worker = &uploader;
         std::thread::Builder::new()
-            .spawn_scoped(scope, move || queue_worker.run(&mut wifi, queue_cfg))?;
+            .name("eardrop-upload".into())
+            .stack_size(20 * 1024)
+            .spawn_scoped(scope, move || {
+                println!("Upload worker started");
+                queue_worker.run(&mut wifi, queue_cfg)
+            })?;
+        println!("Recorder ready");
         let mut ui = UiMachine::default();
         ui.set_dual_server_buttons(cfg.dual_server_buttons);
         let clock = Instant::now();
@@ -369,47 +379,50 @@ pub fn run(p: Peripherals) -> Result<()> {
                         self.0.store(true, Ordering::Release);
                     }
                 }
-                let control = std::thread::Builder::new().spawn_scoped(scope, || {
-                    let _stop_on_exit = SignalOnExit(&stop);
-                    let mut last_battery = Instant::now();
-                    let mut last_screen = View::Recording {
-                        mode,
-                        minutes: 0,
-                        markers: 0,
-                    };
-                    while !done.load(Ordering::Acquire) {
-                        let now = clock.elapsed().as_millis() as u32;
-                        let (b, w) = (&mut buttons).pressed();
-                        let action = ui.on_gesture(now, Button::Boot, boot.update(now, b));
-                        if action.kind == ActType::StopRecording
-                            || started.elapsed() >= Duration::from_secs(4 * 3600)
-                        {
-                            break;
-                        }
-                        if ui.on_gesture(now, Button::Pwr, pwr.update(now, w)).kind
-                            == ActType::AddMarker
-                            && markers.len() < 4096
-                        {
-                            markers.push(started.elapsed().as_secs());
-                        }
-                        let new_view = View::Recording {
+                let control = std::thread::Builder::new()
+                    .name("eardrop-buttons".into())
+                    .stack_size(8 * 1024)
+                    .spawn_scoped(scope, || {
+                        let _stop_on_exit = SignalOnExit(&stop);
+                        let mut last_battery = Instant::now();
+                        let mut last_screen = View::Recording {
                             mode,
-                            minutes: (started.elapsed().as_secs() / 60) as u16,
-                            markers: markers.len() as u16,
+                            minutes: 0,
+                            markers: 0,
                         };
-                        if new_view != last_screen {
-                            screens.set(new_view);
-                            last_screen = new_view;
-                        }
-                        if last_battery.elapsed() >= Duration::from_secs(5) {
-                            if battery_mv().unwrap_or(0) <= 3400 {
+                        while !done.load(Ordering::Acquire) {
+                            let now = clock.elapsed().as_millis() as u32;
+                            let (b, w) = (&mut buttons).pressed();
+                            let action = ui.on_gesture(now, Button::Boot, boot.update(now, b));
+                            if action.kind == ActType::StopRecording
+                                || started.elapsed() >= Duration::from_secs(4 * 3600)
+                            {
                                 break;
                             }
-                            last_battery = Instant::now();
+                            if ui.on_gesture(now, Button::Pwr, pwr.update(now, w)).kind
+                                == ActType::AddMarker
+                                && markers.len() < 4096
+                            {
+                                markers.push(started.elapsed().as_secs());
+                            }
+                            let new_view = View::Recording {
+                                mode,
+                                minutes: (started.elapsed().as_secs() / 60) as u16,
+                                markers: markers.len() as u16,
+                            };
+                            if new_view != last_screen {
+                                screens.set(new_view);
+                                last_screen = new_view;
+                            }
+                            if last_battery.elapsed() >= Duration::from_secs(5) {
+                                if battery_mv().unwrap_or(0) <= 3400 {
+                                    break;
+                                }
+                                last_battery = Instant::now();
+                            }
+                            FreeRtos::delay_ms(20);
                         }
-                        FreeRtos::delay_ms(20);
-                    }
-                })?;
+                    })?;
                 let signal = SignalOnExit(&done);
                 let result = recording_scaffold::record_wav(
                     &mut i2s,
@@ -445,6 +458,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                 continue;
             }
             screens.set(View::Status(CaptureStatus::Saved));
+            println!("Recording saved");
             if info.storage_limit_reached {
                 println!("Stopped at SD reserve");
             }

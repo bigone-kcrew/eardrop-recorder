@@ -44,8 +44,12 @@ pub fn scoped_workers<E: Send>(
     writer: impl FnOnce(&AtomicBool) -> Result<(), E> + Send,
 ) -> Result<(), WorkerError<E>> {
     run_with_builders(
-        thread::Builder::new(),
-        thread::Builder::new(),
+        thread::Builder::new()
+            .name("eardrop-pcm".into())
+            .stack_size(8 * 1024),
+        thread::Builder::new()
+            .name("eardrop-wav".into())
+            .stack_size(8 * 1024),
         reader,
         writer,
     )
