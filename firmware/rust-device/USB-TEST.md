@@ -39,8 +39,8 @@ py -m esptool --chip esp32s3 --port COM4 write_flash 0x0 eardrop-rust-esp32s3-us
 py -m esptool --chip esp32s3 --port COM4 verify_flash 0x0 eardrop-rust-esp32s3-usb.bin
 ```
 
-1. 녹음 대기 화면이 뜨면 30초 이상 재부팅 없이 유지되는지 확인합니다. 시리얼 로그를 보는 경우 `Recorder ready`와 `Panel worker started`, `Upload worker started`를 확인할 수 있습니다.
-2. BOOT를 짧게 눌러 녹음을 시작하고, 3초 이상 지난 뒤 다시 짧게 눌러 마칩니다. LED가 꺼지고 전자종이 화면에 저장 완료 표시가 나오는지 확인합니다. 시리얼 로그에는 `Recording saved`가 표시됩니다.
+1. 날짜와 시각, 배터리 잔량, SD 여유 공간과 전송 대기 건수가 표시되는지 확인합니다. 기기에 시각이 설정되어 있지 않으면 날짜와 시각 대신 대시가 표시됩니다. 30초 이상 재부팅 없이 유지되는지 확인합니다. 시리얼 로그를 보는 경우 `Recorder ready`와 `Panel worker started`, `Upload worker started`를 확인할 수 있습니다.
+2. BOOT를 짧게 눌러 녹음을 시작하고, 3초 이상 지난 뒤 다시 짧게 눌러 마칩니다. LED가 꺼지고 대기 화면 하단에 잠시 `녹음 완료`이 표시되는지 확인합니다. 시리얼 로그에는 `Recording saved`가 표시됩니다.
 3. 서버를 설정하지 않았다면 카드의 `rec/unsynced/`에서 WAV와 같은 이름의 JSON을 확인합니다. 서버가 설정되어 있다면 녹음기 재부팅 없이 PC 수신 목록에 녹음이 나타나는지 확인합니다.
 
 기본 설정에서는 서버 주소가 비어 있어 녹음을 카드에 보관합니다. 목록 재생, 시각 동기화, 설정 AP, 절전 및 SD 펌웨어 갱신은 이 시험판에서 준비 중입니다.

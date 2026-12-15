@@ -1,13 +1,26 @@
 //! Keep the last requested screen. The display thread owns its framebuffer
 //! and GPIOs, so slow e-paper refreshes never block audio capture.
 use eardrop_firmware_core::{
-    screen::{self, CaptureStatus, Frame4, RecordingView},
+    screen::{self, CaptureStatus, Frame4, IdleInfo, RecordingView, WifiState},
     ui_state::Mode,
 };
 use std::sync::Mutex;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Standby {
+    pub date: Option<(u8, u8, &'static str)>,
+    pub time: Option<(u8, u8)>,
+    pub last_sent: Option<(u8, u8)>,
+    pub battery_pct: Option<i32>,
+    pub free_bytes: Option<u64>,
+    pub pending_count: Option<u32>,
+    pub saved: bool,
+    pub wifi: WifiState,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum View {
+    Standby(Standby),
     Status(CaptureStatus),
     Recording {
         mode: Mode,
@@ -19,7 +32,7 @@ pub struct Screens(Mutex<View>);
 
 impl Screens {
     pub fn new() -> Self {
-        Self(Mutex::new(View::Status(CaptureStatus::Ready)))
+        Self(Mutex::new(View::Standby(Standby::default())))
     }
     pub fn set(&self, view: View) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = view;
@@ -30,8 +43,52 @@ impl Screens {
     }
 }
 
-pub fn render(frame: &mut Frame4, view: View, dual: bool) {
+pub fn render(frame: &mut Frame4, view: View, dual: bool, sample_rate: u32) {
     match view {
+        View::Standby(info) => {
+            let (date, week) = info.date.map_or_else(
+                || ("--/--".into(), "(-)"),
+                |(month, day, week)| (format!("{month:02}/{day:02}"), week),
+            );
+            let time = info.time.map_or_else(|| "--:--".into(), |(h, m)| format!("{h:02}:{m:02}"));
+            let last = if info.saved {
+                "녹음 완료".into()
+            } else {
+                info.last_sent.map_or_else(String::new, |(h, m)| format!("전송 {h:02}:{m:02}"))
+            };
+            let capacity = info.free_bytes.map_or_else(|| "SD 확인".into(), |free| {
+                const MIB: u64 = 1024 * 1024;
+                const GIB: u64 = 1024 * MIB;
+                let size = if free >= GIB {
+                    let tenths = free.saturating_mul(10) / GIB;
+                    if tenths >= 1000 {
+                        format!("{}GB", tenths / 10)
+                    } else {
+                        format!("{}.{}GB", tenths / 10, tenths % 10)
+                    }
+                } else {
+                    format!("{}MB", free / MIB)
+                };
+                let minutes = free / (u64::from(sample_rate) * 120);
+                if minutes >= 60 {
+                    format!("SD {size} · 약 {}시간", minutes / 60)
+                } else {
+                    format!("SD {size} · 약 {minutes}분")
+                }
+            });
+            screen::draw_idle_with_actions(frame, &IdleInfo {
+                pending_count: info.pending_count.map_or(-1, |n| n.min(i32::MAX as u32) as i32),
+                battery_pct: info.battery_pct.unwrap_or(-1),
+                date_text: &date,
+                week_text: week,
+                time_text: &time,
+                last_text: &last,
+                sd_text: &capacity,
+                sd_warn: info.free_bytes.is_none_or(|n| n < 300 * 1024 * 1024),
+                dual_server_buttons: dual,
+                wifi: info.wifi,
+            }, false);
+        }
         View::Status(status) => screen::draw_capture_status(frame, status, dual),
         View::Recording {
             mode,

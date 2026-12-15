@@ -51,7 +51,7 @@ fn restart_retries_completed_pair_and_writes_marker_only_after_ack() {
         Ok(queue::Outcome::Ack)
     })
     .unwrap();
-    assert!(queue::next(&root, "", &busy).unwrap().is_none());
+    assert_eq!(queue::next_and_count(&root, "", &busy).unwrap(), (None, 0));
     assert_eq!(fs::read(root.join(format!("{base}.wav"))).unwrap(), wav);
     assert_eq!(fs::read(root.join(format!("{base}.json"))).unwrap(), meta);
     fs::remove_dir_all(root).unwrap();
@@ -90,7 +90,10 @@ fn advances_past_invalid_files_and_honors_terminal_markers() {
     .unwrap();
     assert!(!root.join("rec/unsynced/d.sent").exists());
     assert!(root.join("rec/unsynced/d.conflict").is_file());
-    assert_eq!(queue::next(&root, "rec/unsynced/d", &busy).unwrap(), None);
+    assert_eq!(
+        queue::next_and_count(&root, "rec/unsynced/d", &busy).unwrap(),
+        (None, 1)
+    );
     fs::remove_dir_all(root).unwrap();
 }
 

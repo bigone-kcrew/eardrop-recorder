@@ -225,8 +225,9 @@ impl Frame4 {
         }
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WifiState {
+    #[default]
     Unknown,
     Ok,
     Failed,
@@ -265,6 +266,10 @@ fn wifi_icon(f: &mut Frame4, x: i32, y: i32, state: WifiState) {
     }
 }
 pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
+    draw_idle_with_actions(f, in_, true);
+}
+
+pub fn draw_idle_with_actions(f: &mut Frame4, in_: &IdleInfo<'_>, list_available: bool) {
     f.clear(Color::White);
     f.draw_text(
         6,
@@ -274,15 +279,13 @@ pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
         Color::Black,
         Align::Left,
     );
-    f.draw_text(
-        170,
-        10,
-        &format!("{}%", in_.battery_pct),
-        12,
-        Color::Black,
-        Align::Right,
-    );
-    battery_icon(f, 174, 5, in_.battery_pct);
+    let battery = if in_.battery_pct < 0 {
+        format!("--%")
+    } else {
+        format!("{}%", in_.battery_pct)
+    };
+    f.draw_text(170, 10, &battery, 12, Color::Black, Align::Right);
+    battery_icon(f, 174, 5, in_.battery_pct.max(0));
     wifi_icon(f, 118, 3, in_.wifi);
     let dw = f.text_width(in_.date_text, 48);
     let ww = f.text_width(in_.week_text, 24);
@@ -302,6 +305,9 @@ pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
         ["녹음 시작", "녹음 목록"]
     };
     for (i, key) in ["BOOT", "PWR"].iter().enumerate() {
+        if i == 1 && !in_.dual_server_buttons && !list_available {
+            break;
+        }
         let y = 84 + i as i32 * 28;
         f.draw_rect(10, y, 181, 25, Color::Black);
         if i == 1 && !in_.dual_server_buttons {
@@ -322,8 +328,10 @@ pub fn draw_idle(f: &mut Frame4, in_: &IdleInfo<'_>) {
     let bottom = if in_.pending_count > 0 {
         f.fill_rect(0, 172, 200, 28, Color::Yellow);
         format!("전송 대기 {}건", in_.pending_count)
-    } else {
+    } else if in_.pending_count == 0 {
         format!("모두 전송됨")
+    } else {
+        format!("전송 대기 --")
     };
     f.draw_text(10, 186, &bottom, 14, Color::Black, Align::Left);
     f.draw_text(190, 186, in_.last_text, 12, Color::Black, Align::Right);
