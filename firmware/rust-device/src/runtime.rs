@@ -639,7 +639,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                                 markers: markers.len() as u16,
                             };
                             if new_view != last_screen {
-                                screens.set(new_view);
+                                screens.set(new_view.clone());
                                 last_screen = new_view;
                             }
                             if last_battery.elapsed() >= Duration::from_secs(5) {
