@@ -19,13 +19,15 @@ pub struct Standby {
 }
 
 impl Standby {
-    /// The clock is a snapshot of the last refresh, not a minute ticker.
+    /// Clock, battery and Wi-Fi are snapshots taken when the screen changes.
+    /// Charging and transfer retries can change these values while the device is idle.
     pub fn needs_refresh(self, previous: Self) -> bool {
-        let battery_changed = match (self.battery_pct, previous.battery_pct) {
-            (Some(now), Some(before)) => (now - before).abs() >= 5,
-            (now, before) => now != before,
-        };
-        battery_changed || Self { time: previous.time, battery_pct: previous.battery_pct, ..self } != previous
+        Self {
+            time: previous.time,
+            battery_pct: previous.battery_pct,
+            wifi: previous.wifi,
+            ..self
+        } != previous
     }
 }
 

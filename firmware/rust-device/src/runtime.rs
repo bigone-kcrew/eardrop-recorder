@@ -529,10 +529,12 @@ pub fn run(p: Peripherals) -> Result<()> {
                 let transfer = *uploader.status.lock().unwrap();
                 if transfer.ack_count != last_ack_count || time >= status_refresh {
                     let rtc = read_clock(&mut bus);
-                    standby.date = rtc.map(|t| (t.month, t.day, t.weekday()));
-                    standby.time = rtc.map(|t| (t.hour, t.minute));
+                    if let Some(rtc) = rtc {
+                        standby.date = Some((rtc.month, rtc.day, rtc.weekday()));
+                        standby.time = Some((rtc.hour, rtc.minute));
+                    }
                     if transfer.ack_count != last_ack_count {
-                        standby.last_sent = standby.time;
+                        standby.last_sent = rtc.map(|t| (t.hour, t.minute));
                         last_ack_count = transfer.ack_count;
                     }
                     standby.battery_pct = battery_mv().ok().map(battery_percent);
