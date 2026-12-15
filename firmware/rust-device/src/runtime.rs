@@ -42,6 +42,13 @@ use std::{
     sync::{atomic::{AtomicBool, Ordering}, Mutex},
     time::{Duration, Instant},
 };
+
+// ESP-IDF 5.4 declares these in driver/usb_serial_jtag_vfs.h, which
+// esp-idf-sys 0.39 does not include in its generated bindings.
+extern "C" {
+    fn usb_serial_jtag_vfs_use_driver();
+    fn usb_serial_jtag_vfs_use_nonblocking();
+}
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 fn storage_error(error: StorageError) -> io::Error {
     io::Error::other(error)
@@ -369,7 +376,7 @@ pub fn run(p: Peripherals) -> Result<()> {
     // console output through the installed driver instead of writing its FIFO.
     match &usb {
         Ok(_) => {
-            unsafe { sys::usb_serial_jtag_vfs_use_driver() };
+            unsafe { usb_serial_jtag_vfs_use_driver() };
             println!("USB management driver ready");
         }
         Err(error) => println!("USB management driver unavailable: {error}"),
@@ -460,7 +467,14 @@ pub fn run(p: Peripherals) -> Result<()> {
             if combo_held {
                 if b || w { continue; }
                 combo_held = false;
-                if usb.is_ok() {
+                if let Ok(driver) = usb.as_mut() {
+                    // Discard commands sent before physical authorization.
+                    let mut stale = [0; 256];
+                    for _ in 0..8 {
+                        if driver.read(&mut stale, 0).unwrap_or_default() == 0 {
+                            break;
+                        }
+                    }
                     setup = Some((Instant::now() + Duration::from_secs(60), Some(crate::device_setup::Setup::default())));
                     println!("USB setup open");
                 } else {
@@ -734,7 +748,7 @@ pub fn run(p: Peripherals) -> Result<()> {
         }
     });
     if usb.is_ok() {
-        unsafe { sys::usb_serial_jtag_vfs_use_nonblocking() };
+        unsafe { usb_serial_jtag_vfs_use_nonblocking() };
     }
     result
 }
