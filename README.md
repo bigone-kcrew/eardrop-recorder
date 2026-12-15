@@ -23,9 +23,9 @@ Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하
 
 ## 화면
 
-![Windows에서 이어들어 녹음기 USB 설치 창을 연 모습. COM 포트, 펌웨어 이미지, 백업 후 설치 버튼이 보인다.](docs/images/windows-usb-installer.png)
+![Windows 앱의 USB 펌웨어 화면. COM 포트와 별도의 백업·설치 버튼이 보인다.](pc/tauri-desktop/guide-images/usb-inline.png)
 
-*공개 시험판의 Windows 설치 창. USB 기기를 연결하기 전 화면입니다.*
+*Windows 앱의 기기 연결 메뉴에서 USB로 백업하거나 설치할 수 있습니다.*
 
 ![왼쪽부터 정보형 대기 화면, 녹음 중 화면, 하단에 녹음 완료가 표시된 대기 화면.](docs/images/rust-device-screens.png)
 
@@ -40,10 +40,10 @@ Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하
 화자 1  회의 전에 검토 의견을 남기겠습니다.
 ```
 
-Markdown은 발언 시각과 화자를 읽기 좋은 문서로, CSV·JSON은 발언 데이터로 내보냅니다. 예전 Python판의 대화형 HTML 회의록은 현재 Rust 시험판의 저장 메뉴에 없습니다.
+Markdown은 발언 시각과 화자를 읽기 좋은 문서로, CSV·JSON은 발언 데이터로 내보냅니다. HTML에서 원본 음성 파일을 선택한 뒤 발언 시각을 누르면 해당 위치부터 재생합니다.
 
 ## 시험판에서 확인한 범위
 
-Windows에서 설치 창 열기, 음성 전사와 파일 저장을 확인했습니다. ESP32-S3 이미지는 대상 기기용으로 빌드했으며 USB 설치·복구, 기기 녹음과 Wi-Fi 전송은 실기기 확인이 남아 있습니다. 기기 설정 AP·목록 재생·절전/깨우기·OTA와 PC 자동 요약은 개발 중입니다.
+Windows에서 앱 실행, 전사와 파일 저장을 확인했습니다. 앞선 Rust 진단판은 실기기에서 부팅과 녹음 종료 후 화면 전환을 확인했습니다. 이번 대기 화면과 Windows 앱을 통한 USB 설치, Wi-Fi 전송과 복구는 실기기 확인이 남았습니다. 기기 설정 AP·목록 재생·절전/깨우기·OTA와 PC 자동 요약은 개발 중입니다.
 
 [Windows·Linux 설치와 복구](tools/rust-usb-installer/README.md) · [모델과 결과 형식](pc/rust-native-ui/LOCAL-TRANSCRIPTION.md) · [실기기 점검표](docs/RUST_FIELD_CHECKLIST.md) · [변경 기록](CHANGELOG.md)
