@@ -65,3 +65,16 @@ fn idle_clock_and_small_adc_variations_do_not_flash_the_panel() {
     assert!(Standby { battery_pct: Some(72), ..now }.needs_refresh(previous));
     assert!(Standby { date: Some((12, 17, "(목)")), ..now }.needs_refresh(previous));
 }
+
+#[test]
+fn list_and_usb_setup_have_their_device_glyphs() {
+    use panel_status::ListEntry;
+    let mut frame = Frame4::new();
+    panel_status::render(&mut frame, &View::UsbSetup, false, 16000);
+    assert_eq!(frame.missing_glyphs(), 0);
+    let row = ListEntry { path: "rec/unsynced/a.wav".into(), date: "--:--".into(),
+        duration: "0:12".into(), mode: 'p', state: 1, playing: true };
+    panel_status::render(&mut frame, &View::List { rows: vec![row], page: 0, pages: 1 }, false, 16000);
+    assert_eq!(frame.missing_glyphs(), 0);
+    assert_eq!(frame.get(152, 27), Color::Black);
+}

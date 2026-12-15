@@ -118,7 +118,7 @@ pub fn render(frame: &mut Frame4, view: &View, dual: bool, sample_rate: u32) {
             }).collect();
             screen::draw_list(frame, &display, "", *page as i32, *pages as i32, dual);
         }
-        View::UsbSetup => screen::draw_error(frame, "설정 모드", "PC 연결", screen::ErrorIcon::Warning),
+        View::UsbSetup => screen::draw_error(frame, "설정 모드", "USB 설정", screen::ErrorIcon::Warning),
         View::Status(status) => screen::draw_capture_status(frame, *status, dual),
         View::Recording {
             mode,
