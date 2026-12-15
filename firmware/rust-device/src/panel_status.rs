@@ -21,6 +21,7 @@ pub struct Standby {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum View {
     Standby(Standby),
+    UsbSetup,
     Status(CaptureStatus),
     Recording {
         mode: Mode,
@@ -89,6 +90,7 @@ pub fn render(frame: &mut Frame4, view: View, dual: bool, sample_rate: u32) {
                 wifi: info.wifi,
             }, false);
         }
+        View::UsbSetup => screen::draw_error(frame, "설정 모드", "PC 연결", screen::ErrorIcon::Warning),
         View::Status(status) => screen::draw_capture_status(frame, status, dual),
         View::Recording {
             mode,

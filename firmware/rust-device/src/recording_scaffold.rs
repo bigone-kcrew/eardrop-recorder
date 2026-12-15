@@ -64,8 +64,9 @@ pub fn record_wav(
     sd: &mut crate::storage::Storage,
     name: &str,
     rate: u32,
+    agc_enabled: bool,
     stop: &std::sync::atomic::AtomicBool,
-) -> Result<capture::Info, RecordError> {
+) -> Result<(capture::Info, f64), RecordError> {
     use esp_idf_svc::hal::delay::TickType;
     let free = sd.free_bytes().map_err(RecordError::Storage)?;
     let budget = capture::pcm_budget(free).ok_or(RecordError::InsufficientStorage)?;
@@ -73,15 +74,20 @@ pub fn record_wav(
         let file = sd.create_recording(name).map_err(RecordError::Storage)?;
         i2s.rx_enable().map_err(RecordError::Device)?;
         let deadline = TickType::new_millis(100).ticks();
+        let mut agc = crate::agc::Agc::default();
         let recording = capture::record(memory, FatWavFile(file), rate, budget, stop, |bytes| {
             match i2s.read(bytes, deadline) {
                 Err(err) if err.code() == sys::ESP_ERR_TIMEOUT => Err(io::ErrorKind::TimedOut.into()),
+                Ok(size) if agc_enabled && size <= bytes.len() && size % 2 == 0 => {
+                    agc.apply(&mut bytes[..size], rate);
+                    Ok(size)
+                }
                 other => other.map_err(io::Error::other),
             }
         });
         let disable = i2s.rx_disable();
         let info = recording.map_err(RecordError::File)?;
         disable.map_err(RecordError::Device)?;
-        Ok(info)
+        Ok((info, agc.mean()))
     }).map_err(RecordError::Memory)?
 }

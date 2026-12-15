@@ -192,7 +192,7 @@ impl Uploader {
                         if self.sd.busy.load(Ordering::Acquire) {
                             return Err(io::ErrorKind::Interrupted.into());
                         }
-                        let server = if mode == "personal" {
+                        let server = if mode == "personal" || !cfg.dual_server_buttons {
                             &cfg.personal
                         } else {
                             &cfg.meeting
@@ -275,7 +275,15 @@ pub fn run(p: Peripherals) -> Result<()> {
     speaker.set_low()?;
     let mut sd =
         Storage::mount(p.sdmmc1, pins.gpio39, pins.gpio41, pins.gpio40).map_err(storage_error)?;
+    let sd_root = std::path::Path::new(crate::storage::MOUNT_PATH);
+    crate::device_setup::recover_config(sd_root)?;
     let cfg = settings(&mut sd)?;
+    let mut usb = esp_idf_svc::hal::usb_serial::UsbSerialDriver::new(
+        p.usb_serial, pins.gpio19, pins.gpio20,
+        &esp_idf_svc::hal::usb_serial::UsbSerialConfig::new().rx_buffer_size(2048),
+    ).ok();
+    let mut both_since = None;
+    let mut setup: Option<(Instant, crate::device_setup::Setup)> = None;
     sd.prepare_unsynced().map_err(|error| io::Error::other(format!("create SD rec/unsynced: {error}")))?;
     let mut bus = I2cDriver::new(
         p.i2c0,
@@ -371,6 +379,32 @@ pub fn run(p: Peripherals) -> Result<()> {
             FreeRtos::delay_ms(20);
             let now = clock.elapsed().as_millis() as u32;
             let (b, w) = (&mut buttons).pressed();
+            if let Some(driver) = usb.as_mut() {
+                if let Some((until, manager)) = setup.as_mut() {
+                    if Instant::now() < *until {
+                        if driver.is_connected() {
+                            let _sd = uploader.sd.recording();
+                            if manager.poll(driver, &mut bus, sd_root) {
+                                FreeRtos::delay_ms(350);
+                                unsafe { sys::esp_restart() };
+                            }
+                        }
+                        continue;
+                    }
+                    setup = None;
+                    previous_standby = None;
+                }
+                if b && w && driver.is_connected() {
+                    if both_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2) {
+                        setup = Some((Instant::now() + Duration::from_secs(60), crate::device_setup::Setup::default()));
+                        screens.set(View::UsbSetup);
+                        boot = GestureDetector::default();
+                        pwr = GestureDetector::default();
+                    }
+                    continue;
+                }
+                both_since = None;
+            }
             let bg = boot.update(now, b);
             let wg = pwr.update(now, w);
             let mode = if bg == Gesture::Short && !w {
@@ -506,6 +540,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                     &mut sd,
                     &name,
                     cfg.sample_rate,
+                    cfg.agc,
                     &stop,
                 );
                 drop(signal);
@@ -519,7 +554,7 @@ pub fn run(p: Peripherals) -> Result<()> {
             ui.on_recording_stopped();
             standby.free_bytes = sd.free_bytes().ok();
             feedback_until = Some(Instant::now() + Duration::from_secs(15));
-            let Ok(Ok(info)) = record else {
+            let Ok(Ok((info, mean_gain))) = record else {
                 screens.set(View::Status(CaptureStatus::Failed));
                 println!("Recording interrupted; SD file retained");
                 continue;
@@ -529,7 +564,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                 "time_valid":recorded_at.is_some(), "start":recorded_at.map(Clock::iso_kst).unwrap_or_default(),
                 "duration_s":u64::from(info.bytes)/(u64::from(cfg.sample_rate)*2),
                 "sample_rate":cfg.sample_rate, "mic_gain_db":cfg.mic_gain_db,
-                "markers":markers, "agc":{"on":false,"mean_gain":1.0},
+                "markers":markers, "agc":{"on":cfg.agc,"mean_gain":mean_gain},
                 "dropped_bytes":info.dropped_bytes, "recovered":false, "fw_version":"rust-experiment"
             });
             if write_new_meta(&mut sd, &format!("{base}.json"), &meta).is_err() {
