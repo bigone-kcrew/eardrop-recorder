@@ -8,12 +8,13 @@ Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하
 
 ## 다운로드
 
-**Windows Tauri 시험판 5** · [변경점과 전체 파일](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v0.1.0-tauri-preview.5)
+**Windows Tauri 시험판 6** · [변경점과 전체 파일](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v0.1.0-tauri-preview.6)
 
 | 하려는 일 | 받을 파일 | 압축을 푼 뒤 |
 | --- | --- | --- |
-| Windows에서 앱 사용 및 녹음기 설치 | [Windows 통합 키트 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.5/eardrop-tauri-windows-x64-kit.zip) | `eardrop-desktop.exe` · `이용안내.html` |
-| Linux에서 전사하거나 USB로 펌웨어 설치 | [Linux x64 시험 패키지](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-preview.3/eardrop-linux-x64-0.1.0-preview.3.tar.gz) | `LOCAL-TRANSCRIPTION.md` · `USB-INSTALL.md` |
+| Windows에서 앱 사용 및 녹음기 설치 | [Windows 통합 키트 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.6/eardrop-tauri-windows-x64-kit.zip) | `eardrop-desktop.exe` · `이용안내.html` |
+| Linux에서 USB로 녹음기 설치·설정 | [Linux 기기 관리 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.6/eardrop-device-linux-x64.zip) | `USB-TEST.md` |
+| Linux에서 음성 파일 전사 | [Linux x64 시험 패키지](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-preview.3/eardrop-linux-x64-0.1.0-preview.3.tar.gz) | `LOCAL-TRANSCRIPTION.md` · `USB-INSTALL.md` |
 
 ## 처음 사용하기
 
@@ -40,10 +41,10 @@ Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하
 화자 1  회의 전에 검토 의견을 남기겠습니다.
 ```
 
-Markdown은 발언 시각과 화자를 읽기 좋은 문서로, CSV·JSON은 발언 데이터로 내보냅니다. HTML에서 원본 음성 파일을 선택한 뒤 발언 시각을 누르면 해당 위치부터 재생합니다.
+Markdown은 발언 시각과 화자를 읽기 좋은 문서로, CSV·JSON은 발언 데이터로 내보냅니다. HTML에서 원본 음성을 연결하면 발언 시각부터 재생할 수 있습니다. 화자 이름과 소속, 회의 정보를 편집하면 수정본 HTML로 저장할 수 있습니다.
 
 ## 시험판에서 확인한 범위
 
-Windows에서 앱 실행, 전사와 파일 저장을 확인했습니다. 앞선 Rust 진단판은 실기기에서 부팅과 녹음 종료 후 화면 전환을 확인했습니다. 이번 대기 화면과 Windows 앱을 통한 USB 설치, Wi-Fi 전송과 복구는 실기기 확인이 남았습니다. 기기 설정 AP·목록 재생·절전/깨우기·OTA와 PC 자동 요약은 개발 중입니다.
+Windows에서 앱 실행, 전사와 파일 저장을 확인했습니다. 앞선 Rust 진단판은 실기기에서 부팅과 녹음 종료 후 화면 전환을 확인했습니다. 이번 USB 기기 설정과 목록 재생은 실기기 확인이 남았습니다. 처리 장치는 PC 앱이 엔진을 검사해 추천하고 사용 가능한 목록을 표시합니다. 기기 설정 AP, 절전/깨우기와 OTA는 개발 중입니다.
 
 [Windows·Linux 설치와 복구](tools/rust-usb-installer/README.md) · [모델과 결과 형식](pc/rust-native-ui/LOCAL-TRANSCRIPTION.md) · [실기기 점검표](docs/RUST_FIELD_CHECKLIST.md) · [변경 기록](CHANGELOG.md)
