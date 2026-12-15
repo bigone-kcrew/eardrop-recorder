@@ -43,7 +43,7 @@ impl Setup {
                     Ok(()) => json!({"id":request.id,"ok":true,"restart":restart}),
                     Err(error) => json!({"id":request.id,"ok":false,"error":error}),
                 };
-                let reply = format!("EAR1 {response}\n");
+                let reply = format!("\nEAR1 {response}\n");
                 let sent = usb.write(reply.as_bytes(), TickType::new_millis(150).ticks()).unwrap_or_default();
                 if restart && sent == reply.len() {
                     // write() queues the bytes. Wait for USB to send them before the runtime resets.

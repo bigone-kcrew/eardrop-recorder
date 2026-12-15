@@ -46,3 +46,14 @@ fn combo_handles_timer_wraparound() {
     assert!(!c.update(u32::MAX - 1000, true, true));
     assert!(c.update(1999, true, true));
 }
+
+#[test]
+fn usb_setup_requires_two_seconds_of_simultaneous_hold() {
+    let mut combo = ComboHold::default();
+    assert!(!combo.update_with_hold(0, true, false, 2000));
+    assert!(!combo.update_with_hold(300, true, true, 2000));
+    assert!(!combo.update_with_hold(2299, true, true, 2000));
+    assert!(combo.update_with_hold(2300, true, true, 2000));
+    assert!(!combo.update_with_hold(2500, true, true, 2000));
+    assert!(!combo.update_with_hold(2600, false, true, 2000));
+}
