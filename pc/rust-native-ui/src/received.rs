@@ -10,6 +10,7 @@ pub struct Received {
     pub mode: String,
     pub duration_s: f64,
     pub status: String,
+    pub markers: Vec<f64>,
     recording_id: Option<String>,
 }
 
@@ -92,7 +93,8 @@ pub fn list(root: &Path) -> io::Result<Vec<Received>> {
     let mut query = db
         .prepare(
             "SELECT start_iso, mode, duration_s, status,
-                CASE WHEN json_valid(meta) THEN json_extract(meta, '$.recording_id') END
+                CASE WHEN json_valid(meta) THEN json_extract(meta, '$.recording_id') END,
+                CASE WHEN json_valid(meta) THEN json_extract(meta, '$.markers') END
          FROM recordings ORDER BY start_iso DESC, rid LIMIT 1000",
         )
         .map_err(io::Error::other)?;
@@ -104,6 +106,10 @@ pub fn list(root: &Path) -> io::Result<Vec<Received>> {
                 duration_s: row.get(2)?,
                 status: row.get(3)?,
                 recording_id: row.get(4).unwrap_or(None),
+                markers: row.get::<_, Option<String>>(5).ok().flatten()
+                    .and_then(|raw| serde_json::from_str::<Vec<serde_json::Value>>(&raw).ok())
+                    .into_iter().flatten().filter_map(|value| value.as_f64())
+                    .filter(|time| time.is_finite() && *time >= 0.0).take(4096).collect(),
             })
         })
         .map_err(io::Error::other)?;

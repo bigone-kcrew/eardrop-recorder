@@ -523,6 +523,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     title: audio.file_stem().and_then(|name| name.to_str()).unwrap_or("로컬 전사").to_owned(),
                     start_iso,
                     duration_s,
+                    markers: Vec::new(),
                 };
                 match local.borrow_mut().start_with(audio, dir, language, options) {
                     Ok(()) => {

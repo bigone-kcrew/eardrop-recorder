@@ -880,6 +880,7 @@ dependencies = [
 name = "eardrop-desktop"
 version = "0.1.0"
 dependencies = [
+ "eardrop-compat",
  "eardrop-firmware-install",
  "eardrop-model-experiment",
  "eardrop-native-prototype",
@@ -905,6 +906,7 @@ name = "eardrop-firmware-install"
 version = "0.1.0"
 dependencies = [
  "native-windows-gui",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
 ]

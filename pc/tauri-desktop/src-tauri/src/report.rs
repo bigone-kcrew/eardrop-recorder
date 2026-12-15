@@ -1,66 +1,154 @@
-use serde_json::Value;
-use std::fmt::Write;
+use serde_json::{json, Value};
+use std::{collections::BTreeMap, fmt::Write};
+
+const CSS: &str = include_str!("../report/minutes.css");
+const JS: &str = include_str!("../report/minutes.js");
 
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
         .replace('"', "&quot;").replace('\'', "&#39;")
 }
 
+fn clock(seconds: f64) -> String {
+    let seconds = seconds as u64;
+    if seconds >= 3600 {
+        format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    } else {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
+fn array(value: &Value) -> &[Value] {
+    value.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
 pub fn render(result: &Value) -> String {
     let title = escape(result["title"].as_str().unwrap_or("음성 기록"));
-    let mut html = format!(r#"<!doctype html><html lang="ko"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title><style>
-:root{{color-scheme:light dark;--line:#d4d4d8;--card:#f4f4f5;--accent:#1e40af}}
-@media(prefers-color-scheme:dark){{:root{{--line:#3f3f46;--card:#27272a;--accent:#93c5fd}}}}
-button{{font:inherit;cursor:pointer}}label{{display:block;margin-bottom:.5rem}}audio{{display:block;width:100%;max-width:28rem}}
-body{{max-width:50rem;margin:2.5rem auto;padding:0 1rem;font:16px/1.65 system-ui,sans-serif}}
-header{{border-bottom:1px solid var(--line);margin-bottom:1.5rem}}
-article{{max-width:85%;margin:.7rem 0;padding:.65rem .9rem;border-radius:.8rem;background:var(--card);overflow-wrap:anywhere}}
-article.right{{margin-left:auto}}small{{color:var(--accent);font-variant-numeric:tabular-nums}}p{{margin:.25rem 0;white-space:pre-wrap}}
-</style><body><header><h1>{title}</h1>
-<label>원본 녹음을 선택하면 발언 시점부터 들을 수 있습니다. <input id="source" type="file" accept="audio/*,.m4a,.wav"></label>
-<audio id="audio" controls></audio></header><main aria-label="전체 전사">"#);
-    for turns in result["utterances"].as_array().into_iter().flatten() {
-        let text = escape(turns["text"].as_str().unwrap_or_default());
-        let speaker = turns["speaker"].as_i64();
-        let side = if speaker.is_some_and(|n| n.rem_euclid(2) == 1) { "right" } else { "" };
-        let start = turns["start"].as_f64().unwrap_or(0.).max(0.);
-        let seconds = start as u64;
-        let name = speaker.map(|n| format!(" · 화자 {n}")).unwrap_or_default();
-        let _ = write!(html, "<article class=\"{side}\"><small><button type=\"button\" disabled data-start=\"{start}\">{:02}:{:02}</button>{name}</small><p>{text}</p></article>", seconds / 60, seconds % 60);
+    let personal = result["mode"] != "meeting";
+    let kind = if !personal { "회의" } else if result["personal_style"] == "lecture" { "강연" } else { "음성 메모" };
+    let hidden = if personal { " hidden" } else { "" };
+    let info_label = if personal { "기록 정보" } else { "회의 정보" };
+    let date = escape(result["start_iso"].as_str().filter(|s| !s.is_empty()).unwrap_or("미상"));
+    let duration = clock(result["duration_s"].as_f64().unwrap_or_default());
+    let utterances = array(&result["utterances"]);
+    let speakers: BTreeMap<_, _> = utterances.iter().filter_map(|u| {
+        let id = u["speaker"].as_i64()?;
+        let name = result["speaker_names"][id.to_string()].as_str().map(str::to_owned)
+            .unwrap_or_else(|| format!("화자 {id}"));
+        Some((id, name))
+    }).collect();
+    let mut markers: Vec<_> = array(&result["markers"]).iter().filter_map(Value::as_f64)
+        .filter(|t| *t >= 0.0).collect();
+    markers.sort_by(f64::total_cmp);
+
+    let mut html = format!(r#"<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title>
+<style>{CSS}</style></head><body{}><main class="wrap"><header class="card head">
+<h1 id="title-text" data-base="{title}">{title}</h1><dl class="facts">
+<div><dt>날짜</dt><dd>{date}</dd></div><div><dt>길이</dt><dd>{duration}</dd></div>
+<div><dt>구분</dt><dd>{kind}</dd></div></dl>"#, if personal { r#" class="personal""# } else { "" });
+    if !personal && !speakers.is_empty() {
+        html.push_str(r#"<div class="people"><span class="lbl">화자</span>"#);
+        for (id, name) in &speakers {
+            let _ = write!(html, r#"<span class="chip sp-{}"><i class="dot"></i><span class="who" data-sp="{id}">{}</span></span>"#, ((id.rem_euclid(8) + 7) % 8 + 1), escape(name));
+        }
+        html.push_str("</div>");
     }
-    html.push_str(r#"</main><script>
-const audio = document.querySelector('#audio');
-const buttons = document.querySelectorAll('[data-start]');
-let source;
-document.querySelector('#source').addEventListener('change', event => {
-  const file = event.target.files[0];
-  if (source) URL.revokeObjectURL(source);
-  source = file ? URL.createObjectURL(file) : undefined;
-  if (source) audio.src = source;
-  else { audio.removeAttribute('src'); audio.load(); }
-  buttons.forEach(button => { button.disabled = !source; });
-});
-buttons.forEach(button => button.addEventListener('click', () => {
-  audio.currentTime = Number(button.dataset.start);
-  audio.play().catch(() => {});
-}));
-</script></body></html>
-"#);
+    if !markers.is_empty() {
+        html.push_str(r#"<div class="people"><span class="lbl">★ 표시</span>"#);
+        for (index, &time) in markers.iter().enumerate() {
+            let _ = write!(html, r##"<a class="chip star" href="#mk-{index}">★ {}</a>"##, clock(time));
+        }
+        html.push_str("</div>");
+    }
+    let _ = write!(html, r#"<section id="info" class="info"><div class="info-head"><h2>{info_label}</h2>
+<button id="info-toggle" type="button" aria-controls="info-edit" aria-expanded="false">{info_label} 수정</button></div>
+<dl id="info-view" class="info-view"><div data-k="location" hidden><dt>장소</dt><dd></dd></div>
+<div data-k="attendees" hidden><dt>참석자</dt><dd></dd></div><div data-k="memo" hidden><dt>메모</dt><dd></dd></div></dl>
+<p id="info-empty" class="none">입력된 정보가 없습니다.</p>
+<div id="info-edit" class="info-edit"><label>제목<input id="info-title" maxlength="200"></label>
+<label>장소<input id="info-location" maxlength="200"></label>
+<label class="wide"{hidden}>참석자<textarea id="info-attendees" maxlength="1000"></textarea></label>
+<label class="wide">메모<textarea id="info-memo" maxlength="5000"></textarea></label></div></section>
+<label>원본 녹음 선택 <input id="audio-source" type="file" accept="audio/*,.wav,.m4a"></label>
+<audio id="player" controls preload="metadata"></audio>
+<label class="click-play"><input type="checkbox" id="click-play"> 발언 내용을 눌러 해당 부분 재생</label></header>"#);
+
+    if result["summary"].is_object() {
+        let summary = &result["summary"];
+        let _ = write!(html, r#"<section class="grid"><div class="card sum"><h2>요약</h2><p>{}</p></div>"#,
+            escape(summary["summary"].as_str().unwrap_or_default()));
+        for (field, heading) in [("decisions", if personal { "핵심 포인트" } else { "결정 사항" }), ("todos", "할 일")] {
+            let _ = write!(html, r#"<div class="card"><h2>{heading}</h2><ul class="list">"#);
+            for item in array(&summary[field]).iter().filter_map(Value::as_str) {
+                let _ = write!(html, "<li>{}</li>", escape(item));
+            }
+            html.push_str("</ul></div>");
+        }
+        html.push_str("</section>");
+    }
+
+    let _ = write!(html, r#"<section class="card tx"><h2>전체 전사</h2><div class="toolbar">
+<input id="q" type="search" placeholder="검색" aria-label="발언 검색">
+<button id="view-toggle" type="button"{hidden}>표로 보기</button><button id="select-all" type="button">모두 선택</button>
+<button id="clear-sel" type="button">선택 해제</button><span id="sel-count" aria-live="polite">0개 선택</span>
+<select id="move-to" aria-label="옮길 화자"{hidden}><option value="new">새 화자</option></select>
+<button id="move-btn" class="primary" type="button"{hidden}>화자 옮기기</button>
+<button id="copy-md" type="button">마크다운 복사</button><button id="save-edited" type="button">수정본 HTML 저장</button>
+<button id="revert" type="button">되돌리기</button></div>
+<div id="groups" class="groups"{hidden}><button id="group-add" type="button">소속 추가</button><ol id="group-list" class="group-list"></ol></div>
+<div id="legend" class="legend"{hidden}></div><div id="transcript" class="transcript">"#);
+    let mut markers = markers.into_iter().enumerate().peekable();
+    for (index, turn) in utterances.iter().enumerate() {
+        let start = turn["start"].as_f64().unwrap_or_default().max(0.);
+        let end = turn["end"].as_f64().unwrap_or(start).max(start);
+        while markers.peek().is_some_and(|(_, time)| *time <= start || *time < end) {
+            let (marker, time) = markers.next().unwrap();
+            write_marker(&mut html, marker, time);
+        }
+        let speaker = turn["speaker"].as_i64().filter(|_| !personal);
+        let sp = speaker.map(|n| n.to_string()).unwrap_or_default();
+        let speaker_name = speaker.and_then(|n| speakers.get(&n)).map(String::as_str).unwrap_or("(화자 없음)");
+        let text = escape(turn["text"].as_str().unwrap_or_default());
+        let _ = write!(html, r#"<div class="bubble{}" data-i="{index}" data-sp="{sp}" data-t="{start}" data-end="{end}">
+<input type="checkbox" class="sel" aria-label="발언 선택"><div class="body"><div class="meta">"#,
+            if personal { " paragraph" } else { "" });
+        if !personal {
+            let _ = write!(html, r#"<span class="who" data-sp="{sp}">{}</span>"#, escape(speaker_name));
+        }
+        let _ = write!(html, r#"<button type="button" class="time" data-t="{start}">{}</button></div>
+<p class="text"{}>{text}</p></div></div>"#, clock(start), if personal { r#" contenteditable="true" role="textbox" aria-label="전사 교정""# } else { "" });
+    }
+    for (index, time) in markers { write_marker(&mut html, index, time); }
+    if utterances.is_empty() { html.push_str(r#"<p class="none">전사 내용이 없습니다.</p>"#); }
+    let state = json!({
+        "mode":if personal {"personal"} else {"meeting"}, "personal_style":result["personal_style"],
+        "speakers":speakers.keys().collect::<Vec<_>>(), "base":speakers,
+        "names":{}, "moves":{}, "info":result["info"], "groups":result["groups"], "roles":result["roles"], "texts":{}
+    }).to_string().replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026");
+    let _ = write!(html, r#"</div></section><div id="toast" role="status" hidden></div></main>
+<script type="application/json" id="eardrop-state">{state}</script><script>{JS}</script></body></html>"#);
     html
+}
+
+fn write_marker(html: &mut String, index: usize, time: f64) {
+    let _ = write!(html, r#"<div class="marker" id="mk-{index}" data-t="{time}"><button type="button" class="mtime" data-t="{time}">★ {}</button></div>"#, clock(time));
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     #[test]
-    fn escapes_titles_and_turns_and_labels_speakers() {
-        let html = super::render(&serde_json::json!({
-            "title": "<img>", "utterances": [{"start": 71.5, "speaker": 1, "text": "<script>&"}]
+    fn renders_editable_minutes_and_keeps_recording_metadata() {
+        let html = render(&json!({
+            "title":"<img>", "mode":"meeting", "markers":[2.0],
+            "summary":{"summary":"요약 예시","decisions":["결정 예시"],"todos":["할 일 예시"]},
+            "speaker_names":{"1":"</script>"},
+            "utterances":[{"start":1.0,"end":3.0,"speaker":1,"text":"<script>&"}]
         }));
-        assert!(html.contains("data-start=\"71.5\">01:11</button> · 화자 1"));
-        assert!(html.contains("class=\"right\""));
-        assert!(html.contains("&lt;img&gt;") && html.contains("&lt;script&gt;&amp;"));
+        for value in ["id=\"info-toggle\"", "id=\"group-add\"", "id=\"mk-0\"", "결정 예시", "data-end=\"3\"", "&lt;script&gt;&amp;", "\\u003c/script\\u003e"] {
+            assert!(html.contains(value), "{value}");
+        }
         assert_eq!(html.matches("<script>").count(), 1);
         assert!(!html.contains("<img>"));
     }

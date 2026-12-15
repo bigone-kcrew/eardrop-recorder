@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Firmware } from "./firmware";
+import { DeviceManagement } from "./device-management";
+import { SummarySettings } from "./summary-settings";
 import { fileIn, FolderSettings, type Folders } from "./folders";
 import "./index.css";
 
 type Recording = { date: string; mode: string; duration: number; status: string };
 type Snapshot = { stage: string; download: string; error?: string };
-type Result = { title: string; utterances: { start: number; speaker: number | null; text: string }[] };
+type Result = { title: string; summary?: { summary: string; decisions: string[]; todos: string[] }; utterances: { start: number; speaker: number | null; text: string }[] };
 const initial: Snapshot = { stage: "idle", download: "idle" };
 const models = {
   "whisper-tiny": "Whisper tiny", "whisper-small": "Whisper small Q5",
@@ -21,6 +23,9 @@ const models = {
   "cohere-2": "Cohere Transcribe 2",
 };
 type ModelId = keyof typeof models;
+type DeviceOption = { id: string; label: string };
+type Hardware = { threads: number; adapters: string[]; stt_cpu: boolean; diar_cpu: boolean; stt: DeviceOption[]; diar: DeviceOption[] };
+const cpu = { id: "cpu", label: "CPU" };
 type Processing = { model: ModelId; diarization: string; sttDevice: string; diarDevice: string };
 const diarLabels: Record<string, string> = { none: "사용 안 함", nemotron: "Nemotron", "sherpa-3dspeaker": "sherpa-onnx + 3D-Speaker" };
 const labels: Record<string, string> = {
@@ -38,8 +43,26 @@ function App() {
   const [model, setModel] = useState<ModelId>("whisper-tiny");
   const [mode, setMode] = useState("memo");
   const [diarization, setDiarization] = useState("none");
-  const [sttDevice, setSttDevice] = useState("cpu");
-  const [diarDevice, setDiarDevice] = useState("cpu");
+  const [sttDevice, setSttDevice] = useState("auto");
+  const [diarDevice, setDiarDevice] = useState("auto");
+  const [hardware, setHardware] = useState<Hardware>();
+  const [detecting, setDetecting] = useState(false);
+  const sttOptions = hardware?.stt ?? [];
+  const diarOptions = diarization === "nemotron" ? (hardware?.diar ?? []) : [];
+  const sttCpuAvailable = !model.startsWith("cohere") || hardware?.stt_cpu;
+  const diarCpuAvailable = diarization !== "nemotron" || hardware?.diar_cpu;
+  const recommendedStt = sttOptions[0] ?? cpu;
+  const recommendedDiar = diarOptions[0] ?? cpu;
+
+  async function inspectHardware() {
+    if (!isTauri()) return;
+    setDetecting(true);
+    try { setHardware(await invoke<Hardware>("detect_hardware")); }
+    catch (error) { setProcessingNotice(String(error)); }
+    finally { setDetecting(false); }
+  }
+  const activeDevice = (value: string, options: DeviceOption[], recommended: DeviceOption) =>
+    value === "auto" ? recommended.id : options.some((option) => option.id === value) ? value : cpu.id;
   const [worker, setWorker] = useState<Snapshot>(initial);
   const [result, setResult] = useState<Result>();
   const [format, setFormat] = useState("html");
@@ -47,6 +70,7 @@ function App() {
   const [inboxNotice, setInboxNotice] = useState("");
   const [processingNotice, setProcessingNotice] = useState("");
   const [starting, setStarting] = useState(false);
+  const [summarizing, setSummarizing] = useState(false);
   const active = starting || ["queued", "transcribing", "diarizing", "rendering"].includes(worker.stage);
   const downloading = ["running", "cancelling"].includes(worker.download);
 
@@ -60,6 +84,7 @@ function App() {
 
   useEffect(() => {
     if (!isTauri()) return;
+    void inspectHardware();
     invoke<Folders>("folders").then(setFolders).catch((error) => setNotice(String(error)));
     invoke<Processing>("processing_settings").then((value) => {
       setModel(value.model);
@@ -146,7 +171,9 @@ function App() {
     if (receivedIndex === undefined && typeof audio !== "string") return;
     setStarting(true);
     try {
-      await invoke("start_job", { job: { audio, receivedIndex, model, mode, diarization, sttDevice, diarDevice } });
+      await invoke("start_job", { job: { audio, receivedIndex, model, mode, diarization,
+        sttDevice: activeDevice(sttDevice, sttOptions, recommendedStt),
+        diarDevice: activeDevice(diarDevice, diarOptions, recommendedDiar) } });
       setResult(undefined);
       setWorker((before) => ({ ...before, stage: "queued", error: undefined }));
     } finally { setStarting(false); }
@@ -220,7 +247,20 @@ function App() {
             <div className="flex items-center gap-2">
               <select aria-label="저장 형식" value={format} onChange={(e) => setFormat(e.target.value)}>{["html", "md", "txt", "csv", "json"].map((x) => <option key={x} value={x}>{x.toUpperCase()}</option>)}</select>
               <Button onClick={() => void saveResult()}>결과 저장</Button>
+              <Button variant="outline" disabled={summarizing} onClick={() => void action(async () => {
+                const { destination } = await invoke<{ destination?: string }>("summary_settings", { provider: null });
+                if (!destination) { setTab("settings"); throw new Error("먼저 AI 요약 서버를 설정하세요."); }
+                if (!window.confirm(`전사 내용을 ${destination}에 보내 요약하시겠습니까?`)) return;
+                setSummarizing(true);
+                try { setResult(await invoke<Result>("summarize_result", { destination })); }
+                finally { setSummarizing(false); }
+              })}>{summarizing ? "요약 중…" : "AI 요약"}</Button>
             </div>
+            {result.summary && <section className="space-y-2 rounded-lg border p-3 text-sm">
+              <h2 className="font-medium">요약</h2><p className="whitespace-pre-wrap">{result.summary.summary}</p>
+              {result.summary.decisions.length > 0 && <ul className="list-disc pl-5">{result.summary.decisions.map((item, index) => <li key={index}>{item}</li>)}</ul>}
+              {result.summary.todos.length > 0 && <ul className="list-disc pl-5">{result.summary.todos.map((item, index) => <li key={index}>{item}</li>)}</ul>}
+            </section>}
             {result.utterances.map((turn, i) => <article key={i} className={turn.speaker !== null && turn.speaker % 2 ? "ml-auto max-w-[85%] rounded-xl bg-muted p-3" : "mr-auto max-w-[85%] rounded-xl border p-3"}>
               <div className="flex gap-2 text-xs tabular-nums text-muted-foreground"><span>{time(turn.start)}</span>{turn.speaker !== null && <Badge variant="outline">화자 {turn.speaker}</Badge>}</div>
               <p className="mt-1 whitespace-pre-wrap break-words">{turn.text}</p>
@@ -230,6 +270,7 @@ function App() {
       </TabsContent>
       <TabsContent value="device" className="space-y-4">
         <h1 className="text-xl font-bold">기기 연결</h1>
+        <DeviceManagement />
         <Card>
           <CardHeader><CardTitle>Wi-Fi 녹음 수신</CardTitle>
             <CardDescription>{inbox ? "수신 목록을 열었습니다. 현재 기기 연결 여부는 수신기에서 확인하세요." : "수신 폴더가 아직 준비되지 않았습니다."}</CardDescription>
@@ -256,6 +297,7 @@ function App() {
       </TabsContent>
       <TabsContent value="settings" className="space-y-4">
         <h1 className="text-xl font-bold">설정</h1>
+        <SummarySettings />
         <FolderSettings folders={folders} onChange={(value) => {
           setFolders(value);
           setInbox(undefined);
@@ -269,10 +311,25 @@ function App() {
             </div>
             <details className="rounded-lg border p-3">
               <summary className="cursor-pointer text-sm font-medium">고급 · 처리 장치</summary>
-              <p className="my-2 text-sm text-muted-foreground">기본값은 CPU입니다. 엔진이 지원하는 경우 cuda:0 또는 vulkan:0을 지정할 수 있습니다.</p>
+              <div className="my-2 flex flex-wrap items-center gap-2 text-sm">
+                <Button variant="outline" size="sm" disabled={detecting} onClick={() => void inspectHardware()}>{detecting ? "장치 확인 중…" : "사양 다시 확인"}</Button>
+                {hardware && <span>CPU 논리 코어 {hardware.threads}개 · {hardware.adapters.join(", ") || "OS에서 GPU를 확인하지 못했습니다."}</span>}
+              </div>
+              <p className="my-2 text-sm text-muted-foreground">자동은 엔진에서 확인한 CUDA, Vulkan, CPU 순으로 선택합니다. GPU가 장착되어도 엔진이나 드라이버가 준비되기 전에는 선택할 수 없습니다.</p>
               <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">전사 장치<input type="text" value={sttDevice} onChange={(e) => setSttDevice(e.target.value)} /></label>
-              <label className="grid gap-1 text-sm">화자 구분 장치<input type="text" value={diarDevice} onChange={(e) => setDiarDevice(e.target.value)} /></label>
+                {[
+                  { label: "전사 장치", value: sttDevice, set: setSttDevice, options: sttOptions, recommended: recommendedStt, cpuAvailable: sttCpuAvailable },
+                  { label: "화자 구분 장치", value: diarDevice, set: setDiarDevice, options: diarOptions, recommended: recommendedDiar, cpuAvailable: diarCpuAvailable },
+                ].map(({ label, value, set, options, recommended, cpuAvailable }) => {
+                  const unavailable = value !== "auto" && value !== "cpu" && !options.some((option) => option.id === value);
+                  return <label className="grid gap-1 text-sm" key={label}>{label}
+                    <select value={value} onChange={(e) => set(e.target.value)}>
+                      <option value="auto">자동 · {recommended.id === "cpu" && !cpuAvailable && hardware ? "엔진 설치 필요" : recommended.label}</option>
+                      {[cpu, ...options].map((option) => <option key={option.id} value={option.id} disabled={option.id === "cpu" && !cpuAvailable && !!hardware}>{option.label}{option.id === "cpu" && !cpuAvailable && hardware ? " · 엔진 설치 필요" : ""}</option>)}
+                      {unavailable && <option value={value} disabled>{value} · 현재 사용 불가, CPU 사용</option>}
+                    </select>
+                  </label>;
+                })}
               </div>
             </details>
             <div className="flex flex-wrap items-center gap-2">

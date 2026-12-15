@@ -43,6 +43,36 @@ impl Clock {
         ["(일)", "(월)", "(화)", "(수)", "(목)", "(금)", "(토)"][usize::from((days + 6) % 7)]
     }
 
+    pub fn from_unix_kst(seconds: u64) -> Option<Self> {
+        let total = seconds.checked_add(9 * 3600)?.checked_sub(946_684_800)?;
+        let mut days = total / 86400;
+        let mut year = 2000;
+        loop {
+            let length = if year % 4 == 0 { 366 } else { 365 };
+            if days < length { break; }
+            days -= length;
+            year += 1;
+            if year >= 2100 { return None; }
+        }
+        let mut month = 1;
+        while days >= u64::from(month_days(year, month)?) {
+            days -= u64::from(month_days(year, month)?);
+            month += 1;
+        }
+        Some(Self {
+            year, month, day: days as u8 + 1,
+            hour: (total / 3600 % 24) as u8,
+            minute: (total / 60 % 60) as u8,
+            second: (total % 60) as u8,
+        })
+    }
+
+    pub fn write_registers(self) -> [u8; 8] {
+        fn bcd(n: u8) -> u8 { (n / 10) * 16 + n % 10 }
+        [0x04, bcd(self.second), bcd(self.minute), bcd(self.hour), bcd(self.day),
+         0, bcd(self.month), bcd((self.year - 2000) as u8)]
+    }
+
     pub fn iso_kst(self) -> String {
         format!(
             "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}+09:00",

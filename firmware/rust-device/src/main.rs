@@ -1,7 +1,10 @@
 //! Build-only ESP-IDF scaffold. This is not recorder firmware.
 mod audio;
+mod agc;
 #[cfg(feature = "recording-experiment")]
 mod board_status;
+#[cfg(feature = "recording-experiment")]
+mod device_setup;
 mod buttons;
 mod display;
 mod pinned_tls;

@@ -1,7 +1,7 @@
 name: Tauri desktop Windows
 on:
   push:
-    branches: [tauri-desktop-preview]
+    branches: [tauri-desktop-preview, tauri-parity-check]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,4 +44,35 @@ jobs:
         with:
           name: eardrop-tauri-windows-x64
           path: pc/tauri-desktop/src-tauri/target/release/eardrop-desktop.exe
+          if-no-files-found: error
+      - name: Verify and build the device management CLI
+        working-directory: tools/rust-usb-installer
+        run: |
+          cargo test --locked
+          cargo build --locked --release --bin eardrop-device
+          target/release/eardrop-device.exe --help
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-device-windows-x64
+          path: tools/rust-usb-installer/target/release/eardrop-device.exe
+          if-no-files-found: error
+  linux-cli:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - name: Test and build Linux management CLI
+        working-directory: tools/rust-usb-installer
+        run: |
+          cargo test --locked
+          cargo build --locked --release --bin eardrop-device
+          target/release/eardrop-device --help
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-device-linux-x64
+          path: tools/rust-usb-installer/target/release/eardrop-device
           if-no-files-found: error

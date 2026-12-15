@@ -12,7 +12,7 @@ use eardrop_process_experiment::Mode;
 use eardrop_worker_experiment::Stage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{path::PathBuf, sync::Mutex};
+use std::{path::PathBuf, sync::{Arc, Mutex}};
 use tauri::State;
 
 #[derive(Default)]
@@ -20,6 +20,7 @@ struct Desktop {
     preview: LocalPreview,
     download: Manager,
     inbox: Option<(PathBuf, Vec<received::Received>)>,
+    summary: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -69,8 +70,8 @@ fn open_saved_inbox(state: State<'_, Mutex<Desktop>>) -> Result<Option<Value>, S
 #[tauri::command]
 fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
     let mut desktop = state.lock().map_err(|e| e.to_string())?;
-    let (audio, start_iso, duration_s, mode) = match (job.audio, job.received_index) {
-        (Some(path), None) => (path, String::new(), 0., match job.mode.as_str() {
+    let (audio, start_iso, duration_s, markers, mode) = match (job.audio, job.received_index) {
+        (Some(path), None) => (path, String::new(), 0., Vec::new(), match job.mode.as_str() {
             "memo" => Mode::Memo, "lecture" => Mode::Lecture, "meeting" => Mode::Meeting,
             _ => return Err("문서 형식을 선택하세요.".into()),
         }),
@@ -78,7 +79,7 @@ fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
             let (root, rows) = desktop.inbox.as_ref().ok_or("수신 폴더를 먼저 여세요.")?;
             let row = rows.get(index).ok_or("녹음을 다시 선택하세요.")?;
             let mode = if row.mode == "meeting" { Mode::Meeting } else { Mode::Memo };
-            (row.audio_path(root).map_err(|e| e.to_string())?, row.start_iso.clone(), row.duration_s, mode)
+            (row.audio_path(root).map_err(|e| e.to_string())?, row.start_iso.clone(), row.duration_s, row.markers.clone(), mode)
         }
         _ => return Err("녹음 파일을 하나 선택하세요.".into()),
     };
@@ -94,8 +95,9 @@ fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
         stt_device: job.stt_device.parse::<Device>().map_err(|_| "전사 장치를 확인하세요.")?,
         diar_device: job.diar_device.parse::<Device>().map_err(|_| "화자 구분 장치를 확인하세요.")?,
         engines: engine_directory().map_err(|e| e.to_string())?,
-        title, start_iso, duration_s,
+        title, start_iso, duration_s, markers,
     };
+    desktop.summary = None;
     desktop.preview.start_with(audio, default_root().map_err(|e| e.to_string())?.join("models"), "ko", options)
         .map_err(str::to_owned)
 }
@@ -128,8 +130,46 @@ fn status(state: State<'_, Mutex<Desktop>>) -> Result<Snapshot, String> {
 
 #[tauri::command]
 fn transcript(state: State<'_, Mutex<Desktop>>) -> Result<Value, String> {
-    state.lock().map_err(|e| e.to_string())?.preview.result()
-        .map(|result| result.transcript.clone()).ok_or_else(|| "저장할 결과가 없습니다.".into())
+    let desktop = state.lock().map_err(|e| e.to_string())?;
+    result_document(&desktop)
+}
+
+fn result_document(desktop: &Desktop) -> Result<Value, String> {
+    let mut transcript = desktop.preview.result()
+        .ok_or("저장할 결과가 없습니다.")?.transcript.clone();
+    if let Some(summary) = &desktop.summary {
+        transcript["summary"] = summary.clone();
+        if let Some(title) = summary["title"].as_str().filter(|title| !title.trim().is_empty()) {
+            transcript["title"] = Value::String(title.into());
+        }
+    }
+    Ok(transcript)
+}
+
+#[tauri::command]
+async fn summarize_result(app: tauri::AppHandle, destination: String) -> Result<Value, String> {
+    use eardrop_compat::merge::Utterance;
+    use tauri::Manager;
+    let state = app.state::<Mutex<Desktop>>();
+    let result = state.lock().map_err(|e| e.to_string())?.preview.result().ok_or("요약할 결과가 없습니다.")?;
+    let document = &result.transcript;
+    let mode = document["mode"].as_str().unwrap_or("personal").to_owned();
+    let utterances: Vec<_> = document["utterances"].as_array().into_iter().flatten().filter_map(|turn| {
+        Some(Utterance { start: turn["start"].as_f64()?, end: turn["end"].as_f64()?,
+            speaker: turn["speaker"].as_i64(), text: turn["text"].as_str()?.into() })
+    }).collect();
+    let mut data = summary::store()?.data;
+    data.memo_style = document["personal_style"].as_str().filter(|&s| s == "lecture").unwrap_or("memo").into();
+    let connection = eardrop_native_prototype::llm_bridge::Connection::from_settings(&data);
+    if destination != connection.destination()? { return Err("요약 서버가 변경됐습니다. 주소를 다시 확인하세요.".into()); }
+    let summary = tauri::async_runtime::spawn_blocking(move || connection.summarize(true, &utterances, &mode))
+        .await.map_err(|e| e.to_string())??;
+    let mut desktop = state.lock().map_err(|e| e.to_string())?;
+    if !desktop.preview.result().is_some_and(|current| Arc::ptr_eq(&current, &result)) {
+        return Err("전사 결과가 바뀌어 요약을 적용하지 않았습니다.".into());
+    }
+    desktop.summary = Some(summary);
+    result_document(&desktop)
 }
 
 #[tauri::command]
@@ -157,12 +197,19 @@ fn cancel(state: State<'_, Mutex<Desktop>>, download: bool) -> Result<(), String
 #[tauri::command]
 fn save_result(state: State<'_, Mutex<Desktop>>, path: PathBuf) -> Result<(), String> {
     let desktop = state.lock().map_err(|e| e.to_string())?;
-    if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("html")) {
-        let result = desktop.preview.result().ok_or("저장할 결과가 없습니다.")?;
-        let html = report::render(&result.transcript);
-        return eardrop_native_prototype::local_preview::write_new(&path, html.as_bytes()).map_err(|e| e.to_string());
-    }
-    desktop.preview.save_as(&path).map_err(|e| e.to_string())
+    let document = result_document(&desktop)?;
+    let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+    let bytes = match ext.as_str() {
+        "html" => report::render(&document).into_bytes(),
+        "json" => serde_json::to_vec_pretty(&document).map_err(|e| e.to_string())?,
+        "md" | "csv" => {
+            use eardrop_compat::minutes::{Minutes, render_md, render_csv};
+            let data = Minutes::from_json(&document)?;
+            if ext == "md" { render_md(&data) } else { render_csv(&data) }.into_bytes()
+        }
+        _ => return desktop.preview.save_as(&path).map_err(|e| e.to_string()),
+    };
+    eardrop_native_prototype::local_preview::write_new(&path, &bytes).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -176,14 +223,16 @@ struct ProcessingSettings {
 
 #[tauri::command]
 fn processing_settings() -> Result<ProcessingSettings, String> {
-    let settings = eardrop_native_prototype::settings::SettingsStore::open(
+    let store = eardrop_native_prototype::settings::SettingsStore::open(
         &default_root().map_err(|e| e.to_string())?,
-    ).map_err(|e| e.to_string())?.data;
+    ).map_err(|e| e.to_string())?;
+    let saved = store.has_saved();
+    let settings = store.data;
     Ok(ProcessingSettings {
         model: SpeechModel::from_id(&settings.stt_model).ok_or("전사 모델 설정을 확인하세요.")?.id().into(),
         diarization: settings.meeting_diar,
-        stt_device: settings.stt_device,
-        diar_device: settings.diar_device,
+        stt_device: if !saved { "auto".into() } else { settings.stt_device },
+        diar_device: if !saved { "auto".into() } else { settings.diar_device },
     })
 }
 
@@ -199,6 +248,22 @@ fn save_processing_settings(settings: ProcessingSettings) -> Result<(), String> 
     store.save().map_err(|e| e.to_string())
 }
 
+#[path = "../../../../tools/rust-usb-installer/src/management.rs"]
+mod management;
+
+#[tauri::command]
+async fn configure_device(port: String, synchronize: bool, settings: Option<Value>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || management::apply(&port, synchronize, settings))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn detect_hardware() -> Result<eardrop_native_prototype::hardware::Hardware, String> {
+    let directory = engine_directory().map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || eardrop_native_prototype::hardware::detect(&directory))
+        .await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn window_smoke_enabled() -> bool {
     std::env::args_os().any(|arg| arg == "--smoke-window")
@@ -212,6 +277,8 @@ fn finish_window_smoke(app: tauri::AppHandle) {
 }
 
 mod report;
+mod summary;
+use summary::{summary_settings, save_summary_settings, test_summary_connection};
 mod locations;
 use locations::{folders, set_folders};
 #[cfg(windows)]
@@ -237,10 +304,10 @@ fn main() {
     };
     #[cfg(windows)]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, cancel, save_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
+            install_model, cancel, save_result, detect_hardware, configure_device, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, cancel, save_result, window_smoke_enabled, finish_window_smoke]);
+            install_model, cancel, save_result, detect_hardware, configure_device, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
     builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");
 }

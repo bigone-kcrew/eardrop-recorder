@@ -40,8 +40,8 @@ impl Settings {
             return Err(SettingsError("제한 시간은 30~600초, 수신 포트는 1024~65535여야 합니다."));
         }
         if crate::local_preview::SpeechModel::from_id(&self.stt_model).is_none()
-            || self.stt_device.parse::<crate::device::Device>().is_err()
-            || self.diar_device.parse::<crate::device::Device>().is_err()
+            || (self.stt_device != "auto" && self.stt_device.parse::<crate::device::Device>().is_err())
+            || (self.diar_device != "auto" && self.diar_device.parse::<crate::device::Device>().is_err())
             || crate::local_preview::Diarization::from_id(&self.meeting_diar).is_none()
             || !["none", "nemotron"].contains(&self.memo_diar.as_str())
             || !["memo", "lecture"].contains(&self.memo_style.as_str()) {

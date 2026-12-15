@@ -1,0 +1,135 @@
+//! USB management is available only after both buttons are held on the recorder.
+use crate::{board_status::Clock, runtime_config::Settings};
+use esp_idf_svc::hal::{delay::TickType, i2c::I2cDriver, usb_serial::UsbSerialDriver};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{fs::{self, OpenOptions}, io::{self, Write}, path::Path};
+
+const PREFIX: &[u8] = b"EAR1 ";
+const LIMIT: usize = 8192;
+
+#[derive(Default)]
+pub struct Setup {
+    input: Vec<u8>,
+    discard: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    id: u32,
+    #[serde(default)]
+    time: Option<u64>,
+    #[serde(default)]
+    settings: Option<Value>,
+}
+
+impl Setup {
+    pub fn poll(&mut self, usb: &mut UsbSerialDriver<'_>, bus: &mut I2cDriver<'_>, root: &Path) -> bool {
+        let mut buffer = [0; 256];
+        let size = usb.read(&mut buffer, 0).unwrap_or_default().min(buffer.len());
+        for &byte in &buffer[..size] {
+            if byte == b'\n' {
+                let frame = std::mem::take(&mut self.input);
+                let discarded = std::mem::take(&mut self.discard);
+                if discarded { continue; }
+                let Some(payload) = frame.strip_prefix(PREFIX) else { continue; };
+                let Ok(request) = serde_json::from_slice::<Request>(payload) else { continue; };
+                let result = apply(&request, bus, root);
+                let restart = result.is_ok() && request.settings.is_some();
+                let response = match result {
+                    Ok(()) => json!({"id":request.id,"ok":true,"restart":restart}),
+                    Err(error) => json!({"id":request.id,"ok":false,"error":error}),
+                };
+                let reply = format!("EAR1 {response}\n");
+                let sent = usb.write(reply.as_bytes(), TickType::new_millis(150).ticks()).unwrap_or_default();
+                if restart && sent == reply.len() { return true; }
+            } else if !self.discard {
+                if self.input.len() == LIMIT {
+                    self.input.clear();
+                    self.discard = true;
+                } else {
+                    self.input.push(byte);
+                }
+            }
+        }
+        false
+    }
+}
+
+fn apply(request: &Request, bus: &mut I2cDriver<'_>, root: &Path) -> Result<(), &'static str> {
+    let clock = request.time.map(|seconds| Clock::from_unix_kst(seconds).ok_or("시각 범위를 확인하세요.")).transpose()?;
+    let candidate = request.settings.as_ref().map(|patch| merge_settings(root, patch)).transpose()?;
+    if let Some(clock) = clock {
+        bus.write(0x51, &clock.write_registers(), TickType::new_millis(50).ticks())
+            .map_err(|_| "기기 시계에 시각을 쓰지 못했습니다.")?;
+    }
+    if let Some(bytes) = candidate {
+        replace_config(root, &bytes).map_err(|_| "SD 카드 설정을 저장하지 못했습니다.")?;
+    }
+    Ok(())
+}
+
+fn merge_settings(root: &Path, patch: &Value) -> Result<Vec<u8>, &'static str> {
+    let patch = patch.as_object().filter(|p| !p.is_empty()).ok_or("설정 형식을 확인하세요.")?;
+    let file = root.join("config.json");
+    let old = match fs::read(file) {
+        Ok(data) => serde_json::from_slice::<Value>(&data).map_err(|_| "기존 설정 파일 형식을 확인하세요.")?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
+        Err(_) => return Err("기존 설정을 읽지 못했습니다."),
+    };
+    let mut merged = old.as_object().ok_or("기존 설정 파일 형식을 확인하세요.")?.clone();
+    for (key, value) in patch {
+        if !matches!(key.as_str(), "wifi" | "personal" | "meeting" | "dual_server_buttons" | "device_id" | "mic_gain_db" | "sample_rate" | "agc") {
+            return Err("지원하지 않는 설정 항목입니다.");
+        }
+        if matches!(key.as_str(), "personal" | "meeting") {
+            let update = value.as_object().ok_or("서버 설정을 확인하세요.")?;
+            let mut server = merged.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+            server.extend(update.clone());
+            merged.insert(key.clone(), Value::Object(server));
+        } else {
+            merged.insert(key.clone(), value.clone());
+        }
+    }
+    let merged = Value::Object(merged);
+    let cfg: Settings = serde_json::from_value(merged.clone()).map_err(|_| "설정 값을 확인하세요.")?;
+    if !matches!(cfg.sample_rate, 16000 | 32000 | 48000)
+        || !matches!(cfg.mic_gain_db, 0 | 6 | 12 | 18 | 24 | 30 | 36 | 42)
+        || cfg.device_id.is_empty() || cfg.device_id.len() > 64 || cfg.wifi.len() > 8
+        || cfg.wifi.iter().any(|network| network.ssid.is_empty() || network.ssid.len() > 32
+            || (!network.pass.is_empty() && !(8..=63).contains(&network.pass.len())))
+        || [&cfg.personal, &cfg.meeting].iter().any(|server| !server.url.is_empty() && server.endpoint().is_none()) {
+        return Err("Wi-Fi, 서버 주소·토큰 또는 오디오 설정 범위를 확인하세요.");
+    }
+    serde_json::to_vec_pretty(&merged).map_err(|_| "설정 파일을 만들지 못했습니다.")
+}
+
+pub fn recover_config(root: &Path) -> io::Result<()> {
+    let backup = root.join("config.usb.bak");
+    let current = root.join("config.json");
+    if backup.try_exists()? && !current.try_exists()? {
+        fs::rename(backup, current)?;
+    }
+    Ok(())
+}
+
+fn replace_config(root: &Path, bytes: &[u8]) -> io::Result<()> {
+    recover_config(root)?;
+    let current = root.join("config.json");
+    let backup = root.join("config.usb.bak");
+    let pending = root.join("config.usb.tmp");
+    let mut file = OpenOptions::new().write(true).truncate(true).create(true).open(&pending)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    if current.try_exists()? {
+        if backup.try_exists()? { fs::remove_file(&backup)?; }
+        fs::rename(&current, &backup)?;
+    }
+    if let Err(error) = fs::rename(pending, current) {
+        recover_config(root)?;
+        return Err(error);
+    }
+    Ok(())
+}

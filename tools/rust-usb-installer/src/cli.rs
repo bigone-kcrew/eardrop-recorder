@@ -8,7 +8,26 @@ use std::{
 
 pub fn run() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "configure") {
+        let [_, port, rest @ ..] = args.as_slice() else {
+            return Err("사용법: eardrop-firmware configure <포트> [--sync-time] [설정.json]".into());
+        };
+        let port = port.to_str().ok_or("USB 포트 형식을 확인하세요.")?;
+        let mut sync = false;
+        let mut config = None;
+        for arg in rest {
+            if arg == "--sync-time" { sync = true; }
+            else if config.is_none() {
+                let data = std::fs::read(arg).map_err(|_| "설정 파일을 읽지 못했습니다.")?;
+                config = Some(serde_json::from_slice(&data).map_err(|_| "설정 파일의 JSON을 확인하세요.")?);
+            } else { return Err("설정 파일은 하나만 지정하세요.".into()); }
+        }
+        let restart = eardrop_firmware_install::management::apply(port, sync, config)?;
+        println!("{}", if restart { "설정을 저장했습니다. 기기를 재시작합니다." } else { "기기 시각을 동기화했습니다." });
+        return Ok(());
+    }
     let usage = "사용법: eardrop-firmware install <포트> <펌웨어.bin> <백업 폴더>\n\
+                 eardrop-firmware configure <포트> [--sync-time] [설정.json]\n\
                  ESP32-S3-ePaper-1.54G (8MB) 전용입니다. esptool 4.11.0이 PATH에 있어야 합니다.";
     if args.is_empty() || matches!(args[0].to_str(), Some("--help" | "-h")) {
         println!("{usage}");

@@ -9,3 +9,5 @@ pub mod received;
 mod cohere;
 
 pub mod device;
+
+pub mod hardware;

@@ -155,6 +155,7 @@ pub struct Options {
     pub title: String,
     pub start_iso: String,
     pub duration_s: f64,
+    pub markers: Vec<f64>,
 }
 
 struct LocalEngine {
@@ -305,7 +306,7 @@ impl Engine for LocalEngine {
     }
 }
 
-fn engine_path(dir: &Path, name: &str, device: Device) -> PathBuf {
+pub(crate) fn engine_path(dir: &Path, name: &str, device: Device) -> PathBuf {
     let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let isolated = dir.join(name).join(&filename);
     if let Some((backend, _)) = device.gpu() {
@@ -356,6 +357,7 @@ impl LocalPreview {
                 title: "로컬 전사".into(),
                 start_iso: String::new(),
                 duration_s: 0.0,
+                markers: Vec::new(),
             },
         )
     }
@@ -398,6 +400,7 @@ impl LocalPreview {
         } = options;
         let title = options.title.clone();
         let start_iso = options.start_iso.clone();
+        let markers = options.markers.clone();
         let worker = Worker::new(LocalEngine {
             options,
             model_dir,
@@ -410,7 +413,7 @@ impl LocalPreview {
                 title,
                 start_iso,
                 duration_s,
-                markers: vec![],
+                markers,
                 mode,
                 diarize: diarization != Diarization::None,
             })

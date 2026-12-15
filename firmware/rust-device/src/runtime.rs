@@ -9,12 +9,12 @@ use crate::{
     tls_transport::TlsTransport,
 };
 use crate::{
-    panel_status::{Screens, Standby, View},
+    panel_status::{ListEntry, Screens, Standby, View},
     queue,
 };
 use eardrop_firmware_core::screen::{CaptureStatus, WifiState};
 use eardrop_firmware_core::{
-    ui_state::{ActType, Mode, UiMachine},
+    ui_state::{ActType, Mode, PressCounter, UiMachine, UiState},
     upload_session, Button, Gesture, GestureDetector,
 };
 use esp_idf_svc::{
@@ -192,7 +192,7 @@ impl Uploader {
                         if self.sd.busy.load(Ordering::Acquire) {
                             return Err(io::ErrorKind::Interrupted.into());
                         }
-                        let server = if mode == "personal" {
+                        let server = if mode == "personal" || !cfg.dual_server_buttons {
                             &cfg.personal
                         } else {
                             &cfg.meeting
@@ -264,6 +264,36 @@ impl Uploader {
     }
 }
 
+fn recordings(root: &std::path::Path, sd: &mut Storage, busy: &AtomicBool) -> io::Result<Vec<ListEntry>> {
+    let mut rows = Vec::new();
+    queue::scan_recordings(root, busy, |base| {
+        let Ok(raw) = sd.read_small(&format!("{base}.json")) else { return Ok(()); };
+        let Ok(meta) = serde_json::from_slice::<serde_json::Value>(&raw) else { return Ok(()); };
+        let path = format!("{base}.wav");
+        let stamp = meta["start"].as_str().unwrap_or("");
+        let date = if let (Some(day), Some(time)) = (stamp.get(5..10), stamp.get(11..16)) {
+            format!("{} {time}", day.replace('-', "/"))
+        } else { "--:--".into() };
+        let seconds = meta["duration_s"].as_f64().unwrap_or_default() as u64;
+        let duration = if seconds >= 3600 { format!("{}h{:02}m", seconds / 3600, seconds / 60 % 60) }
+            else { format!("{}:{:02}", seconds / 60, seconds % 60) };
+        let state = if root.join(format!("{base}.conflict")).try_exists()? { 3 }
+            else if root.join(format!("{base}.sent")).try_exists()? { 0 } else { 1 };
+        let modified = std::fs::metadata(root.join(&path)).and_then(|file| file.modified()).ok();
+        rows.push((stamp.to_owned(), modified, ListEntry { path, date, duration,
+            mode: if meta["mode"] == "meeting" { 'm' } else { 'p' }, state, playing: false }));
+        Ok(())
+    })?;
+    rows.sort_unstable_by(|a, b| (b.0.as_str(), b.1, b.2.path.as_str()).cmp(&(a.0.as_str(), a.1, a.2.path.as_str())));
+    Ok(rows.into_iter().map(|(_, _, row)| row).collect())
+}
+
+fn show_recordings(screens: &Screens, rows: &[ListEntry], page: usize, playing: Option<usize>) {
+    let mut visible = rows.iter().skip(page * 6).take(6).cloned().collect::<Vec<_>>();
+    if let Some(row) = playing.and_then(|index| visible.get_mut(index)) { row.playing = true; }
+    screens.set(View::List { rows: visible, page, pages: rows.len().div_ceil(6).max(1) });
+}
+
 pub fn run(p: Peripherals) -> Result<()> {
     let pins = p.pins;
     let mut buttons = Buttons::new(pins.gpio0, pins.gpio18)?;
@@ -275,7 +305,15 @@ pub fn run(p: Peripherals) -> Result<()> {
     speaker.set_low()?;
     let mut sd =
         Storage::mount(p.sdmmc1, pins.gpio39, pins.gpio41, pins.gpio40).map_err(storage_error)?;
+    let sd_root = std::path::Path::new(crate::storage::MOUNT_PATH);
+    crate::device_setup::recover_config(sd_root)?;
     let cfg = settings(&mut sd)?;
+    let mut usb = esp_idf_svc::hal::usb_serial::UsbSerialDriver::new(
+        p.usb_serial, pins.gpio19, pins.gpio20,
+        &esp_idf_svc::hal::usb_serial::UsbSerialConfig::new().rx_buffer_size(2048),
+    ).ok();
+    let mut both_since = None;
+    let mut setup: Option<(Instant, crate::device_setup::Setup)> = None;
     sd.prepare_unsynced().map_err(|error| io::Error::other(format!("create SD rec/unsynced: {error}")))?;
     let mut bus = I2cDriver::new(
         p.i2c0,
@@ -367,16 +405,110 @@ pub fn run(p: Peripherals) -> Result<()> {
         let clock = Instant::now();
         let mut boot = GestureDetector::default();
         let mut pwr = GestureDetector::default();
+        let mut select = PressCounter::new(1200);
+        let mut page_key = PressCounter::new(500);
+        let mut rows = Vec::new();
+        let mut page = 0;
+        let mut list_refresh = Instant::now();
         loop {
             FreeRtos::delay_ms(20);
             let now = clock.elapsed().as_millis() as u32;
             let (b, w) = (&mut buttons).pressed();
+            if let Some(driver) = usb.as_mut() {
+                if let Some((until, manager)) = setup.as_mut() {
+                    if Instant::now() < *until {
+                        if driver.is_connected() {
+                            let _sd = uploader.sd.recording();
+                            if manager.poll(driver, &mut bus, sd_root) {
+                                FreeRtos::delay_ms(350);
+                                unsafe { sys::esp_restart() };
+                            }
+                        }
+                        continue;
+                    }
+                    setup = None;
+                    status_refresh = Instant::now();
+                    previous_standby = None;
+                }
+                if b && w && driver.is_connected() {
+                    if both_since.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(2) {
+                        setup = Some((Instant::now() + Duration::from_secs(60), crate::device_setup::Setup::default()));
+                        ui.force_idle();
+                        screens.set(View::UsbSetup);
+                        boot = GestureDetector::default();
+                        pwr = GestureDetector::default();
+                    }
+                    continue;
+                }
+                both_since = None;
+            }
             let bg = boot.update(now, b);
             let wg = pwr.update(now, w);
-            let mode = if bg == Gesture::Short && !w {
-                Mode::Personal
-            } else if cfg.dual_server_buttons && wg == Gesture::Short && !b {
-                Mode::Meeting
+            let action = if bg != Gesture::None && !w {
+                ui.on_gesture(now, Button::Boot, bg)
+            } else if wg != Gesture::None && !b {
+                ui.on_gesture(now, Button::Pwr, wg)
+            } else {
+                Default::default()
+            };
+            match action.kind {
+                ActType::OpenList => {
+                    let _lock = uploader.sd.recording();
+                    rows = recordings(sd_root, &mut sd, &AtomicBool::new(false)).unwrap_or_default();
+                    page = 0;
+                    select.reset();
+                    page_key.reset();
+                    show_recordings(&screens, &rows, page, None);
+                    list_refresh = Instant::now() + Duration::from_secs(15);
+                    continue;
+                }
+                ActType::CloseList => { previous_standby = None; }
+                ActType::SelectItem => select.on_short(now),
+                ActType::PageKey => page_key.on_short(now),
+                ActType::SendNow => uploader.changed.store(true, Ordering::Release),
+                _ => {}
+            }
+            if ui.state() == UiState::List {
+                let pages = rows.len().div_ceil(6).max(1);
+                match page_key.poll(now) {
+                    1 => { page = (page + 1) % pages; show_recordings(&screens, &rows, page, None); }
+                    2.. => { page = (page + pages - 1) % pages; show_recordings(&screens, &rows, page, None); }
+                    _ => {}
+                }
+                let choice = select.poll(now);
+                if (1..=6).contains(&choice) {
+                    let index = (choice - 1) as usize;
+                    if let Some(row) = rows.get(page * 6 + index) {
+                        let _lock = uploader.sd.recording();
+                        if let Ok(file) = sd.open_wav(&row.path) {
+                            show_recordings(&screens, &rows, page, Some(index));
+                            power.set_low()?;
+                            FreeRtos::delay_ms(20);
+                            speaker.set_high()?;
+                            let played = audio::play_wav(&mut i2s, &mut bus, file, cfg.sample_rate, || {
+                                let (boot, pwr) = buttons.pressed();
+                                boot || pwr
+                            });
+                            speaker.set_low()?;
+                            power.set_high()?;
+                            if played.is_err() { println!("Playback failed"); }
+                            show_recordings(&screens, &rows, page, None);
+                        }
+                    }
+                }
+                if Instant::now() >= list_refresh {
+                    let _lock = uploader.sd.recording();
+                    if let Ok(current) = recordings(sd_root, &mut sd, &AtomicBool::new(false)) {
+                        rows = current;
+                        page = page.min(rows.len().div_ceil(6).max(1) - 1);
+                        show_recordings(&screens, &rows, page, None);
+                    }
+                    list_refresh = Instant::now() + Duration::from_secs(15);
+                }
+                continue;
+            }
+            let mode = if action.kind == ActType::StartRecording {
+                action.mode
             } else {
                 let time = Instant::now();
                 let transfer = *uploader.status.lock().unwrap();
@@ -398,7 +530,13 @@ pub fn run(p: Peripherals) -> Result<()> {
                     feedback_until = None;
                     previous_standby = None;
                 }
-                if previous_standby != Some(standby) && (feedback_until.is_none() || standby.saved) {
+                if previous_standby.is_none_or(|previous| standby.needs_refresh(previous))
+                    && (feedback_until.is_none() || standby.saved)
+                {
+                    if let Some(rtc) = read_clock(&mut bus) {
+                        standby.date = Some((rtc.month, rtc.day, rtc.weekday()));
+                        standby.time = Some((rtc.hour, rtc.minute));
+                    }
                     screens.set(View::Standby(standby));
                     previous_standby = Some(standby);
                 }
@@ -506,6 +644,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                     &mut sd,
                     &name,
                     cfg.sample_rate,
+                    cfg.agc,
                     &stop,
                 );
                 drop(signal);
@@ -519,7 +658,7 @@ pub fn run(p: Peripherals) -> Result<()> {
             ui.on_recording_stopped();
             standby.free_bytes = sd.free_bytes().ok();
             feedback_until = Some(Instant::now() + Duration::from_secs(15));
-            let Ok(Ok(info)) = record else {
+            let Ok(Ok((info, mean_gain))) = record else {
                 screens.set(View::Status(CaptureStatus::Failed));
                 println!("Recording interrupted; SD file retained");
                 continue;
@@ -529,7 +668,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                 "time_valid":recorded_at.is_some(), "start":recorded_at.map(Clock::iso_kst).unwrap_or_default(),
                 "duration_s":u64::from(info.bytes)/(u64::from(cfg.sample_rate)*2),
                 "sample_rate":cfg.sample_rate, "mic_gain_db":cfg.mic_gain_db,
-                "markers":markers, "agc":{"on":false,"mean_gain":1.0},
+                "markers":markers, "agc":{"on":cfg.agc,"mean_gain":mean_gain},
                 "dropped_bytes":info.dropped_bytes, "recovered":false, "fw_version":"rust-experiment"
             });
             if write_new_meta(&mut sd, &format!("{base}.json"), &meta).is_err() {

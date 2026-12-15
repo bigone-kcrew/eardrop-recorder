@@ -146,6 +146,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
             title,
             start_iso: String::new(),
             duration_s: 0.0,
+            markers: Vec::new(),
         },
     )?;
     loop {

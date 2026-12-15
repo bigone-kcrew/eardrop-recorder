@@ -18,9 +18,32 @@ pub struct Standby {
     pub wifi: WifiState,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+impl Standby {
+    /// The clock is a snapshot of the last refresh, not a minute ticker.
+    pub fn needs_refresh(self, previous: Self) -> bool {
+        let battery_changed = match (self.battery_pct, previous.battery_pct) {
+            (Some(now), Some(before)) => (now - before).abs() >= 5,
+            (now, before) => now != before,
+        };
+        battery_changed || Self { time: previous.time, battery_pct: previous.battery_pct, ..self } != previous
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListEntry {
+    pub path: String,
+    pub date: String,
+    pub duration: String,
+    pub mode: char,
+    pub state: i32,
+    pub playing: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub enum View {
     Standby(Standby),
+    UsbSetup,
+    List { rows: Vec<ListEntry>, page: usize, pages: usize },
     Status(CaptureStatus),
     Recording {
         mode: Mode,
@@ -37,13 +60,13 @@ impl Screens {
     pub fn set(&self, view: View) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = view;
     }
-    pub fn changed(&self, shown: Option<View>) -> Option<View> {
-        let latest = *self.0.lock().unwrap_or_else(|e| e.into_inner());
-        (shown != Some(latest)).then_some(latest)
+    pub fn changed(&self, shown: Option<&View>) -> Option<View> {
+        let latest = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        (shown != Some(&*latest)).then(|| latest.clone())
     }
 }
 
-pub fn render(frame: &mut Frame4, view: View, dual: bool, sample_rate: u32) {
+pub fn render(frame: &mut Frame4, view: &View, dual: bool, sample_rate: u32) {
     match view {
         View::Standby(info) => {
             let (date, week) = info.date.map_or_else(
@@ -87,9 +110,16 @@ pub fn render(frame: &mut Frame4, view: View, dual: bool, sample_rate: u32) {
                 sd_warn: info.free_bytes.is_none_or(|n| n < 300 * 1024 * 1024),
                 dual_server_buttons: dual,
                 wifi: info.wifi,
-            }, false);
+            }, true);
         }
-        View::Status(status) => screen::draw_capture_status(frame, status, dual),
+        View::List { rows, page, pages } => {
+            let display: Vec<_> = rows.iter().map(|row| screen::ListRow {
+                mode: row.mode, time: &row.date, duration: &row.duration, state: row.state, playing: row.playing,
+            }).collect();
+            screen::draw_list(frame, &display, "", *page as i32, *pages as i32, dual);
+        }
+        View::UsbSetup => screen::draw_error(frame, "설정 모드", "PC 연결", screen::ErrorIcon::Warning),
+        View::Status(status) => screen::draw_capture_status(frame, *status, dual),
         View::Recording {
             mode,
             minutes,
@@ -97,9 +127,9 @@ pub fn render(frame: &mut Frame4, view: View, dual: bool, sample_rate: u32) {
         } => screen::draw_recording(
             frame,
             &RecordingView {
-                mode,
+                mode: *mode,
                 elapsed_text: &format!("{minutes}:00"),
-                marker_count: i32::from(markers),
+                marker_count: i32::from(*markers),
                 info_text: "분 기준",
                 warn_title: "",
                 warn_line: "",
