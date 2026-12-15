@@ -253,10 +253,8 @@ impl Uploader {
                     cursor.clear();
                     ready = Instant::now() + Duration::from_secs(60);
                 }
-                Err(error) => {
-                    if !matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) {
-                        self.status.lock().unwrap().pending = None;
-                    }
+                Err(_) => {
+                    // A failed scan does not establish a new queue count.
                     ready = Instant::now() + Duration::from_secs(5);
                 }
             }
@@ -367,6 +365,8 @@ pub fn run(p: Peripherals) -> Result<()> {
     let mut feedback_until = None;
     let mut last_ack_count = 0;
     let mut previous_standby = None;
+    let mut prior_battery = None;
+    let mut prior_wifi = WifiState::Unknown;
     std::thread::scope(|scope| -> Result<()> {
         struct Shutdown<'a>(&'a Uploader);
         impl Drop for Shutdown<'_> {
@@ -527,19 +527,23 @@ pub fn run(p: Peripherals) -> Result<()> {
             } else {
                 let time = Instant::now();
                 let transfer = *uploader.status.lock().unwrap();
-                if transfer.ack_count != last_ack_count || time >= status_refresh {
-                    let rtc = read_clock(&mut bus);
-                    standby.date = rtc.map(|t| (t.month, t.day, t.weekday()));
-                    standby.time = rtc.map(|t| (t.hour, t.minute));
-                    if transfer.ack_count != last_ack_count {
-                        standby.last_sent = standby.time;
-                        last_ack_count = transfer.ack_count;
+                if time >= status_refresh {
+                    if let Some(rtc) = read_clock(&mut bus) {
+                        standby.date = Some((rtc.month, rtc.day, rtc.weekday()));
+                        standby.time = Some((rtc.hour, rtc.minute));
                     }
-                    standby.battery_pct = battery_mv().ok().map(battery_percent);
-                    status_refresh = Instant::now() + Duration::from_secs(15);
+                    standby.update_battery(battery_mv().ok().map(battery_percent), &mut prior_battery);
+                    if transfer.wifi == prior_wifi {
+                        standby.wifi = transfer.wifi;
+                    }
+                    prior_wifi = transfer.wifi;
+                    status_refresh = time + Duration::from_secs(15);
+                }
+                if transfer.ack_count != last_ack_count {
+                    standby.last_sent = read_clock(&mut bus).map(|rtc| (rtc.hour, rtc.minute));
+                    last_ack_count = transfer.ack_count;
                 }
                 standby.pending_count = transfer.pending;
-                standby.wifi = transfer.wifi;
                 if feedback_until.is_some_and(|until| time >= until) {
                     standby.saved = false;
                     feedback_until = None;
@@ -551,6 +555,20 @@ pub fn run(p: Peripherals) -> Result<()> {
                     if let Some(rtc) = read_clock(&mut bus) {
                         standby.date = Some((rtc.month, rtc.day, rtc.weekday()));
                         standby.time = Some((rtc.hour, rtc.minute));
+                    }
+                    if let Some(before) = previous_standby {
+                        println!(
+                            "Standby refresh: battery={} wifi={} pending={} date={} sent={} storage={} saved={}",
+                            standby.battery_pct != before.battery_pct,
+                            standby.wifi != before.wifi,
+                            standby.pending_count != before.pending_count,
+                            standby.date != before.date,
+                            standby.last_sent != before.last_sent,
+                            standby.free_bytes != before.free_bytes,
+                            standby.saved != before.saved,
+                        );
+                    } else {
+                        println!("Standby refresh: entering standby");
                     }
                     screens.set(View::Standby(standby));
                     previous_standby = Some(standby);
