@@ -1,5 +1,9 @@
 # 변경 기록
 
+## 0.1.0-tauri-preview.10
+
+- **New** · BOOT와 PWR을 함께 누르면 USB 데이터 연결 시 PC 설정, 그 외에는 휴대폰 QR 설정을 엽니다. 휴대폰에서 시각과 Wi-Fi, 서버를 설정할 수 있습니다.
+
 ## 0.1.0-tauri-preview.9
 
 - **Fix** · Windows USB 기기 관리에 감지된 COM 포트 선택 목록을 표시합니다.
