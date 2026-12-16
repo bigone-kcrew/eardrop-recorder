@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -15,22 +15,36 @@ function Server({ name }: { name: string }) {
 }
 
 export function DeviceManagement() {
+  const windows = navigator.userAgent.includes("Windows");
   const [port, setPort] = useState("");
   const [ports, setPorts] = useState<string[]>([]);
-  async function loadPorts() {
-    if (!navigator.userAgent.includes("Windows")) return;
-    try { setPorts((await invoke<{ ports: string[] }>("firmware_devices")).ports); }
-    catch { setPorts([]); }
-  }
-  useEffect(() => { void loadPorts(); }, []);
+  const [loadingPorts, setLoadingPorts] = useState(false);
   const [mode, setMode] = useState("");
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
+  const loadPorts = useCallback(async () => {
+    if (!windows || !isTauri()) return;
+    setLoadingPorts(true);
+    setMessage("");
+    try {
+      const { ports: detected } = await invoke<{ ports: string[] }>("firmware_devices");
+      setPorts(detected);
+      setPort((current) => detected.includes(current) ? current : detected.length === 1 ? detected[0] : "");
+    } catch {
+      setPorts([]);
+      setPort("");
+      setMessage("USB 포트 목록을 읽지 못했습니다. 녹음기를 연결하고 다시 새로고침하세요.");
+    } finally {
+      setLoadingPorts(false);
+    }
+  }, [windows]);
+  useEffect(() => { void loadPorts(); }, [loadPorts]);
   return <Card><CardHeader><CardTitle>USB 기기 관리</CardTitle>
     <CardDescription>정상 부팅 후 USB를 연결하세요. BOOT와 PWR을 함께 2~3초 누른 뒤 놓고, 녹음기에 설정 모드가 보이면 적용하세요.</CardDescription>
   </CardHeader><CardContent>
     <form className="space-y-4" onSubmit={async (event) => {
       event.preventDefault();
+      if (!port.trim() || loadingPorts || running) return;
       const form = event.currentTarget;
       const data = new FormData(form);
       const field = (name: string) => String(data.get(name) || "");
@@ -61,14 +75,21 @@ export function DeviceManagement() {
       finally { setRunning(false); }
     }}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="grid gap-1 text-sm">USB 포트<input required value={port} onChange={(event) => setPort(event.target.value)} placeholder="COM3 또는 /dev/ttyACM0" list="device-ports" />
-          <datalist id="device-ports">{ports.map((name) => <option key={name} value={name} />)}</datalist>
-        </label>
+        {windows ? <div className="flex flex-wrap items-end gap-2">
+          <label className="grid gap-1 text-sm">COM 포트
+            <select required value={port} onChange={(event) => setPort(event.target.value)} disabled={running || loadingPorts}>
+              <option value="">{loadingPorts ? "포트 확인 중…" : ports.length ? "포트 선택" : "감지된 포트 없음"}</option>
+              {ports.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </label>
+          <Button type="button" variant="outline" disabled={running || loadingPorts} onClick={() => void loadPorts()}>포트 새로고침</Button>
+        </div> : <label className="grid gap-1 text-sm">USB 포트
+          <input required value={port} onChange={(event) => setPort(event.target.value)} placeholder="/dev/ttyACM0" disabled={running} />
+        </label>}
         <label className="grid gap-1 text-sm">서버 모드<select value={mode} onChange={(event) => setMode(event.target.value)}>
           <option value="">기존 설정 유지</option><option value="single">단일 서버</option><option value="dual">두 서버</option>
         </select></label>
       </div>
-      {navigator.userAgent.includes("Windows") && <Button type="button" variant="outline" size="sm" onClick={() => void loadPorts()}>포트 새로고침</Button>}
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="sync" defaultChecked /> PC 시각으로 동기화 (한국 표준시)</label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">Wi-Fi SSID<input name="ssid" autoComplete="off" /></label>
@@ -84,7 +105,7 @@ export function DeviceManagement() {
           <label className="grid gap-1 text-sm">자동 음량 조절<select name="agc"><option value="">기존 설정 유지</option><option value="on">켜기</option><option value="off">끄기</option></select></label>
         </div>
       </details>
-      <Button type="submit" disabled={running}>{running ? "적용 중…" : "녹음기에 적용"}</Button>
+      <Button type="submit" disabled={running || loadingPorts || !port.trim()}>{running ? "적용 중…" : "녹음기에 적용"}</Button>
       {message && <p role="status" className="break-words text-sm">{message}</p>}
     </form>
   </CardContent></Card>;

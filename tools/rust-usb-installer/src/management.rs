@@ -35,21 +35,35 @@ $port.ReadTimeout=500
 $port.WriteTimeout=2500
 $port.DtrEnable=$false
 $port.RtsEnable=$false
-try {
-  try { $port.Open() } catch { exit 10 }
-  try {
-    $port.DiscardInBuffer()
-    $port.Write("`n" + [Console]::ReadLine() + "`n")
-  } catch { exit 11 }
-  $limit=[DateTime]::UtcNow.AddSeconds(7)
+$script:rebooted = $false
+function Read-Reply([uint32]$id, [int]$seconds) {
+  $limit=[DateTime]::UtcNow.AddSeconds($seconds)
   while ([DateTime]::UtcNow -lt $limit) {
     try { $line=$port.ReadLine() } catch [TimeoutException] { continue }
+    if ($line -match 'ESP-ROM:|Calling app_main\(|Recorder ready') { $script:rebooted = $true }
     if ($line.StartsWith('EAR1 ')) {
       $reply=$line.Substring(5)
       try { $parsed = $reply | ConvertFrom-Json } catch { continue }
-      if ($parsed.id -eq [uint32]$env:EARDROP_SETUP_ID) { [Console]::WriteLine($reply); exit 0 }
+      if ($parsed.id -eq $id) { return $reply }
     }
   }
+}
+try {
+  try { $port.Open() } catch { exit 10 }
+  $id = [uint32]$env:EARDROP_SETUP_ID
+  $probeId = $id + 1
+  $frame = [Console]::ReadLine()
+  try { $port.Write("`nEAR1 {""id"":$probeId}`n") } catch { exit 11 }
+  $probe = Read-Reply $probeId 4
+  if (-not $probe -or -not ($probe | ConvertFrom-Json).ok) {
+    if ($script:rebooted) { exit 14 }
+    exit 13
+  }
+  try {
+    $port.Write("`n" + $frame + "`n")
+  } catch { exit 11 }
+  $reply = Read-Reply $id 7
+  if ($reply) { [Console]::WriteLine($reply); exit 0 }
   exit 12
 } finally { $port.Dispose() }
 "#;
@@ -62,8 +76,10 @@ try {
     let output = child.wait_with_output().map_err(|_| "USB 설정을 마치지 못했습니다.")?;
     match output.status.code() {
         Some(10) => return Err(format!("{port} 포트를 열지 못했습니다. ESPHome Web이나 시리얼 모니터를 끄고, 녹음기를 뽑았다 연결해 포트 번호를 확인하세요.")),
-        Some(11) => return Err(format!("{port} 포트는 열렸지만 기기로 설정을 보내지 못했습니다.")),
-        Some(12) => return Err(no_reply()),
+        Some(11) => return Err(format!("{port} 포트에 데이터를 쓰지 못했습니다.")),
+        Some(12) => return Err("설정 모드 응답은 받았지만 저장 결과를 확인하지 못했습니다.".into()),
+        Some(13) => return Err(format!("{port} 포트는 열렸지만 설정 모드 응답이 없어 설정을 보내지 않았습니다. 녹음기에 ‘설정 모드’가 표시되는지 확인하세요.")),
+        Some(14) => return Err("USB 연결 중 녹음기가 다시 시작됐습니다. 대기 화면이 뜨면 설정 모드에 다시 들어가세요.".into()),
         Some(0) if sent.is_ok() && !output.stdout.is_empty() => {}
         _ => return Err("Windows USB 통신을 시작하지 못했습니다.".into()),
     }
@@ -104,6 +120,7 @@ fn exchange(_: &str, _: &str, _: u32) -> Result<String, String> {
     Err("USB 기기 관리는 Windows와 Linux에서 지원합니다.".into())
 }
 
+#[cfg(target_os = "linux")]
 fn no_reply() -> String {
     "USB 포트를 열고 설정을 보냈으나 기기 응답을 받지 못했습니다. 녹음기 화면에 “설정 모드”가 표시되는지 확인하고 60초 안에 적용하세요.".into()
 }

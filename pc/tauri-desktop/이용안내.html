@@ -20,7 +20,7 @@
 <figure><img src="guide-images/wifi.png" alt="기기 연결 탭의 Wi-Fi 녹음 수신 안내"><figcaption>기기 연결 화면 예시</figcaption></figure></section>
 <section><h2>USB로 녹음기 설정</h2><ol>
 <li>펌웨어 설치가 끝난 녹음기를 정상 부팅하고 USB를 연결합니다. BOOT와 PWR을 함께 2~3초 누른 뒤 둘 다 놓습니다.</li>
-<li><strong>기기 연결 → USB 기기 관리</strong>에서 COM 포트를 지정하고 시각, Wi-Fi 또는 서버 모드를 설정한 뒤 <strong>녹음기에 적용</strong>을 누릅니다.</li>
+<li><strong>기기 연결 → USB 기기 관리</strong>에서 감지된 COM 포트를 선택하고 시각, Wi-Fi 또는 서버 모드를 설정한 뒤 <strong>녹음기에 적용</strong>을 누릅니다.</li>
 <li>설정을 저장하면 녹음기가 다시 시작합니다. 시각만 맞추면 바로 대기 화면으로 돌아갑니다.</li>
 </ol><p>CLI는 <code>지원/pc/eardrop-device.exe configure COM3 --sync-time</code>처럼 실행합니다. 포트 번호는 연결한 기기에 맞춰 바꾸세요.</p></section>
 <section><h2>USB 펌웨어 백업과 설치</h2><p>기기를 끄고 <strong>FAT32 microSD를 넣습니다.</strong> 기존 카드를 쓰려면 녹음과 설정을 먼저 PC에 복사하세요. <strong>BOOT 버튼을 누른 채 USB를 연결</strong>하고 버튼을 놓습니다. PC 앱의 <strong>기기 연결 → USB 펌웨어 백업과 설치</strong>를 펼치고 포트를 새로고침하여 COM 포트를 선택하세요. <strong>백업</strong>은 기존 플래시를 파일로 저장하고 검증합니다. <strong>설치</strong>는 선택한 이미지를 쓰고 검증합니다. 상태 영역에서 백업 완료 또는 설치 완료를 확인하세요. 기기 USB 설치와 복구는 실기기 확인이 남아 있습니다.</p>
