@@ -93,7 +93,9 @@ fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
             Diarization::None
         },
         stt_device: job.stt_device.parse::<Device>().map_err(|_| "전사 장치를 확인하세요.")?,
-        diar_device: job.diar_device.parse::<Device>().map_err(|_| "화자 구분 장치를 확인하세요.")?,
+        diar_device: if matches!(mode, Mode::Meeting) && job.diarization == "nemotron" {
+            job.diar_device.parse::<Device>().map_err(|_| "화자 구분 장치를 확인하세요.")?
+        } else { Device::Cpu },
         engines: engine_directory().map_err(|e| e.to_string())?,
         title, start_iso, duration_s, markers,
     };
@@ -173,18 +175,50 @@ async fn summarize_result(app: tauri::AppHandle, destination: String) -> Result<
 }
 
 #[tauri::command]
-fn install_model(state: State<'_, Mutex<Desktop>>, id: String) -> Result<(), String> {
-    let model = match id.as_str() {
-        "nemotron" => Model::NemotronDiarizationQ8,
-        "sherpa" => Model::SherpaSegmentation,
-        _ => SpeechModel::from_id(&id).ok_or("모델을 선택하세요.")?.model(),
-    };
+fn install_model(state: State<'_, Mutex<Desktop>>, ids: Vec<String>) -> Result<(), String> {
+    if !(1..=2).contains(&ids.len()) { return Err("설치할 모델을 선택하세요.".into()); }
+    let models = ids.iter().map(|id| selected_model(id)).collect::<Result<Vec<_>, _>>()?;
     let mut desktop = state.lock().map_err(|e| e.to_string())?;
-    if desktop.download.start(model, default_root().map_err(|e| e.to_string())?.join("models")) {
+    if desktop.download.start_many(models, default_root().map_err(|e| e.to_string())?.join("models")) {
         Ok(())
     } else {
         Err("모델 다운로드를 시작하지 못했습니다.".into())
     }
+}
+
+fn selected_model(id: &str) -> Result<Model, String> {
+    match id {
+        "nemotron" => Ok(Model::NemotronDiarizationQ8),
+        "sherpa" => Ok(Model::SherpaSegmentation),
+        _ => SpeechModel::from_id(id).map(SpeechModel::model).ok_or_else(|| "모델을 선택하세요.".into()),
+    }
+}
+
+#[tauri::command]
+fn model_files(ids: Vec<String>) -> Result<Vec<bool>, String> {
+    let directory = default_root().map_err(|e| e.to_string())?.join("models");
+    ids.iter().map(|id| {
+        let model = selected_model(id)?;
+        Ok(model.cached_size_matches(&directory)
+            && (id != "sherpa" || Model::SherpaEmbedding.cached_size_matches(&directory)))
+    }).collect()
+}
+
+#[tauri::command]
+fn open_help(page: &str) -> Result<(), String> {
+    let url = match page {
+        "repository" => "https://github.com/bigone-kcrew/eardrop-recorder",
+        "releases" => "https://github.com/bigone-kcrew/eardrop-recorder/releases",
+        "engines" => "https://github.com/bigone-kcrew/eardrop-recorder/blob/tauri-desktop-preview/pc/rust-native-ui/LOCAL-TRANSCRIPTION.md#엔진-준비",
+        _ => return Err("열 수 없는 안내입니다.".into()),
+    };
+    #[cfg(windows)]
+    let process = std::process::Command::new("explorer.exe").arg(url).spawn();
+    #[cfg(target_os = "macos")]
+    let process = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    let process = std::process::Command::new("xdg-open").arg(url).spawn();
+    process.map(|_| ()).map_err(|_| "기본 브라우저를 열 수 없습니다.".into())
 }
 
 #[tauri::command]
@@ -229,8 +263,10 @@ fn processing_settings() -> Result<ProcessingSettings, String> {
     let saved = store.has_saved();
     let settings = store.data;
     Ok(ProcessingSettings {
-        model: SpeechModel::from_id(&settings.stt_model).ok_or("전사 모델 설정을 확인하세요.")?.id().into(),
-        diarization: settings.meeting_diar,
+        model: if !saved { SpeechModel::CohereNano.id().into() } else {
+            SpeechModel::from_id(&settings.stt_model).ok_or("전사 모델 설정을 확인하세요.")?.id().into()
+        },
+        diarization: if !saved { "nemotron".into() } else { settings.meeting_diar },
         stt_device: if !saved { "auto".into() } else { settings.stt_device },
         diar_device: if !saved { "auto".into() } else { settings.diar_device },
     })
@@ -313,10 +349,10 @@ fn main() {
     };
     #[cfg(windows)]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, cancel, save_result, detect_hardware, configure_device, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
+            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, cancel, save_result, detect_hardware, configure_device, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
+            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
     builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");
 }

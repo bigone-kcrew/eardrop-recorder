@@ -69,7 +69,7 @@ py -m esptool --chip esp32s3 --port COM4 verify_flash 0x0 before-rust.bin
 
 펌웨어를 설치한 뒤 FAT32 카드가 들어 있는 상태로 일반 부팅합니다. USB를 연결한 뒤 BOOT와 PWR을 함께 2~3초 누르고 둘 다 놓습니다. 기기에 **설정 모드**가 표시되면 60초 이내에 설정을 보냅니다. **USB 설정 실패**가 표시되면 시리얼 로그에서 `USB management driver unavailable` 줄을 확인합니다. 시리얼 모니터가 열려 있다면 포트를 닫습니다.
 
-Windows 앱에서는 **기기 연결 → USB 기기 관리**를 엽니다. CLI에서는 아래처럼 실행합니다. Linux는 USB 직렬 포트 접근 권한과 `stty`가 필요합니다.
+Windows 앱에서는 **기기 연결 → USB 기기 관리**를 엽니다. 대기 화면에서 앱의 **녹음기에 적용**을 누르면 기기에 **PC 설정**이 뜹니다. 30초 안에 BOOT로 승인하거나 PWR로 취소합니다. CLI에서는 아래처럼 실행합니다. Linux는 USB 직렬 포트 접근 권한과 `stty`가 필요합니다.
 
 ```text
 eardrop-device configure COM3 --sync-time

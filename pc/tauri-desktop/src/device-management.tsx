@@ -40,7 +40,7 @@ export function DeviceManagement() {
   }, [windows]);
   useEffect(() => { void loadPorts(); }, [loadPorts]);
   return <Card><CardHeader><CardTitle>USB 기기 관리</CardTitle>
-    <CardDescription>정상 부팅 후 USB를 연결하세요. BOOT와 PWR을 함께 2~3초 누른 뒤 놓고, 녹음기에 설정 모드가 보이면 적용하세요.</CardDescription>
+    <CardDescription>대기 중인 녹음기를 USB로 연결하고 적용을 누르세요. 녹음기에 ‘PC 설정’이 뜨면 BOOT를 눌러 승인하세요.</CardDescription>
   </CardHeader><CardContent>
     <form className="space-y-4" onSubmit={async (event) => {
       event.preventDefault();
@@ -62,7 +62,7 @@ export function DeviceManagement() {
         settings[name] = target;
       }
       setRunning(true);
-      setMessage("");
+      setMessage(windows ? "녹음기에 PC 설정 요청이 뜨면 BOOT를 눌러 승인하세요." : "녹음기의 USB 설정 응답을 기다리는 중입니다.");
       try {
         const restart = await invoke<boolean>("configure_device", {
           port: port.trim(), synchronize: data.has("sync"),
@@ -106,6 +106,10 @@ export function DeviceManagement() {
         </div>
       </details>
       <Button type="submit" disabled={running || loadingPorts || !port.trim()}>{running ? "적용 중…" : "녹음기에 적용"}</Button>
+      <details className="text-sm">
+        <summary className="cursor-pointer font-medium">? 두 버튼으로 직접 열기</summary>
+        <p className="mt-2 text-muted-foreground">BOOT와 PWR을 함께 2~3초 누른 뒤 놓으세요. USB 설정 화면이 뜨면 60초 안에 적용하세요.</p>
+      </details>
       {message && <p role="status" className="break-words text-sm">{message}</p>}
     </form>
   </CardContent></Card>;

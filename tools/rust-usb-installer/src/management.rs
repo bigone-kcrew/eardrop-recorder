@@ -53,8 +53,21 @@ try {
   $id = [uint32]$env:EARDROP_SETUP_ID
   $probeId = $id + 1
   $frame = [Console]::ReadLine()
-  try { $port.Write("`nEAR1 {""id"":$probeId}`n") } catch { exit 11 }
+  try { $port.Write("`nEAR1 {""id"":$probeId,""open"":true}`n") } catch { exit 11 }
   $probe = Read-Reply $probeId 4
+  if (-not $probe -and -not $script:rebooted) {
+    # Older firmware accepts the original readiness probe during manual setup.
+    try { $port.Write("`nEAR1 {""id"":$probeId}`n") } catch { exit 11 }
+    $probe = Read-Reply $probeId 3
+  }
+  if ($probe -and ($probe | ConvertFrom-Json).approval) {
+    $until = [DateTime]::UtcNow.AddSeconds(30)
+    do {
+      try { $port.Write("`nEAR1 {""id"":$probeId}`n") } catch { exit 11 }
+      $probe = Read-Reply $probeId 1
+    } while (-not $probe -and [DateTime]::UtcNow -lt $until -and -not $script:rebooted)
+    if (-not $probe -and -not $script:rebooted) { exit 15 }
+  }
   if (-not $probe -or -not ($probe | ConvertFrom-Json).ok) {
     if ($script:rebooted) { exit 14 }
     exit 13
@@ -80,6 +93,7 @@ try {
         Some(12) => return Err("설정 모드 응답은 받았지만 저장 결과를 확인하지 못했습니다.".into()),
         Some(13) => return Err(format!("{port} 포트는 열렸지만 설정 모드 응답이 없어 설정을 보내지 않았습니다. 녹음기에 ‘설정 모드’가 표시되는지 확인하세요.")),
         Some(14) => return Err("USB 연결 중 녹음기가 다시 시작됐습니다. 대기 화면이 뜨면 설정 모드에 다시 들어가세요.".into()),
+        Some(15) => return Err("녹음기에서 BOOT 승인 응답을 받지 못했습니다. 다시 적용하고 30초 안에 BOOT를 누르세요.".into()),
         Some(0) if sent.is_ok() && !output.stdout.is_empty() => {}
         _ => return Err("Windows USB 통신을 시작하지 못했습니다.".into()),
     }

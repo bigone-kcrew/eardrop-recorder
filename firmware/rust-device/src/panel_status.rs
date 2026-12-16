@@ -60,6 +60,7 @@ pub enum View {
     Standby(Standby),
     UsbSetup,
     UsbSetupFailed,
+    UsbSetupApproval,
     PhoneSetup { ssid: String, password: String },
     PhoneSetupFailed,
     List { rows: Vec<ListEntry>, page: usize, pages: usize },
@@ -139,6 +140,7 @@ pub fn render(frame: &mut Frame4, view: &View, dual: bool, sample_rate: u32) {
         }
         View::UsbSetup => screen::draw_error(frame, "설정 모드", "USB 설정", screen::ErrorIcon::Warning),
         View::UsbSetupFailed => screen::draw_error(frame, "USB 설정 실패", "기기 확인", screen::ErrorIcon::Warning),
+        View::UsbSetupApproval => screen::draw_error(frame, "PC 설정", "BOOT 확인\nPWR 정지", screen::ErrorIcon::Warning),
         View::PhoneSetup { ssid, password } => {
             let _ = screen::draw_setup_wifi(frame, ssid, password, "192.168.4.1");
         }

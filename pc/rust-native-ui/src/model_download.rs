@@ -38,10 +38,15 @@ impl Default for Manager {
 }
 impl Manager {
     pub fn start(&mut self, model: Model, dir: PathBuf) -> bool {
+        self.start_many(vec![model], dir)
+    }
+    pub fn start_many(&mut self, models: Vec<Model>, dir: PathBuf) -> bool {
         self.start_with(move |cancel| {
-            download(model, &dir, cancel)?;
-            if matches!(model, Model::SherpaSegmentation) {
-                download(Model::SherpaEmbedding, &dir, cancel)?;
+            for model in models {
+                download(model, &dir, cancel)?;
+                if matches!(model, Model::SherpaSegmentation) {
+                    download(Model::SherpaEmbedding, &dir, cancel)?;
+                }
             }
             Ok(())
         })

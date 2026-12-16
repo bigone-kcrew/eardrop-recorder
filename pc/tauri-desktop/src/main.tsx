@@ -35,14 +35,21 @@ const labels: Record<string, string> = {
 };
 const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
+function SectionHelp({ label, children }: { label: string; children: React.ReactNode }) {
+  return <details className="rounded-lg border bg-card px-3 py-2 text-sm">
+    <summary className="cursor-pointer font-medium">? {label}</summary>
+    <p className="mt-2 text-muted-foreground">{children}</p>
+  </details>;
+}
+
 function App() {
   const [tab, setTab] = useState("inbox");
   const [folders, setFolders] = useState<Folders>();
   const [inbox, setInbox] = useState<string>();
   const [rows, setRows] = useState<Recording[]>([]);
-  const [model, setModel] = useState<ModelId>("whisper-tiny");
+  const [model, setModel] = useState<ModelId>("cohere-nano");
   const [mode, setMode] = useState("memo");
-  const [diarization, setDiarization] = useState("none");
+  const [diarization, setDiarization] = useState("nemotron");
   const [sttDevice, setSttDevice] = useState("auto");
   const [diarDevice, setDiarDevice] = useState("auto");
   const [hardware, setHardware] = useState<Hardware>();
@@ -71,6 +78,11 @@ function App() {
   const [processingNotice, setProcessingNotice] = useState("");
   const [starting, setStarting] = useState(false);
   const [summarizing, setSummarizing] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [downloadLabel, setDownloadLabel] = useState("");
+  const [modelFiles, setModelFiles] = useState<{ model: string; diar: string; files: boolean[] }>();
+  const diarId = diarization === "sherpa-3dspeaker" ? "sherpa" : diarization;
+  const selectedFiles = modelFiles?.model === model && modelFiles.diar === diarId ? modelFiles.files : undefined;
   const active = starting || ["queued", "transcribing", "diarizing", "rendering"].includes(worker.stage);
   const downloading = ["running", "cancelling"].includes(worker.download);
 
@@ -80,6 +92,28 @@ function App() {
       if (!isTauri()) throw new Error("이어들어 데스크톱 앱에서 사용할 수 있습니다.");
       await callback();
     } catch (error) { setNotice(String(error).replace(/^Error: /, "")); }
+  }
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let current = true;
+    const ids = diarId === "none" ? [model] : [model, diarId];
+    void invoke<boolean[]>("model_files", { ids }).then((files) => {
+      if (current) setModelFiles({ model, diar: diarId, files });
+    }).catch(() => { if (current) setModelFiles(undefined); });
+    return () => { current = false; };
+  }, [model, diarId, worker.download]);
+
+  function installModels(ids: string[], names: string[]) {
+    void action(async () => {
+      setInstalling(true);
+      setProcessingNotice("");
+      try {
+        await invoke("install_model", { ids });
+        setDownloadLabel(names.join(" + "));
+        setWorker((previous) => ({ ...previous, download: "running" }));
+      } finally { setInstalling(false); }
+    });
   }
 
   useEffect(() => {
@@ -169,8 +203,17 @@ function App() {
       ? await open({ title: "전사할 녹음 선택", filters: [{ name: "음성 파일", extensions: ["wav", "m4a"] }] })
       : undefined;
     if (receivedIndex === undefined && typeof audio !== "string") return;
-    if (hardware && activeDevice(sttDevice, sttOptions, recommendedStt) === "cpu" && !sttCpuAvailable) {
-      throw new Error("선택한 전사 모델에 필요한 실행 엔진을 준비한 뒤 사양을 다시 확인하세요.");
+    const meeting = receivedIndex === undefined ? mode === "meeting" : rows[receivedIndex]?.mode === "meeting";
+    if (selectedFiles?.[0] === false || (meeting && diarId !== "none" && selectedFiles?.[1] === false)) {
+      setTab("settings");
+      throw new Error("선택한 모델을 설치한 뒤 다시 전사하세요.");
+    }
+    if (hardware && (
+      (activeDevice(sttDevice, sttOptions, recommendedStt) === "cpu" && !sttCpuAvailable) ||
+      (meeting && activeDevice(diarDevice, diarOptions, recommendedDiar) === "cpu" && !diarCpuAvailable)
+    )) {
+      setTab("settings");
+      throw new Error("선택한 모델의 실행 엔진을 준비한 뒤 사양을 다시 확인하세요.");
     }
     setStarting(true);
     try {
@@ -199,12 +242,17 @@ function App() {
           <TabsTrigger value="device">기기 연결</TabsTrigger>
           <TabsTrigger value="settings">설정</TabsTrigger>
         </TabsList>
+        <div className="ml-auto flex gap-2">
+          <Button variant="ghost" size="sm" onClick={() => void action(() => invoke("open_help", { page: "repository" }))}>GitHub</Button>
+          <Button variant="ghost" size="sm" onClick={() => void action(() => invoke("open_help", { page: "releases" }))}>릴리즈</Button>
+        </div>
       </div>
     </header>
     <main className="mx-auto w-full max-w-6xl space-y-4 px-5 py-6">
       <div role="status" aria-live="polite">{notice || worker.error ? <p className="rounded-lg border bg-card p-3 text-sm">{notice || worker.error}</p> : null}</div>
       <TabsContent value="inbox" className="space-y-4">
         <h1 className="text-xl font-bold">녹음</h1>
+        <SectionHelp label="처음 사용하나요?">PC에 저장된 WAV·M4A를 바로 전사하거나, 기기 연결 탭에서 녹음기를 설정해 Wi-Fi로 녹음을 받으세요.</SectionHelp>
         <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
           <Card>
             <CardHeader><CardTitle>파일 전사</CardTitle><CardDescription>PC에 있는 WAV·M4A 파일을 글로 옮깁니다.</CardDescription></CardHeader>
@@ -214,6 +262,7 @@ function App() {
               <Button onClick={() => void start()} disabled={active || downloading}>파일 전사</Button>
 
               <Button variant="outline" onClick={() => void action(() => invoke("cancel", { download: false }))} disabled={!active}>취소</Button>
+              {!inbox && <Button variant="outline" onClick={() => setTab("device")}>녹음기 연결</Button>}
               </div>
             </CardContent>
           </Card>
@@ -221,6 +270,8 @@ function App() {
             <CardHeader><CardTitle>처리 상태</CardTitle><CardDescription aria-live="polite">{labels[worker.stage]}</CardDescription></CardHeader>
             <CardContent className="space-y-2"><Badge variant="secondary">{models[model]}</Badge>
               <p className="text-sm text-muted-foreground">회의 화자 구분 · {diarLabels[diarization]}</p>
+              {(selectedFiles?.[0] === false || (hardware && !sttCpuAvailable && !sttOptions.length)) &&
+                <Button variant="outline" size="sm" onClick={() => setTab("settings")}>전사 준비</Button>}
             </CardContent>
           </Card>
         </div>
@@ -244,6 +295,7 @@ function App() {
       </TabsContent>
       <TabsContent value="results" className="space-y-4">
         <h1 className="text-xl font-bold">결과</h1>
+        <SectionHelp label="결과 저장 방법">공유용은 HTML, 문서 편집용은 Markdown, 표 작업은 CSV를 선택하세요. AI 요약을 사용하려면 설정에서 요약 서버를 연결하세요.</SectionHelp>
         <Card><CardHeader><CardTitle>{result?.title || "전사 결과"}</CardTitle>
           <CardDescription>{result ? `발언 ${result.utterances.length}개` : "녹음을 전사하면 여기에 표시됩니다."}</CardDescription></CardHeader>
           {result && <CardContent className="space-y-3">
@@ -273,6 +325,7 @@ function App() {
       </TabsContent>
       <TabsContent value="device" className="space-y-4">
         <h1 className="text-xl font-bold">기기 연결</h1>
+        <SectionHelp label="녹음기 연결 방법">펌웨어 설치는 아래 USB 펌웨어 메뉴를 사용하세요. 설치한 뒤에는 USB로 설정하거나, USB를 분리하고 두 버튼을 함께 눌러 휴대폰에서 QR로 설정할 수 있습니다.</SectionHelp>
         <DeviceManagement />
         <Card>
           <CardHeader><CardTitle>Wi-Fi 녹음 수신</CardTitle>
@@ -285,7 +338,7 @@ function App() {
               <ol className="mt-2 list-decimal space-y-1 pl-5">
                 <li>PC와 녹음기를 같은 로컬 네트워크에 연결합니다.</li>
                 <li>ZIP의 지원 폴더에 있는 수신기 연결 안내에 따라 수신기를 실행하고 기기용 토큰과 인증서 지문을 발급합니다.</li>
-                <li>SD 카드의 config.json에 Wi-Fi와 수신 서버 정보를 넣습니다.</li>
+                <li>USB 기기 관리 또는 휴대폰 QR 설정에서 Wi-Fi와 수신 서버 정보를 입력합니다.</li>
                 <li>시험 녹음을 보낸 뒤 아래 버튼으로 실제 수신 폴더를 엽니다.</li>
               </ol>
             </details>
@@ -300,18 +353,23 @@ function App() {
       </TabsContent>
       <TabsContent value="settings" className="space-y-4">
         <h1 className="text-xl font-bold">설정</h1>
-        <SummarySettings />
-        <FolderSettings folders={folders} onChange={(value) => {
-          setFolders(value);
-          setInbox(undefined);
-          setRows([]);
-        }} />
+        <SectionHelp label="전사와 화자 구분 준비">음성 메모와 강연은 전사 모델만 사용합니다. 회의는 화자 구분 모델을 추가로 사용할 수 있습니다.</SectionHelp>
         <Card><CardHeader><CardTitle>전사와 회의 화자 구분</CardTitle><CardDescription>화자 구분은 회의에 적용됩니다.</CardDescription></CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">전사 모델<select value={model} onChange={(e) => setModel(e.target.value as ModelId)}>{Object.entries(models).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
-              <label className="grid gap-1 text-sm">회의 화자 구분<select value={diarization} onChange={(e) => setDiarization(e.target.value)}><option value="none">사용 안 함</option><option value="nemotron">Nemotron</option><option value="sherpa-3dspeaker">sherpa-onnx + 3D-Speaker</option></select></label>
+              <label className="grid gap-1 text-sm">전사 모델<select value={model} onChange={(e) => setModel(e.target.value as ModelId)}>{Object.entries(models).map(([id, name]) => <option key={id} value={id}>{name}{id === "cohere-nano" ? " · 권장" : ""}</option>)}</select>
+                {selectedFiles && <span className="text-muted-foreground">{selectedFiles[0] ? "모델 파일 있음" : "모델 파일 설치 필요"}</span>}
+              </label>
+              <label className="grid gap-1 text-sm">회의 화자 구분<select value={diarization} onChange={(e) => setDiarization(e.target.value)}><option value="none">사용 안 함</option><option value="nemotron">Nemotron · 권장</option><option value="sherpa-3dspeaker">sherpa-onnx + 3D-Speaker</option></select>
+                {selectedFiles && diarId !== "none" && <span className="text-muted-foreground">{selectedFiles[1] ? "모델 파일 있음" : "모델 파일 설치 필요"}</span>}
+              </label>
             </div>
+            {hardware && ((!sttCpuAvailable && !sttOptions.length) || (!diarCpuAvailable && !diarOptions.length)) &&
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <p>{!sttCpuAvailable && !sttOptions.length ? "Cohere 전사에는 CrispASR 엔진이 필요합니다. " : ""}
+                  {!diarCpuAvailable && !diarOptions.length ? "Nemotron에는 NeMo-Speech.cpp 엔진이 필요합니다." : ""}</p>
+                <Button variant="outline" size="sm" onClick={() => void action(() => invoke("open_help", { page: "engines" }))}>엔진 설치 안내</Button>
+              </div>}
             <details className="rounded-lg border p-3">
               <summary className="cursor-pointer text-sm font-medium">고급 · 처리 장치</summary>
               <div className="my-2 flex flex-wrap items-center gap-2 text-sm">
@@ -337,14 +395,23 @@ function App() {
             </details>
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={() => void saveProcessing()}>처리 기본값 저장</Button>
-              <Button variant="outline" disabled={downloading || active} onClick={() => void action(() => invoke("install_model", { id: model }))}>전사 모델 설치</Button>
-              <Button variant="outline" disabled={downloading || active || diarization === "none"} onClick={() => void action(() => invoke("install_model", { id: diarization === "sherpa-3dspeaker" ? "sherpa" : diarization }))}>화자 구분 모델 설치</Button>
+              <Button variant="outline" disabled={installing || downloading || active} onClick={() => installModels([model], [models[model]])}>{models[model]} 설치</Button>
+              {diarId !== "none" && <>
+                <Button variant="outline" disabled={installing || downloading || active} onClick={() => installModels([diarId], [diarLabels[diarization]])}>{diarLabels[diarization]} 설치</Button>
+                <Button variant="outline" disabled={installing || downloading || active} onClick={() => installModels([model, diarId], [models[model], diarLabels[diarization]])}>선택한 모델 둘 다 설치</Button>
+              </>}
               {downloading && <Button variant="outline" onClick={() => void action(() => invoke("cancel", { download: true }))}>다운로드 취소</Button>}
               {processingNotice && <p role="status" className="basis-full text-sm">{processingNotice}</p>}
-              {worker.download !== "idle" && <span className="text-sm text-muted-foreground" role="status">{labels[worker.download]}</span>}
+              {worker.download !== "idle" && <span className="basis-full text-sm text-muted-foreground" role="status">{downloadLabel && `${downloadLabel} · `}{labels[worker.download]}</span>}
             </div>
           </CardContent>
         </Card>
+        <FolderSettings folders={folders} onChange={(value) => {
+          setFolders(value);
+          setInbox(undefined);
+          setRows([]);
+        }} />
+        <SummarySettings />
       </TabsContent>
     </main>
   </Tabs>;

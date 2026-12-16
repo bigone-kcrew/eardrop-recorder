@@ -24,37 +24,27 @@ struct Request {
     time: Option<u64>,
     #[serde(default)]
     settings: Option<Value>,
+    #[serde(default)]
+    open: bool,
+}
+
+pub fn clear_input(usb: &mut UsbSerialDriver<'_>) {
+    let mut stale = [0; 256];
+    for _ in 0..8 {
+        if usb.read(&mut stale, 0).unwrap_or_default() == 0 { break; }
+    }
 }
 
 impl Setup {
-    pub fn poll(&mut self, usb: &mut UsbSerialDriver<'_>, bus: &mut I2cDriver<'_>, root: &Path) -> ResultAction {
+    fn read_request(&mut self, usb: &mut UsbSerialDriver<'_>) -> Option<Request> {
         let mut buffer = [0; 256];
         let size = usb.read(&mut buffer, 0).unwrap_or_default().min(buffer.len());
         for &byte in &buffer[..size] {
             if byte == b'\n' {
                 let frame = std::mem::take(&mut self.input);
-                let discarded = std::mem::take(&mut self.discard);
-                if discarded { continue; }
+                if std::mem::take(&mut self.discard) { continue; }
                 let Some(payload) = frame.strip_prefix(PREFIX) else { continue; };
-                let Ok(request) = serde_json::from_slice::<Request>(payload) else { continue; };
-                let result = apply(request.time, request.settings.as_ref(), bus, root);
-                let restart = result.is_ok() && request.settings.is_some();
-                let response = match result {
-                    Ok(()) => json!({"id":request.id,"ok":true,"restart":restart}),
-                    Err(error) => json!({"id":request.id,"ok":false,"error":error}),
-                };
-                let reply = format!("\nEAR1 {response}\n");
-                let sent = usb.write(reply.as_bytes(), TickType::new_millis(150).ticks()).unwrap_or_default();
-                if restart && sent == reply.len() {
-                    // write() queues the bytes. Wait for USB to send them before the runtime resets.
-                    let flushed = unsafe {
-                        esp_idf_svc::sys::usb_serial_jtag_wait_tx_done(TickType::new_millis(500).ticks())
-                    };
-                    if flushed == esp_idf_svc::sys::ESP_OK {
-                        return ResultAction::Restart;
-                    }
-                }
-                if response["ok"] == true && request.time.is_some() { return ResultAction::ClockSet; }
+                if let Ok(request) = serde_json::from_slice(payload) { return Some(request); }
             } else if !self.discard {
                 if self.input.len() == LIMIT {
                     self.input.clear();
@@ -64,8 +54,43 @@ impl Setup {
                 }
             }
         }
+        None
+    }
+
+    pub fn poll_open(&mut self, usb: &mut UsbSerialDriver<'_>) -> bool {
+        let Some(request) = self.read_request(usb) else { return false; };
+        if !request.open || request.time.is_some() || request.settings.is_some() { return false; }
+        write_reply(usb, &json!({"id":request.id,"ok":false,"approval":true}));
+        true
+    }
+
+    pub fn poll(&mut self, usb: &mut UsbSerialDriver<'_>, bus: &mut I2cDriver<'_>, root: &Path) -> ResultAction {
+        let Some(request) = self.read_request(usb) else { return ResultAction::None; };
+        if request.open && (request.time.is_some() || request.settings.is_some()) {
+            return ResultAction::None;
+        }
+        let result = apply(request.time, request.settings.as_ref(), bus, root);
+        let restart = result.is_ok() && request.settings.is_some();
+        let response = match result {
+            Ok(()) => json!({"id":request.id,"ok":true,"restart":restart}),
+            Err(error) => json!({"id":request.id,"ok":false,"error":error}),
+        };
+        if write_reply(usb, &response) && restart {
+            let flushed = unsafe {
+                esp_idf_svc::sys::usb_serial_jtag_wait_tx_done(TickType::new_millis(500).ticks())
+            };
+            if flushed == esp_idf_svc::sys::ESP_OK {
+                return ResultAction::Restart;
+            }
+        }
+        if response["ok"] == true && request.time.is_some() { return ResultAction::ClockSet; }
         ResultAction::None
     }
+}
+
+fn write_reply(usb: &mut UsbSerialDriver<'_>, response: &Value) -> bool {
+    let reply = format!("\nEAR1 {response}\n");
+    usb.write(reply.as_bytes(), TickType::new_millis(150).ticks()).unwrap_or_default() == reply.len()
 }
 
 pub fn apply(time: Option<u64>, settings: Option<&Value>, bus: &mut I2cDriver<'_>, root: &Path) -> Result<(), &'static str> {

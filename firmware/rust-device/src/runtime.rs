@@ -325,6 +325,8 @@ pub fn run(p: Peripherals) -> Result<()> {
     let mut combo = ComboHold::default();
     let mut combo_held = false;
     let mut setup: Option<(Instant, Option<crate::device_setup::Setup>)> = None;
+    let mut setup_request = crate::device_setup::Setup::default();
+    let mut approve_until = None;
     sd.prepare_unsynced().map_err(|error| io::Error::other(format!("create SD rec/unsynced: {error}")))?;
     let mut bus = I2cDriver::new(
         p.i2c0,
@@ -446,6 +448,23 @@ pub fn run(p: Peripherals) -> Result<()> {
             FreeRtos::delay_ms(20);
             let now = clock.elapsed().as_millis() as u32;
             let (b, w) = (&mut buttons).pressed();
+            if let Some(until) = approve_until {
+                if Instant::now() >= until || w || !unsafe { sys::usb_serial_jtag_is_connected() } {
+                    approve_until = None;
+                    previous_standby = None;
+                    while { let (boot, pwr) = buttons.pressed(); boot || pwr } {
+                        FreeRtos::delay_ms(20);
+                    }
+                } else if b {
+                    approve_until = None;
+                    if let Ok(driver) = usb.as_mut() {
+                        crate::device_setup::clear_input(driver);
+                        setup = Some((Instant::now() + Duration::from_secs(60), Some(crate::device_setup::Setup::default())));
+                        screens.set(View::UsbSetup);
+                    }
+                }
+                continue;
+            }
             if let Some((until, manager)) = setup.as_mut() {
                 if Instant::now() < *until {
                     if let (Some(manager), Ok(driver)) = (manager.as_mut(), usb.as_mut()) {
@@ -505,12 +524,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                 if let Ok(driver) = usb.as_mut() {
                     screens.set(View::UsbSetup);
                     // Discard commands sent before physical authorization.
-                    let mut stale = [0; 256];
-                    for _ in 0..8 {
-                        if driver.read(&mut stale, 0).unwrap_or_default() == 0 {
-                            break;
-                        }
-                    }
+                    crate::device_setup::clear_input(driver);
                     setup = Some((Instant::now() + Duration::from_secs(60), Some(crate::device_setup::Setup::default())));
                     println!("USB setup open");
                 } else {
@@ -519,6 +533,17 @@ pub fn run(p: Peripherals) -> Result<()> {
                     println!("USB setup unavailable");
                 }
                 continue;
+            }
+            if ui.state() == UiState::Idle && !b && !w {
+                if let Ok(driver) = usb.as_mut() {
+                    if driver.is_connected() && setup_request.poll_open(driver) {
+                        approve_until = Some(Instant::now() + Duration::from_secs(30));
+                        boot = GestureDetector::default();
+                        pwr = GestureDetector::default();
+                        screens.set(View::UsbSetupApproval);
+                        continue;
+                    }
+                }
             }
             let bg = boot.update(now, b);
             let wg = pwr.update(now, w);

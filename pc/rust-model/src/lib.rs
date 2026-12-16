@@ -37,6 +37,12 @@ struct Spec {
     sha256: &'static str,
 }
 impl Model {
+    pub fn cached_size_matches(self, dir: &Path) -> bool {
+        let spec = self.spec();
+        fs::symlink_metadata(dir.join(spec.name))
+            .is_ok_and(|meta| meta.is_file() && meta.len() == spec.size)
+    }
+
     /// Load and verify the same bounded bytes that will be passed to the engine.
     /// `dir` must be the caller's trusted model directory.
     pub fn load_from(self, dir: &Path, cancel: &AtomicBool) -> Result<Vec<u8>, Error> {

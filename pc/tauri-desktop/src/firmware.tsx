@@ -62,12 +62,12 @@ export function Firmware({ folder: firmwareFolder }: { folder?: string }) {
   }
 
   return <Card>
-    <CardHeader><CardTitle>USB 펌웨어</CardTitle><CardDescription>Waveshare ESP32-S3-ePaper-1.54G (8MB)</CardDescription></CardHeader>
+    <CardHeader><CardTitle>USB 펌웨어</CardTitle><CardDescription>Waveshare ESP32-S3-ePaper-1.54G (8MB) 처음 설치 또는 업데이트</CardDescription></CardHeader>
     <CardContent className="space-y-4">
       <ol className="list-decimal space-y-1 pl-5 text-sm">
         <li>기기를 끄고 FAT32 microSD 카드를 넣으세요. 기존 카드를 쓴다면 녹음과 설정을 PC에 먼저 복사하세요.</li>
         <li><strong>BOOT 버튼을 누른 채</strong> 데이터 전송용 USB 케이블을 연결한 뒤 버튼을 놓으세요.</li>
-        <li><strong>포트 새로고침</strong>을 누르고 녹음기의 COM 포트를 선택하세요.</li>
+        <li><strong>포트 새로고침</strong>을 누르고 녹음기의 COM 포트와 설치 이미지를 확인하세요.</li>
       </ol>
       <div className="flex flex-wrap items-end gap-2">
         <label className="grid gap-1 text-sm">COM 포트
