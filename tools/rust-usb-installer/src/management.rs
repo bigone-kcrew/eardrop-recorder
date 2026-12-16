@@ -127,8 +127,8 @@ try {
   exit 12
 } finally { $port.Dispose() }
 "#;
-    let mut command = Command::new(Path::new(&system).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+    let mut command = Command::new(Path::new(&system).join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+    command.args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env("EARDROP_SETUP_PORT", port).env("EARDROP_SETUP_ID", id.to_string())
         .creation_flags(0x08000000).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
     command.env_remove("EARDROP_SETUP_DESTINATION");
