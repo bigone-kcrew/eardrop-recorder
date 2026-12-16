@@ -57,6 +57,10 @@ impl Storage {
         };
         let mut work = vec![0u8; 4096];
         // Drive zero is the SD card registered by mount().
+        let unmounted = unsafe { sys::f_mount(std::ptr::null_mut(), c"0:".as_ptr(), 0) };
+        if unmounted != FRESULT_FR_OK {
+            return Err(io::Error::other(format!("SD unmount error {unmounted}")).into());
+        }
         let result = unsafe {
             sys::f_mkfs(c"0:".as_ptr(), &options, work.as_mut_ptr().cast(), work.len() as _)
         };

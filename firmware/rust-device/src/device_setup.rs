@@ -1,4 +1,4 @@
-//! USB management is available only after both buttons are held on the recorder.
+//! USB settings require approval. File access is available over USB while idle.
 use crate::{board_status::Clock, runtime_config::Settings};
 use esp_idf_svc::hal::{delay::TickType, i2c::I2cDriver, usb_serial::UsbSerialDriver};
 use serde::Deserialize;
@@ -8,7 +8,7 @@ use std::{fs::{self, OpenOptions}, io::{self, Write}, path::Path};
 const PREFIX: &[u8] = b"EAR1 ";
 const LIMIT: usize = 8192;
 
-pub enum ResultAction { None, ClockSet, Restart, Format(u32), StorageUsed }
+pub enum ResultAction { None, ClockSet, Restart, Format(u32), StorageUsed, Approval }
 
 #[derive(Default)]
 pub struct Setup {
@@ -35,6 +35,8 @@ struct Request {
 enum StorageRequest {
     List { after: String },
     Read { path: String, recording_id: String, total: u64, offset: u64 },
+    Rename { path: String, recording_id: String, title: String },
+    Delete { path: String, recording_id: String },
     Format,
 }
 
@@ -67,11 +69,18 @@ impl Setup {
         None
     }
 
-    pub fn poll_open(&mut self, usb: &mut UsbSerialDriver<'_>) -> bool {
-        let Some(request) = self.read_request(usb) else { return false; };
-        if !request.open || request.time.is_some() || request.settings.is_some() || request.storage.is_some() { return false; }
-        write_reply(usb, &json!({"id":request.id,"ok":false,"approval":true}));
-        true
+    pub fn poll_idle(&mut self, usb: &mut UsbSerialDriver<'_>, root: &Path, gate: &crate::queue::SdGate) -> ResultAction {
+        let Some(request) = self.read_request(usb) else { return ResultAction::None; };
+        if request.time.is_some() || request.settings.is_some() { return ResultAction::None; }
+        if request.open && request.storage.is_none() {
+            write_reply(usb, &json!({"id":request.id,"ok":false,"approval":true}));
+            return ResultAction::Approval;
+        }
+        if let Some(storage) = request.storage.filter(|_| !request.open) {
+            let _sd = gate.recording();
+            return handle_storage(usb, root, request.id, storage);
+        }
+        ResultAction::None
     }
 
     pub fn poll(&mut self, usb: &mut UsbSerialDriver<'_>, bus: &mut I2cDriver<'_>, root: &Path) -> ResultAction {
@@ -83,18 +92,7 @@ impl Setup {
             if request.open || request.time.is_some() || request.settings.is_some() {
                 return ResultAction::None;
             }
-            let result = match storage {
-                StorageRequest::List { after } => crate::sd_catalog::list(root, &after),
-                StorageRequest::Read { path, recording_id, total, offset } =>
-                    crate::sd_catalog::chunk(root, &path, &recording_id, total, offset),
-                StorageRequest::Format => return ResultAction::Format(request.id),
-            };
-            let response = match result {
-                Ok(data) => json!({"id":request.id,"ok":true,"data":data}),
-                Err(_) => json!({"id":request.id,"ok":false,"error":"SD 파일을 읽지 못했습니다."}),
-            };
-            write_reply(usb, &response);
-            return ResultAction::StorageUsed;
+            return handle_storage(usb, root, request.id, storage);
         }
         let result = apply(request.time, request.settings.as_ref(), bus, root);
         let restart = result.is_ok() && request.settings.is_some();
@@ -115,6 +113,25 @@ impl Setup {
     }
 }
 
+fn handle_storage(usb: &mut UsbSerialDriver<'_>, root: &Path, id: u32, storage: StorageRequest) -> ResultAction {
+    let result = match storage {
+        StorageRequest::List { after } => crate::sd_catalog::list(root, &after),
+        StorageRequest::Read { path, recording_id, total, offset } =>
+            crate::sd_catalog::chunk(root, &path, &recording_id, total, offset),
+        StorageRequest::Rename { path, recording_id, title } =>
+            crate::sd_catalog::rename(root, &path, &recording_id, &title),
+        StorageRequest::Delete { path, recording_id } =>
+            crate::sd_catalog::delete(root, &path, &recording_id),
+        StorageRequest::Format => return ResultAction::Format(id),
+    };
+    let response = match result {
+        Ok(data) => json!({"id":id,"ok":true,"data":data}),
+        Err(_) => json!({"id":id,"ok":false,"error":"SD 파일 작업을 처리하지 못했습니다."}),
+    };
+    write_reply(usb, &response);
+    ResultAction::StorageUsed
+}
+ 
 pub fn write_reply(usb: &mut UsbSerialDriver<'_>, response: &Value) -> bool {
     let reply = format!("\nEAR1 {response}\n");
     for block in reply.as_bytes().chunks(192) {

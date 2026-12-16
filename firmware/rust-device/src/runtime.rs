@@ -468,7 +468,9 @@ pub fn run(p: Peripherals) -> Result<()> {
                     while { let (boot, pwr) = buttons.pressed(); boot || pwr } { FreeRtos::delay_ms(20); }
                 } else if !format_released {
                     format_released = !b;
-                } else if b && format_hold.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(3) {
+                } else if b {
+                    format_hold.get_or_insert_with(Instant::now);
+                } else if format_hold.is_some_and(|start| start.elapsed() >= Duration::from_secs(3)) {
                     screens.set(View::Formatting);
                     // Stop and join the uploader before formatting. It may own an
                     // open WAV even after its last SD operation releases the gate.
@@ -483,7 +485,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                     }
                     FreeRtos::delay_ms(350);
                     unsafe { sys::esp_restart() };
-                } else if !b {
+                } else {
                     format_hold = None;
                 }
                 continue;
@@ -525,7 +527,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                                 format_released = false;
                                 screens.set(View::FormatApproval);
                             }
-                            crate::device_setup::ResultAction::None => {}
+                            _ => {}
                         }
                     }
                     continue;
@@ -584,12 +586,27 @@ pub fn run(p: Peripherals) -> Result<()> {
             }
             if ui.state() == UiState::Idle && !b && !w {
                 if let Ok(driver) = usb.as_mut() {
-                    if driver.is_connected() && setup_request.poll_open(driver) {
-                        approve_until = Some(Instant::now() + Duration::from_secs(30));
-                        boot = GestureDetector::default();
-                        pwr = GestureDetector::default();
-                        screens.set(View::UsbSetupApproval);
-                        continue;
+                    if driver.is_connected() {
+                        use crate::device_setup::ResultAction;
+                        match setup_request.poll_idle(driver, sd_root, &uploader.sd) {
+                            ResultAction::Approval => {
+                                approve_until = Some(Instant::now() + Duration::from_secs(30));
+                                boot = GestureDetector::default();
+                                pwr = GestureDetector::default();
+                                screens.set(View::UsbSetupApproval);
+                                continue;
+                            }
+                            ResultAction::Format(id) => {
+                                format_request = Some((id, Instant::now() + Duration::from_secs(30)));
+                                format_released = false;
+                                screens.set(View::FormatApproval);
+                                continue;
+                            }
+                            ResultAction::StorageUsed => {
+                                uploader.changed.store(true, Ordering::Release);
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }

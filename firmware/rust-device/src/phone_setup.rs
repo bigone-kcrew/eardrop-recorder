@@ -15,15 +15,16 @@ const LIMIT: usize = 8192;
 
 enum Command {
     Apply(Update),
-    List(String),
-    Read { path: String, id: String, total: u64, offset: u64 },
+    Files(FilesRequest),
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum FilesRequest {
     List { after: String },
-    Read { path: String, id: String, total: u64, offset: u64 },
+    Read { path: String, #[serde(rename = "recording_id")] id: String, total: u64, offset: u64 },
+    Rename { path: String, #[serde(rename = "recording_id")] id: String, title: String },
+    Delete { path: String, #[serde(rename = "recording_id")] id: String },
 }
 
 type Response = Result<Value, &'static str>;
@@ -124,8 +125,7 @@ pub fn run(
                 return Ok(());
             }
             let command = match serde_json::from_slice::<FilesRequest>(&data) {
-                Ok(FilesRequest::List { after }) => Command::List(after),
-                Ok(FilesRequest::Read { path, id, total, offset }) => Command::Read { path, id, total, offset },
+                Ok(files) => Command::Files(files),
                 Err(_) => {
                     request.into_status_response(400)?;
                     return Ok(());
@@ -153,9 +153,16 @@ pub fn run(
                         let restart = result.is_ok() && update.settings.is_some();
                         (result.map(|()| Value::Null), restart)
                     }
-                    Command::List(after) => (crate::sd_catalog::list(root, &after).map_err(|_| "SD 목록을 읽지 못했습니다."), false),
-                    Command::Read { path, id, total, offset } =>
-                        (crate::sd_catalog::chunk(root, &path, &id, total, offset).map_err(|_| "SD 파일을 읽지 못했습니다."), false),
+                    Command::Files(files) => {
+                        let result = match files {
+                            FilesRequest::List { after } => crate::sd_catalog::list(root, &after),
+                            FilesRequest::Read { path, id, total, offset } =>
+                                crate::sd_catalog::chunk(root, &path, &id, total, offset),
+                            FilesRequest::Rename { path, id, title } => crate::sd_catalog::rename(root, &path, &id, &title),
+                            FilesRequest::Delete { path, id } => crate::sd_catalog::delete(root, &path, &id),
+                        };
+                        (result.map_err(|_| "SD 파일 작업을 처리하지 못했습니다."), false)
+                    }
                 };
                 let _ = reply.send(result);
                 if restart {
