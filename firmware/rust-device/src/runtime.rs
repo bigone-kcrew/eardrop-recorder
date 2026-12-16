@@ -602,9 +602,6 @@ pub fn run(p: Peripherals) -> Result<()> {
                                 screens.set(View::FormatApproval);
                                 continue;
                             }
-                            ResultAction::StorageUsed => {
-                                uploader.changed.store(true, Ordering::Release);
-                            }
                             _ => {}
                         }
                     }

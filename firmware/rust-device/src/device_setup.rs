@@ -131,7 +131,7 @@ fn handle_storage(usb: &mut UsbSerialDriver<'_>, root: &Path, id: u32, storage: 
     write_reply(usb, &response);
     ResultAction::StorageUsed
 }
- 
+
 pub fn write_reply(usb: &mut UsbSerialDriver<'_>, response: &Value) -> bool {
     let reply = format!("\nEAR1 {response}\n");
     for block in reply.as_bytes().chunks(192) {
