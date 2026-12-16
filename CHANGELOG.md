@@ -1,5 +1,11 @@
 # 변경 기록
 
+## 0.1.0-tauri-preview.11
+
+- **New** · Windows 앱의 USB 설정 요청을 녹음기에서 BOOT로 승인합니다.
+- **New** · 새 설정에 Cohere Transcribe 2 Nano, Nemotron과 자동 처리 장치를 선택합니다. 모델 파일과 실행 엔진의 준비 상태를 표시하고 모델을 각각 또는 한 번에 설치합니다.
+- **New** · 첫 화면에서 녹음기 연결과 전사 준비를 안내하고, 메뉴별 도움말과 GitHub 링크를 제공합니다.
+
 ## 0.1.0-tauri-preview.10
 
 - **New** · BOOT와 PWR을 함께 누르면 USB 데이터 연결 시 PC 설정, 그 외에는 휴대폰 QR 설정을 엽니다. 휴대폰에서 시각과 Wi-Fi, 서버를 설정할 수 있습니다.
