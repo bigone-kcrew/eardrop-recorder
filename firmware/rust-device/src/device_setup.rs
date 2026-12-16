@@ -37,7 +37,7 @@ impl Setup {
                 if discarded { continue; }
                 let Some(payload) = frame.strip_prefix(PREFIX) else { continue; };
                 let Ok(request) = serde_json::from_slice::<Request>(payload) else { continue; };
-                let result = apply(&request, bus, root);
+                let result = apply(request.time, request.settings.as_ref(), bus, root);
                 let restart = result.is_ok() && request.settings.is_some();
                 let response = match result {
                     Ok(()) => json!({"id":request.id,"ok":true,"restart":restart}),
@@ -68,9 +68,9 @@ impl Setup {
     }
 }
 
-fn apply(request: &Request, bus: &mut I2cDriver<'_>, root: &Path) -> Result<(), &'static str> {
-    let clock = request.time.map(|seconds| Clock::from_unix_kst(seconds).ok_or("시각 범위를 확인하세요.")).transpose()?;
-    let candidate = request.settings.as_ref().map(|patch| merge_settings(root, patch)).transpose()?;
+pub fn apply(time: Option<u64>, settings: Option<&Value>, bus: &mut I2cDriver<'_>, root: &Path) -> Result<(), &'static str> {
+    let clock = time.map(|seconds| Clock::from_unix_kst(seconds).ok_or("시각 범위를 확인하세요.")).transpose()?;
+    let candidate = settings.map(|patch| merge_settings(root, patch)).transpose()?;
     if let Some(clock) = clock {
         bus.write(0x51, &clock.write_registers(), TickType::new_millis(50).ticks())
             .map_err(|_| "기기 시계에 시각을 쓰지 못했습니다.")?;

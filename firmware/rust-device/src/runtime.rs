@@ -176,7 +176,7 @@ struct Uploader {
 }
 
 impl Uploader {
-    fn run(&self, wifi: &mut BlockingWifi<EspWifi<'_>>, cfg: &Settings) {
+    fn run(&self, wifi: &Mutex<BlockingWifi<EspWifi<'_>>>, cfg: &Settings) {
         let root = std::path::Path::new(crate::storage::MOUNT_PATH);
         let mut cursor = String::new();
         let mut ready = Instant::now();
@@ -206,7 +206,10 @@ impl Uploader {
                         };
                         let (host, port, base_path) =
                             server.endpoint().ok_or(io::ErrorKind::InvalidInput)?;
-                        let connected = connect(wifi, &cfg.wifi).is_ok();
+                        let connected = {
+                            let mut wifi = wifi.lock().unwrap();
+                            !self.sd.busy.load(Ordering::Acquire) && connect(&mut wifi, &cfg.wifi).is_ok()
+                        };
                         self.status.lock().unwrap().wifi = if connected {
                             WifiState::Ok
                         } else {
@@ -354,7 +357,7 @@ pub fn run(p: Peripherals) -> Result<()> {
         Ok((sum / 16) * 2)
     };
     let events = EspSystemEventLoop::take()?;
-    let mut wifi = BlockingWifi::wrap(EspWifi::new(p.modem, events.clone(), None)?, events)?;
+    let wifi = Mutex::new(BlockingWifi::wrap(EspWifi::new(p.modem, events.clone(), None)?, events)?);
     let uploader = Uploader {
         sd: queue::SdGate::default(),
         shutdown: AtomicBool::new(false),
@@ -409,12 +412,13 @@ pub fn run(p: Peripherals) -> Result<()> {
         }
         let queue_cfg = &cfg;
         let queue_worker = &uploader;
+        let queue_wifi = &wifi;
         std::thread::Builder::new()
             .name("eardrop-upload".into())
             .stack_size(20 * 1024)
             .spawn_scoped(scope, move || {
                 println!("Upload worker started");
-                queue_worker.run(&mut wifi, queue_cfg)
+                queue_worker.run(queue_wifi, queue_cfg)
             })?;
         println!("Recorder ready");
         let mut ui = UiMachine::default();
@@ -456,7 +460,6 @@ pub fn run(p: Peripherals) -> Result<()> {
             if combo.update_with_hold(now, b, w, 2000) {
                 combo_held = true;
                 ui.force_idle();
-                screens.set(if usb.is_ok() { View::UsbSetup } else { View::UsbSetupFailed });
                 println!("USB setup buttons held; release both buttons");
             }
             if b && w {
@@ -467,7 +470,29 @@ pub fn run(p: Peripherals) -> Result<()> {
             if combo_held {
                 if b || w { continue; }
                 combo_held = false;
+                // A data host emits USB frames even with its serial port closed.
+                if !unsafe { sys::usb_serial_jtag_is_connected() } {
+                    let _sd = uploader.sd.recording();
+                    let mut wifi = wifi.lock().unwrap();
+                    match crate::phone_setup::run(&mut wifi, &buttons, &screens, &mut bus, sd_root) {
+                        Ok(true) => unsafe { sys::esp_restart() },
+                        Ok(false) => {}
+                        Err(error) => {
+                            println!("Phone setup failed: {error}");
+                            screens.set(View::PhoneSetupFailed);
+                            FreeRtos::delay_ms(5000);
+                        }
+                    }
+                    while { let (boot, pwr) = buttons.pressed(); boot || pwr } {
+                        FreeRtos::delay_ms(20);
+                    }
+                    status_refresh = Instant::now();
+                    previous_standby = None;
+                    uploader.changed.store(true, Ordering::Release);
+                    continue;
+                }
                 if let Ok(driver) = usb.as_mut() {
+                    screens.set(View::UsbSetup);
                     // Discard commands sent before physical authorization.
                     let mut stale = [0; 256];
                     for _ in 0..8 {
@@ -478,6 +503,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                     setup = Some((Instant::now() + Duration::from_secs(60), Some(crate::device_setup::Setup::default())));
                     println!("USB setup open");
                 } else {
+                    screens.set(View::UsbSetupFailed);
                     setup = Some((Instant::now() + Duration::from_secs(15), None));
                     println!("USB setup unavailable");
                 }
