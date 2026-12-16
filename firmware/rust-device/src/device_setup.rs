@@ -8,7 +8,7 @@ use std::{fs::{self, OpenOptions}, io::{self, Write}, path::Path};
 const PREFIX: &[u8] = b"EAR1 ";
 const LIMIT: usize = 8192;
 
-pub enum ResultAction { None, ClockSet, Restart }
+pub enum ResultAction { None, ClockSet, Restart, Format(u32), StorageUsed }
 
 #[derive(Default)]
 pub struct Setup {
@@ -26,6 +26,16 @@ struct Request {
     settings: Option<Value>,
     #[serde(default)]
     open: bool,
+    #[serde(default)]
+    storage: Option<StorageRequest>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+enum StorageRequest {
+    List { after: String },
+    Read { path: String, recording_id: String, total: u64, offset: u64 },
+    Format,
 }
 
 pub fn clear_input(usb: &mut UsbSerialDriver<'_>) {
@@ -59,7 +69,7 @@ impl Setup {
 
     pub fn poll_open(&mut self, usb: &mut UsbSerialDriver<'_>) -> bool {
         let Some(request) = self.read_request(usb) else { return false; };
-        if !request.open || request.time.is_some() || request.settings.is_some() { return false; }
+        if !request.open || request.time.is_some() || request.settings.is_some() || request.storage.is_some() { return false; }
         write_reply(usb, &json!({"id":request.id,"ok":false,"approval":true}));
         true
     }
@@ -68,6 +78,23 @@ impl Setup {
         let Some(request) = self.read_request(usb) else { return ResultAction::None; };
         if request.open && (request.time.is_some() || request.settings.is_some()) {
             return ResultAction::None;
+        }
+        if let Some(storage) = request.storage {
+            if request.open || request.time.is_some() || request.settings.is_some() {
+                return ResultAction::None;
+            }
+            let result = match storage {
+                StorageRequest::List { after } => crate::sd_catalog::list(root, &after),
+                StorageRequest::Read { path, recording_id, total, offset } =>
+                    crate::sd_catalog::chunk(root, &path, &recording_id, total, offset),
+                StorageRequest::Format => return ResultAction::Format(request.id),
+            };
+            let response = match result {
+                Ok(data) => json!({"id":request.id,"ok":true,"data":data}),
+                Err(_) => json!({"id":request.id,"ok":false,"error":"SD 파일을 읽지 못했습니다."}),
+            };
+            write_reply(usb, &response);
+            return ResultAction::StorageUsed;
         }
         let result = apply(request.time, request.settings.as_ref(), bus, root);
         let restart = result.is_ok() && request.settings.is_some();
@@ -88,9 +115,14 @@ impl Setup {
     }
 }
 
-fn write_reply(usb: &mut UsbSerialDriver<'_>, response: &Value) -> bool {
+pub fn write_reply(usb: &mut UsbSerialDriver<'_>, response: &Value) -> bool {
     let reply = format!("\nEAR1 {response}\n");
-    usb.write(reply.as_bytes(), TickType::new_millis(150).ticks()).unwrap_or_default() == reply.len()
+    for block in reply.as_bytes().chunks(192) {
+        if usb.write(block, TickType::new_millis(350).ticks()).ok() != Some(block.len()) {
+            return false;
+        }
+    }
+    true
 }
 
 pub fn apply(time: Option<u64>, settings: Option<&Value>, bus: &mut I2cDriver<'_>, root: &Path) -> Result<(), &'static str> {
