@@ -2,6 +2,7 @@ use crate::{buttons::Buttons, device_setup, panel_status::{Screens, View}};
 use esp_idf_svc::{
     hal::{delay::FreeRtos, i2c::I2cDriver},
     http::server::{Configuration as HttpConfig, EspHttpServer, Method},
+    io::{EspIOError, Write},
     sys,
     wifi::{AccessPointConfiguration, AuthMethod, BlockingWifi, Configuration, EspWifi},
 };
@@ -50,10 +51,10 @@ pub fn run(
                 ("Content-Type", "text/html; charset=utf-8"),
                 ("Cache-Control", "no-store"),
                 ("X-Frame-Options", "DENY"),
-            ])?.write_all(page.as_bytes())
+            ])?.write_all(page.as_bytes())?;
+            Ok::<(), EspIOError>(())
         })?;
         server.fn_handler("/apply", Method::Post, move |mut request| {
-            use esp_idf_svc::io::EspIOError;
             let size = request.header("Content-Length").and_then(|s| s.parse::<usize>().ok());
             let (status, message) = if request.header("X-Eardrop-Setup") != Some(token.as_str()) {
                 (403, "설정 페이지를 다시 열어 주세요.")
@@ -109,6 +110,7 @@ pub fn run(
     })();
     let stopped = wifi.stop();
     match result {
+        Ok(true) => Ok(true),
         Ok(restart) => { stopped?; Ok(restart) }
         Err(error) => Err(error),
     }

@@ -1,6 +1,6 @@
 # ESP32-S3 Rust 펌웨어 실험
 
-Waveshare ESP32-S3-ePaper-1.54G용 Rust 펌웨어 개발 브랜치입니다. 기본 빌드는 전원을 유지하고 두 버튼 상태를 한 번 읽습니다. `recording-experiment` 빌드는 버튼 입력을 계속 받아 녹음과 업로드를 시도합니다. 두 빌드 모두 개발용입니다. 기기에 설치하거나 SD 카드 업데이트에 사용하지 마세요.
+Waveshare ESP32-S3-ePaper-1.54G용 Rust 펌웨어 개발 브랜치입니다. 기본 빌드는 전원을 유지하고 두 버튼 상태를 한 번 읽습니다. `recording-experiment` 빌드는 버튼 입력을 계속 받아 녹음과 업로드를 시도합니다. 두 빌드 모두 개발용입니다. USB 설치용 이미지와 8MB 백업 절차는 [설치 안내](USB-TEST.md)에서 확인하세요. SD 카드 업데이트용 형식은 별도입니다.
 
 ## 녹음과 전송
 
@@ -15,6 +15,6 @@ Waveshare ESP32-S3-ePaper-1.54G용 Rust 펌웨어 개발 브랜치입니다. 기
 
 ESP32-S3 Xtensa Rust 툴체인 `esp`, ESP-IDF v5.4.4와 `ldproxy`가 필요합니다. 이 폴더에서 `cargo build --locked --release`로 기본 빌드를, `bash ci/build.sh`로 녹음 실험 빌드를 컴파일합니다. [Xtensa 툴체인 설치 안내](https://docs.espressif.com/projects/rust/book/getting-started/toolchain.html)
 
-호스트에서는 합성 PCM과 임시 파일로 태스크 종료, 헤더 확정, 디스크 오류, 지문 불일치 시 전송 차단을 시험했습니다. 버튼·코덱·녹음·전송을 연결한 실험 진입점의 ESP32-S3 타깃 컴파일을 확인했습니다. [보드 실행 경로 타깃 빌드](https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/49005089570)
+호스트에서는 합성 PCM과 임시 파일로 태스크 종료, 헤더 확정, 디스크 오류, 지문 불일치 시 전송 차단을 시험했습니다. 버튼·코덱·녹음·전송을 연결한 실험 진입점의 ESP32-S3 타깃 컴파일을 확인했습니다. [보드 실행 경로 타깃 빌드](https://github.com/bigone-kcrew/eardrop-recorder/actions)
 
 전자종이는 기기 상태가 있는 대기 화면, 녹음, 목록·재생, USB 설정 모드와 저전압·녹음 오류를 표시합니다. 한글 화면을 별도 태스크에서 그려 분이나 마커 수가 달라질 때만 갱신하고 패널 전원을 끕니다. LED는 패널 갱신을 기다리지 않고 녹음 상태를 표시합니다. BOOT와 PWR을 함께 2~3초 누른 뒤 놓으면 USB 데이터 연결이 있을 때 USB 설정, 없을 때 휴대폰 QR 설정을 엽니다. 절전·깨우기와 OTA는 아직 연결되지 않았습니다. 전송은 별도 작업에서 이루어지며 녹음 중에는 새 전송을 시작하지 않습니다. 진행 중인 WAV 전송도 다음 전송 블록에서 중단하고 다음 시도 때 서버가 알려 주는 위치부터 재개합니다. 실제 마이크 음질, 배터리 측정, 전원 차단 후 FAT 복구, Wi-Fi 지문 검증, 파티션·부트로더 호환성은 실기기 검증 항목입니다.
