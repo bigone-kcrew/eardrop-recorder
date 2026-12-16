@@ -6,6 +6,8 @@ mod board_status;
 #[cfg(feature = "recording-experiment")]
 mod device_setup;
 #[cfg(feature = "recording-experiment")]
+mod sd_catalog;
+#[cfg(feature = "recording-experiment")]
 mod phone_setup;
 mod buttons;
 mod display;

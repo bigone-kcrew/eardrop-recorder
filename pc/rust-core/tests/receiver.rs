@@ -468,6 +468,20 @@ fn completed_retry_rejects_modified_wav_and_preserves_it() {
 }
 
 #[test]
+fn retry_acknowledges_a_recording_moved_to_pc_recovery() {
+    let dir = tempdir().unwrap();
+    let recv = fixture(dir.path());
+    let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();
+    assert_eq!(recv.put("personal", "secret", &uid, 0, b"test audio").status, 200);
+    assert_eq!(recv.finish("personal", "secret", &uid, meta()["sha256"].as_str().unwrap()).status, 200);
+    let mode = dir.path().join("recordings/personal");
+    fs::create_dir(mode.join(".deleted")).unwrap();
+    fs::rename(mode.join("abc.wav"), mode.join(".deleted/abc.wav")).unwrap();
+    assert_eq!(recv.start("personal", "secret", &meta()).body["done"], true);
+    assert!(!mode.join("abc.wav").exists());
+}
+
+#[test]
 fn bad_finish_hash_does_not_delete_partial_recording() {
     let dir = tempdir().unwrap(); let recv = fixture(dir.path());
     let uid = recv.start("personal", "secret", &meta()).body["upload_id"].as_str().unwrap().to_owned();

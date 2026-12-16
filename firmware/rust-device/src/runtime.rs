@@ -327,6 +327,9 @@ pub fn run(p: Peripherals) -> Result<()> {
     let mut setup: Option<(Instant, Option<crate::device_setup::Setup>)> = None;
     let mut setup_request = crate::device_setup::Setup::default();
     let mut approve_until = None;
+    let mut format_request: Option<(u32, Instant)> = None;
+    let mut format_hold: Option<Instant> = None;
+    let mut format_released = false;
     sd.prepare_unsynced().map_err(|error| io::Error::other(format!("create SD rec/unsynced: {error}")))?;
     let mut bus = I2cDriver::new(
         p.i2c0,
@@ -426,13 +429,13 @@ pub fn run(p: Peripherals) -> Result<()> {
         let queue_cfg = &cfg;
         let queue_worker = &uploader;
         let queue_wifi = &wifi;
-        std::thread::Builder::new()
+        let mut upload_worker = Some(std::thread::Builder::new()
             .name("eardrop-upload".into())
             .stack_size(20 * 1024)
             .spawn_scoped(scope, move || {
                 println!("Upload worker started");
                 queue_worker.run(queue_wifi, queue_cfg)
-            })?;
+            })?);
         println!("Recorder ready");
         let mut ui = UiMachine::default();
         ui.set_dual_server_buttons(cfg.dual_server_buttons);
@@ -448,6 +451,45 @@ pub fn run(p: Peripherals) -> Result<()> {
             FreeRtos::delay_ms(20);
             let now = clock.elapsed().as_millis() as u32;
             let (b, w) = (&mut buttons).pressed();
+            if let Some((id, until)) = format_request {
+                let connected = unsafe { sys::usb_serial_jtag_is_connected() };
+                if !connected || w || Instant::now() >= until {
+                    if let Ok(driver) = usb.as_mut() {
+                        crate::device_setup::write_reply(driver, &serde_json::json!({
+                            "id":id,"ok":false,"error":"SD 포맷이 취소됐습니다."
+                        }));
+                    }
+                    format_request = None;
+                    format_hold = None;
+                    setup = None;
+                    previous_standby = None;
+                    boot = GestureDetector::default();
+                    pwr = GestureDetector::default();
+                    while { let (boot, pwr) = buttons.pressed(); boot || pwr } { FreeRtos::delay_ms(20); }
+                } else if !format_released {
+                    format_released = !b;
+                } else if b {
+                    format_hold.get_or_insert_with(Instant::now);
+                } else if format_hold.is_some_and(|start| start.elapsed() >= Duration::from_secs(3)) {
+                    screens.set(View::Formatting);
+                    // Stop and join the uploader before formatting. It may own an
+                    // open WAV even after its last SD operation releases the gate.
+                    uploader.shutdown.store(true, Ordering::Release);
+                    upload_worker.take().unwrap().join().map_err(|_| io::Error::other("upload worker failed"))?;
+                    let result = sd.format_card();
+                    if let Ok(driver) = usb.as_mut() {
+                        crate::device_setup::write_reply(driver, &serde_json::json!({
+                            "id":id,"ok":result.is_ok(),"error":"SD 포맷에 실패했습니다."
+                        }));
+                        unsafe { sys::usb_serial_jtag_wait_tx_done(TickType::new_millis(500).ticks()) };
+                    }
+                    FreeRtos::delay_ms(350);
+                    unsafe { sys::esp_restart() };
+                } else {
+                    format_hold = None;
+                }
+                continue;
+            }
             if let Some(until) = approve_until {
                 if Instant::now() >= until || w || !unsafe { sys::usb_serial_jtag_is_connected() } {
                     approve_until = None;
@@ -477,7 +519,15 @@ pub fn run(p: Peripherals) -> Result<()> {
                             crate::device_setup::ResultAction::ClockSet => {
                                 *until = Instant::now();
                             }
-                            crate::device_setup::ResultAction::None => {}
+                            crate::device_setup::ResultAction::StorageUsed => {
+                                *until = Instant::now() + Duration::from_secs(60);
+                            }
+                            crate::device_setup::ResultAction::Format(id) => {
+                                format_request = Some((id, Instant::now() + Duration::from_secs(30)));
+                                format_released = false;
+                                screens.set(View::FormatApproval);
+                            }
+                            _ => {}
                         }
                     }
                     continue;
@@ -536,12 +586,24 @@ pub fn run(p: Peripherals) -> Result<()> {
             }
             if ui.state() == UiState::Idle && !b && !w {
                 if let Ok(driver) = usb.as_mut() {
-                    if driver.is_connected() && setup_request.poll_open(driver) {
-                        approve_until = Some(Instant::now() + Duration::from_secs(30));
-                        boot = GestureDetector::default();
-                        pwr = GestureDetector::default();
-                        screens.set(View::UsbSetupApproval);
-                        continue;
+                    if driver.is_connected() {
+                        use crate::device_setup::ResultAction;
+                        match setup_request.poll_idle(driver, sd_root, &uploader.sd) {
+                            ResultAction::Approval => {
+                                approve_until = Some(Instant::now() + Duration::from_secs(30));
+                                boot = GestureDetector::default();
+                                pwr = GestureDetector::default();
+                                screens.set(View::UsbSetupApproval);
+                                continue;
+                            }
+                            ResultAction::Format(id) => {
+                                format_request = Some((id, Instant::now() + Duration::from_secs(30)));
+                                format_released = false;
+                                screens.set(View::FormatApproval);
+                                continue;
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }

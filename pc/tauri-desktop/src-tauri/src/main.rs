@@ -28,6 +28,7 @@ struct Desktop {
 struct Job {
     audio: Option<PathBuf>,
     received_index: Option<usize>,
+    received_id: Option<String>,
     model: String,
     mode: String,
     diarization: String,
@@ -41,6 +42,9 @@ struct Recording<'a> {
     mode: &'a str,
     duration: f64,
     status: &'a str,
+    source_id: Option<&'a str>,
+    title: Option<&'a str>,
+    id: Option<&'a str>,
 }
 
 #[tauri::command]
@@ -50,12 +54,40 @@ fn open_inbox(state: State<'_, Mutex<Desktop>>, folder: PathBuf) -> Result<Optio
         return Ok(None);
     }
     let rows = received::list(&folder).map_err(|e| format!("수신 목록을 열 수 없습니다. {e}"))?;
-    let view: Vec<_> = rows.iter().map(|row| Recording {
-        date: &row.start_iso, mode: &row.mode, duration: row.duration_s, status: &row.status,
-    }).collect();
-    let view = serde_json::to_value(view).map_err(|e| e.to_string())?;
+    let view = inbox_view(&rows)?;
     state.lock().map_err(|e| e.to_string())?.inbox = Some((folder, rows));
     Ok(Some(view))
+}
+
+fn inbox_view(rows: &[received::Received]) -> Result<Value, String> {
+    let view: Vec<_> = rows.iter().map(|row| Recording {
+        date: &row.start_iso, mode: &row.mode, duration: row.duration_s, status: &row.status,
+        source_id: row.source_id.as_deref(), id: row.local_id(), title: row.title.as_deref(),
+    }).collect();
+    serde_json::to_value(view).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn refresh_inbox(state: State<'_, Mutex<Desktop>>, folder: PathBuf) -> Result<Option<Value>, String> {
+    if !folder.join("catalog.sqlite3").is_file() { return Ok(None); }
+    let mut desktop = state.lock().map_err(|e| e.to_string())?;
+    if !desktop.inbox.as_ref().is_some_and(|(current, _)| current == &folder) {
+        return Ok(None);
+    }
+    let rows = received::list(&folder).map_err(|e| e.to_string())?;
+    let view = inbox_view(&rows)?;
+    desktop.inbox = Some((folder, rows));
+    Ok(Some(view))
+}
+
+#[tauri::command]
+fn manage_received(state: State<'_, Mutex<Desktop>>, id: String, title: Option<String>) -> Result<Value, String> {
+    let mut desktop = state.lock().map_err(|e| e.to_string())?;
+    let (root, rows) = desktop.inbox.as_mut().ok_or("수신 폴더를 먼저 여세요.")?;
+    let row = rows.iter().find(|row| row.local_id() == Some(id.as_str())).ok_or("녹음을 다시 선택하세요.")?;
+    received::manage(root, row, title.as_deref()).map_err(|e| format!("PC 녹음을 변경하지 못했습니다. {e}"))?;
+    *rows = received::list(root).map_err(|e| e.to_string())?;
+    inbox_view(rows)
 }
 
 #[tauri::command]
@@ -70,20 +102,22 @@ fn open_saved_inbox(state: State<'_, Mutex<Desktop>>) -> Result<Option<Value>, S
 #[tauri::command]
 fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
     let mut desktop = state.lock().map_err(|e| e.to_string())?;
-    let (audio, start_iso, duration_s, markers, mode) = match (job.audio, job.received_index) {
-        (Some(path), None) => (path, String::new(), 0., Vec::new(), match job.mode.as_str() {
+    let (audio, start_iso, duration_s, markers, title, mode) = match (job.audio, job.received_index) {
+        (Some(path), None) => (path, String::new(), 0., Vec::new(), None, match job.mode.as_str() {
             "memo" => Mode::Memo, "lecture" => Mode::Lecture, "meeting" => Mode::Meeting,
             _ => return Err("문서 형식을 선택하세요.".into()),
         }),
         (None, Some(index)) => {
             let (root, rows) = desktop.inbox.as_ref().ok_or("수신 폴더를 먼저 여세요.")?;
-            let row = rows.get(index).ok_or("녹음을 다시 선택하세요.")?;
+            let row = if let Some(id) = job.received_id.as_deref() {
+                rows.iter().find(|row| row.local_id() == Some(id))
+            } else { rows.get(index) }.ok_or("녹음을 다시 선택하세요.")?;
             let mode = if row.mode == "meeting" { Mode::Meeting } else { Mode::Memo };
-            (row.audio_path(root).map_err(|e| e.to_string())?, row.start_iso.clone(), row.duration_s, row.markers.clone(), mode)
+            (row.audio_path(root).map_err(|e| e.to_string())?, row.start_iso.clone(), row.duration_s, row.markers.clone(), row.title.clone(), mode)
         }
         _ => return Err("녹음 파일을 하나 선택하세요.".into()),
     };
-    let title = audio.file_stem().and_then(|s| s.to_str()).unwrap_or("음성 기록").to_owned();
+    let title = title.filter(|name| !name.is_empty()).unwrap_or_else(|| audio.file_stem().and_then(|s| s.to_str()).unwrap_or("음성 기록").to_owned());
     let options = Options {
         model: SpeechModel::from_id(&job.model).ok_or("전사 모델을 선택하세요.")?,
         mode,
@@ -321,6 +355,8 @@ fn finish_window_smoke(app: tauri::AppHandle) {
     }
 }
 
+mod device_files;
+use device_files::{copy_device_recording, device_catalog, format_device_sd, manage_device_recording};
 mod report;
 mod summary;
 use summary::{summary_settings, save_summary_settings, test_summary_connection};
@@ -335,6 +371,7 @@ fn main() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Desktop::default()))
+        .manage(device_files::DeviceFiles::default())
         .manage(locations::LocationLock::default());
     #[cfg(windows)]
     let builder = {
@@ -348,11 +385,11 @@ fn main() {
         })
     };
     #[cfg(windows)]
-    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
+    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, refresh_inbox, manage_received, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
+            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
     #[cfg(not(windows))]
-    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
+    let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, refresh_inbox, manage_received, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
+            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
     builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");
 }

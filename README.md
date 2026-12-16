@@ -8,12 +8,12 @@ Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하
 
 ## 다운로드
 
-**Windows Tauri 시험판 7** · [변경점과 전체 파일](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v0.1.0-tauri-preview.7)
+**Windows Tauri 시험판 12** · [변경점과 전체 파일](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v0.1.0-tauri-preview.12)
 
 | 하려는 일 | 받을 파일 | 압축을 푼 뒤 |
 | --- | --- | --- |
-| Windows에서 앱 사용 및 녹음기 설치 | [Windows 통합 키트 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.7/eardrop-tauri-windows-x64-kit.zip) | `eardrop-desktop.exe` · `이용안내.html` |
-| Linux에서 USB로 녹음기 설치·설정 | [Linux 기기 관리 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.7/eardrop-device-linux-x64.zip) | `USB-TEST.md` |
+| Windows에서 앱 사용 및 녹음기 설치 | [Windows 통합 키트 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.12/eardrop-tauri-windows-x64-kit.zip) | `eardrop-desktop.exe` · `이용안내.html` |
+| Linux에서 USB로 녹음기 설치·설정 | [Linux 기기 관리 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.12/eardrop-device-linux-x64.zip) | `USB-TEST.md` |
 | Linux에서 음성 파일 전사 | [Linux x64 시험 패키지](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-preview.3/eardrop-linux-x64-0.1.0-preview.3.tar.gz) | `LOCAL-TRANSCRIPTION.md` · `USB-INSTALL.md` |
 
 ## 처음 사용하기
@@ -21,6 +21,10 @@ Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하
 1. **PC에서 전사** · Windows ZIP 전체를 풀고 `eardrop-desktop.exe`를 실행합니다. **설정**에서 전사 모델을 설치한 뒤 **녹음**에서 WAV 또는 M4A를 엽니다.
 2. **녹음기 USB 설치** · 기기를 끄고 FAT32 microSD를 넣습니다. 기존 카드를 쓰면 녹음과 설정을 먼저 PC에 복사합니다. BOOT를 누른 채 USB를 연결한 뒤 **기기 연결 → USB 펌웨어**에서 COM 포트를 고릅니다. 필요하면 **백업**을 먼저 실행하고, **설치**로 동봉된 펌웨어를 씁니다.
 3. **녹음과 수신** · 짧게 녹음하고 SD의 WAV를 확인합니다. Wi-Fi로 받으려면 키트의 `이용안내.html`에 따라 수신기를 실행하고 USB 또는 휴대폰 QR로 녹음기를 설정합니다. BOOT와 PWR을 함께 눌러 USB 데이터 연결 중에는 PC 설정, 연결을 끊으면 휴대폰 QR 설정을 엽니다.
+
+## 녹음 목록 관리
+
+Windows 앱의 **기기 연결 → 녹음기 SD 카드**에서 USB 또는 녹음기 Wi-Fi 직접 연결을 선택합니다. 음성 메모·회의를 골라 보고, 이름을 바꾸고, WAV를 PC로 복사할 수 있습니다. PC 복사본이 확인된 녹음은 PC에서 기기 원본을 삭제할 수 있습니다. USB로 SD 카드 전체를 포맷하려면 녹음기에서도 BOOT를 길게 눌러 승인합니다. Wi-Fi로 받은 파일은 **녹음 → 받은 녹음**에서 관리합니다.
 
 ## 화면
 
@@ -45,6 +49,6 @@ Markdown은 발언 시각과 화자를 읽기 좋은 문서로, CSV·JSON은 발
 
 ## 시험판에서 확인한 범위
 
-Windows에서 앱 실행, 전사와 파일 저장을 확인했습니다. 앞선 Rust 진단판은 실기기에서 부팅과 녹음 종료 후 화면 전환을 확인했습니다. USB 설정 저장 응답은 실기기에서 확인했습니다. 목록 재생은 추가 확인이 필요합니다. 처리 장치는 PC 앱이 엔진을 검사해 추천하고 사용 가능한 목록을 표시합니다. 휴대폰 QR 설정은 실기기 확인이 남았습니다. 절전/깨우기와 OTA는 개발 중입니다.
+Windows에서 앱 실행, 전사와 파일 저장을 확인했습니다. 앞선 Rust 진단판은 실기기에서 부팅과 녹음 종료 후 화면 전환을 확인했습니다. USB 설정 저장 응답은 실기기에서 확인했습니다. 목록 재생은 추가 확인이 필요합니다. 처리 장치는 PC 앱이 엔진을 검사해 추천하고 사용 가능한 목록을 표시합니다. 휴대폰 QR 설정, SD 목록과 파일 관리 및 포맷은 실기기 확인이 남았습니다. 절전/깨우기와 OTA는 개발 중입니다.
 
 [Windows·Linux 설치와 복구](tools/rust-usb-installer/README.md) · [모델과 결과 형식](pc/rust-native-ui/LOCAL-TRANSCRIPTION.md) · [실기기 점검표](docs/RUST_FIELD_CHECKLIST.md) · [변경 기록](CHANGELOG.md)

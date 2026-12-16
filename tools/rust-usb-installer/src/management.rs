@@ -1,25 +1,42 @@
-//! Shared client for the recorder's explicitly enabled USB settings session.
+//! USB client for recorder settings and SD file management.
 use serde_json::{json, Value};
 use std::{io::Write, path::Path, time::{SystemTime, UNIX_EPOCH}};
 
+pub fn storage(port: &str, command: Value) -> Result<Value, String> {
+    request(port, json!({"storage":command}), None)
+}
+
+#[cfg(windows)]
+pub fn copy_recording(port: &str, mut command: Value, path: &Path) -> Result<(), String> {
+    command["action"] = json!("read");
+    command["offset"] = json!(0);
+    request(port, json!({"storage":command}), Some(path))?;
+    Ok(())
+}
+
 pub fn apply(port: &str, synchronize: bool, settings: Option<Value>) -> Result<bool, String> {
     if !synchronize && settings.is_none() { return Err("보낼 설정을 선택하세요.".into()); }
+    let time = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| "PC 시각을 확인하세요.")?;
+    let response = request(port, json!({"time":synchronize.then_some(time.as_secs()),"settings":settings}), None)?;
+    Ok(response["restart"] == true)
+}
+
+fn request(port: &str, mut content: Value, destination: Option<&Path>) -> Result<Value, String> {
     let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_| "PC 시각을 확인하세요.")?;
     let id = clock.subsec_micros();
-    let frame = format!("EAR1 {}\n", json!({
-        "id": id, "time": synchronize.then_some(clock.as_secs()), "settings": settings
-    }));
+    content["id"] = json!(id);
+    let frame = format!("EAR1 {content}\n");
     if frame.len() > 8192 { return Err("보낼 설정이 너무 큽니다.".into()); }
-    let received = exchange(port, &frame, id)?;
+    let received = exchange(port, &frame, id, destination)?;
     let response: Value = serde_json::from_str(&received).map_err(|_| "기기 응답 형식이 올바르지 않습니다.")?;
     if response["id"].as_u64() != Some(u64::from(id)) || response["ok"] != true {
         return Err(response["error"].as_str().unwrap_or("기기가 설정을 적용하지 못했습니다.").into());
     }
-    Ok(response["restart"] == true)
+    Ok(response)
 }
 
 #[cfg(windows)]
-fn exchange(port: &str, frame: &str, id: u32) -> Result<String, String> {
+fn exchange(port: &str, frame: &str, id: u32, destination: Option<&Path>) -> Result<String, String> {
     use std::{os::windows::process::CommandExt, process::{Command, Stdio}};
     if !port.strip_prefix("COM").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
         return Err("COM 포트를 선택하세요.".into());
@@ -53,43 +70,76 @@ try {
   $id = [uint32]$env:EARDROP_SETUP_ID
   $probeId = $id + 1
   $frame = [Console]::ReadLine()
-  try { $port.Write("`nEAR1 {""id"":$probeId,""open"":true}`n") } catch { exit 11 }
-  $probe = Read-Reply $probeId 4
-  if (-not $probe -and -not $script:rebooted) {
-    # Older firmware accepts the original readiness probe during manual setup.
-    try { $port.Write("`nEAR1 {""id"":$probeId}`n") } catch { exit 11 }
-    $probe = Read-Reply $probeId 3
-  }
-  if ($probe -and ($probe | ConvertFrom-Json).approval) {
-    $until = [DateTime]::UtcNow.AddSeconds(30)
-    do {
+  $request = $frame.Substring(5) | ConvertFrom-Json
+  if (-not $request.storage) {
+    try { $port.Write("`nEAR1 {""id"":$probeId,""open"":true}`n") } catch { exit 11 }
+    $probe = Read-Reply $probeId 4
+    if (-not $probe -and -not $script:rebooted) {
+      # Older firmware accepts the original readiness probe during manual setup.
       try { $port.Write("`nEAR1 {""id"":$probeId}`n") } catch { exit 11 }
-      $probe = Read-Reply $probeId 1
-    } while (-not $probe -and [DateTime]::UtcNow -lt $until -and -not $script:rebooted)
-    if (-not $probe -and -not $script:rebooted) { exit 15 }
+      $probe = Read-Reply $probeId 3
+    }
+    if ($probe -and ($probe | ConvertFrom-Json).approval) {
+      $until = [DateTime]::UtcNow.AddSeconds(30)
+      do {
+        try { $port.Write("`nEAR1 {""id"":$probeId}`n") } catch { exit 11 }
+        $probe = Read-Reply $probeId 1
+      } while (-not $probe -and [DateTime]::UtcNow -lt $until -and -not $script:rebooted)
+      if (-not $probe -and -not $script:rebooted) { exit 15 }
+    }
+    if (-not $probe -or -not ($probe | ConvertFrom-Json).ok) {
+      if ($script:rebooted) { exit 14 }
+      exit 13
+    }
   }
-  if (-not $probe -or -not ($probe | ConvertFrom-Json).ok) {
-    if ($script:rebooted) { exit 14 }
-    exit 13
+  if ($env:EARDROP_SETUP_DESTINATION) {
+    $total = [long]$request.storage.total
+    $file = [System.IO.File]::Open($env:EARDROP_SETUP_DESTINATION, 'Truncate', 'Write', 'ReadWrite')
+    try {
+      for ($offset = [long]0; $offset -lt $total;) {
+        $request.storage.offset = $offset
+        $port.Write("`nEAR1 " + ($request | ConvertTo-Json -Depth 5 -Compress) + "`n")
+        $line = Read-Reply $id 10
+        if (-not $line) { exit 12 }
+        $part = $line | ConvertFrom-Json
+        if (-not $part.ok) { [Console]::WriteLine($line); exit 0 }
+        $hex = [string]$part.data.hex
+        $count = [Math]::Min([long]4096, $total - $offset)
+        if ($part.data.offset -ne $offset -or $hex.Length -ne 2*$count) { exit 12 }
+        $bytes = New-Object byte[] $count
+        for ($n=0; $n -lt $count; $n++) {
+          $bytes[$n] = [Convert]::ToByte($hex.Substring(2*$n, 2), 16)
+        }
+        $file.Write($bytes, 0, $count)
+        $offset += $count
+      }
+      $file.Flush($true)
+      [Console]::WriteLine("{""id"":$id,""ok"":true}")
+      exit 0
+    } finally { $file.Dispose() }
   }
   try {
     $port.Write("`n" + $frame + "`n")
   } catch { exit 11 }
-  $reply = Read-Reply $id 7
+  $wait = if ($frame.Contains('"action":"format"')) { 90 } else { 10 }
+  $reply = Read-Reply $id $wait
   if ($reply) { [Console]::WriteLine($reply); exit 0 }
   exit 12
 } finally { $port.Dispose() }
 "#;
-    let mut child = Command::new(Path::new(&system).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
+    let mut command = Command::new(Path::new(&system).join("System32/WindowsPowerShell/v1.0/powershell.exe"))
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env("EARDROP_SETUP_PORT", port).env("EARDROP_SETUP_ID", id.to_string())
-        .creation_flags(0x08000000).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| "USB 설정을 시작할 수 없습니다.")?;
+        .creation_flags(0x08000000).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command.env_remove("EARDROP_SETUP_DESTINATION");
+    if let Some(path) = destination { command.env("EARDROP_SETUP_DESTINATION", path); }
+    let mut child = command.spawn().map_err(|_| "USB 설정을 시작할 수 없습니다.")?;
     let sent = child.stdin.take().ok_or("USB 입력을 열지 못했습니다.")?.write_all(frame.as_bytes());
     let output = child.wait_with_output().map_err(|_| "USB 설정을 마치지 못했습니다.")?;
     match output.status.code() {
         Some(10) => return Err(format!("{port} 포트를 열지 못했습니다. ESPHome Web이나 시리얼 모니터를 끄고, 녹음기를 뽑았다 연결해 포트 번호를 확인하세요.")),
         Some(11) => return Err(format!("{port} 포트에 데이터를 쓰지 못했습니다.")),
+        Some(12) if frame.contains("\"storage\":") => return Err("녹음기의 SD 작업 결과를 확인하지 못했습니다. USB 연결과 대기 화면을 확인하세요.".into()),
         Some(12) => return Err("설정 모드 응답은 받았지만 저장 결과를 확인하지 못했습니다.".into()),
         Some(13) => return Err(format!("{port} 포트는 열렸지만 설정 모드 응답이 없어 설정을 보내지 않았습니다. 녹음기에 ‘설정 모드’가 표시되는지 확인하세요.")),
         Some(14) => return Err("USB 연결 중 녹음기가 다시 시작됐습니다. 대기 화면이 뜨면 설정 모드에 다시 들어가세요.".into()),
@@ -101,7 +151,7 @@ try {
 }
 
 #[cfg(target_os = "linux")]
-fn exchange(port: &str, frame: &str, id: u32) -> Result<String, String> {
+fn exchange(port: &str, frame: &str, id: u32, _: Option<&Path>) -> Result<String, String> {
     use std::{fs::OpenOptions, io::Read, process::Command, time::{Duration, Instant}};
     let path = Path::new(port);
     if !path.starts_with("/dev") { return Err("/dev/ttyACM0 같은 기기 포트를 지정하세요.".into()); }
@@ -123,14 +173,14 @@ fn exchange(port: &str, frame: &str, id: u32) -> Result<String, String> {
                     }
                 }
                 line.clear();
-            } else if line.len() < 4096 { line.push(byte); }
+            } else if line.len() < 16384 { line.push(byte); }
         }
     }
     Err(no_reply())
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn exchange(_: &str, _: &str, _: u32) -> Result<String, String> {
+fn exchange(_: &str, _: &str, _: u32, _: Option<&Path>) -> Result<String, String> {
     Err("USB 기기 관리는 Windows와 Linux에서 지원합니다.".into())
 }
 

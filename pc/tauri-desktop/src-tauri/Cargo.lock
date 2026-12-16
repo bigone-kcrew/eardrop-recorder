@@ -886,6 +886,7 @@ dependencies = [
  "eardrop-native-prototype",
  "eardrop-process-experiment",
  "eardrop-worker-experiment",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tauri",

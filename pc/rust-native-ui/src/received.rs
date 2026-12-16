@@ -12,9 +12,14 @@ pub struct Received {
     pub status: String,
     pub markers: Vec<f64>,
     recording_id: Option<String>,
+    pub source_id: Option<String>,
+    pub title: Option<String>,
+    catalog_id: String,
 }
 
 impl Received {
+    pub fn local_id(&self) -> Option<&str> { Some(&self.catalog_id) }
+
     pub fn audio_path(&self, root: &Path) -> io::Result<PathBuf> {
         let rid = self
             .recording_id
@@ -61,8 +66,7 @@ fn plain_metadata(path: &Path) -> io::Result<fs::Metadata> {
     Ok(info)
 }
 
-/// Inspect the receiver's rollback-journal catalog without updating status or timestamps.
-pub fn list(root: &Path) -> io::Result<Vec<Received>> {
+fn catalog(root: &Path, flags: OpenFlags) -> io::Result<Connection> {
     if !root.is_absolute() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -86,16 +90,23 @@ pub fn list(root: &Path) -> io::Result<Vec<Received>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         _ => return Err(io::ErrorKind::InvalidData.into()),
     }
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW;
-    let db = Connection::open_with_flags(&db_path, flags).map_err(io::Error::other)?;
+    let db = Connection::open_with_flags(&db_path, flags | OpenFlags::SQLITE_OPEN_NOFOLLOW).map_err(io::Error::other)?;
     db.busy_timeout(Duration::from_millis(250))
         .map_err(io::Error::other)?;
+    Ok(db)
+}
+
+/// Inspect the receiver's rollback-journal catalog without updating status or timestamps.
+pub fn list(root: &Path) -> io::Result<Vec<Received>> {
+    let db = catalog(root, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut query = db
         .prepare(
             "SELECT start_iso, mode, duration_s, status,
                 CASE WHEN json_valid(meta) THEN json_extract(meta, '$.recording_id') END,
-                CASE WHEN json_valid(meta) THEN json_extract(meta, '$.markers') END
-         FROM recordings ORDER BY start_iso DESC, rid LIMIT 1000",
+                CASE WHEN json_valid(meta) THEN json_extract(meta, '$.markers') END,
+                CASE WHEN json_valid(meta) THEN COALESCE(json_extract(meta, '$.source_recording_id'), json_extract(meta, '$.recording_id')) END, rid,
+                CASE WHEN json_valid(meta) THEN json_extract(meta, '$.title') END
+         FROM recordings WHERE status IS NOT 'deleted' ORDER BY start_iso DESC, rid LIMIT 1000",
         )
         .map_err(io::Error::other)?;
     let rows = query
@@ -106,6 +117,9 @@ pub fn list(root: &Path) -> io::Result<Vec<Received>> {
                 duration_s: row.get(2)?,
                 status: row.get(3)?,
                 recording_id: row.get(4).unwrap_or(None),
+                source_id: row.get(6).unwrap_or(None),
+                catalog_id: row.get(7)?,
+                title: row.get(8).unwrap_or(None),
                 markers: row.get::<_, Option<String>>(5).ok().flatten()
                     .and_then(|raw| serde_json::from_str::<Vec<serde_json::Value>>(&raw).ok())
                     .into_iter().flatten().filter_map(|value| value.as_f64())
@@ -115,6 +129,45 @@ pub fn list(root: &Path) -> io::Result<Vec<Received>> {
         .map_err(io::Error::other)?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(io::Error::other)
+}
+
+/// Update the display title or move the WAV to a recoverable folder on the same drive.
+pub fn manage(root: &Path, row: &Received, title: Option<&str>) -> io::Result<()> {
+    let audio = row.audio_path(root)?;
+    let mut db = catalog(root, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(io::Error::other)?;
+    if let Some(title) = title {
+        if title.len() > 160 || title.chars().any(char::is_control) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let count = transaction.execute(
+            "UPDATE recordings SET meta=json_set(meta, '$.title', ?1) WHERE rid=?2 AND status IS NOT 'deleted'",
+            rusqlite::params![title, row.catalog_id],
+        ).map_err(io::Error::other)?;
+        if count != 1 { return Err(io::ErrorKind::NotFound.into()); }
+        return transaction.commit().map_err(io::Error::other);
+    }
+
+    let trash = audio.parent().ok_or(io::ErrorKind::InvalidInput)?.join(".deleted");
+    match fs::create_dir(&trash) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && plain_metadata(&trash)?.is_dir() => {}
+        Err(e) => return Err(e),
+    }
+    let destination = trash.join(audio.file_name().ok_or(io::ErrorKind::InvalidData)?);
+    if destination.try_exists()? { return Err(io::ErrorKind::AlreadyExists.into()); }
+    let count = transaction.execute(
+        "UPDATE recordings SET status='deleted' WHERE rid=?1 AND status IS NOT 'deleted'",
+        [&row.catalog_id],
+    ).map_err(io::Error::other)?;
+    if count != 1 { return Err(io::ErrorKind::NotFound.into()); }
+    fs::rename(&audio, &destination)?;
+    if let Err(error) = transaction.commit() {
+        fs::rename(destination, audio)?;
+        return Err(io::Error::other(error));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -156,6 +209,14 @@ mod tests {
         assert_eq!(rows[1].audio_path(dir.path()).unwrap(), audio);
         assert!(rows[2].audio_path(dir.path()).is_err());
         assert_eq!(std::fs::read(&db).unwrap(), original_db);
+
+        manage(dir.path(), &rows[1], Some("새 제목")).unwrap();
+        let updated = list(dir.path()).unwrap();
+        assert_eq!(updated[1].title.as_deref(), Some("새 제목"));
+        manage(dir.path(), &updated[1], None).unwrap();
+        assert!(!audio.exists());
+        assert_eq!(fs::read(dir.path().join("personal/.deleted/note.wav")).unwrap(), b"synthetic");
+        assert_eq!(list(dir.path()).unwrap().len(), 2);
 
         #[cfg(unix)]
         {

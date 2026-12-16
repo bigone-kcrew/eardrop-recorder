@@ -157,11 +157,23 @@ impl Receiver {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
             Err(_) => Err(()),
         };
-        match (present(&meta_path)?, present(&wav_path)?) {
+        let wav_path = match (present(&meta_path)?, present(&wav_path)?) {
             (false, false) => return Ok(None),
-            (true, true) => {},
+            (true, true) => wav_path,
+            (true, false) => {
+                // A desktop deletion keeps the original audio in its recovery folder.
+                let recovery = dir.join(".deleted");
+                if !matches!(fs::symlink_metadata(&recovery), Ok(info) if info.file_type().is_dir()) {
+                    return Err(());
+                }
+                let recovered = recovery.join(format!("{rid}.wav"));
+                if !matches!(fs::symlink_metadata(&recovered), Ok(info) if info.file_type().is_file()) {
+                    return Err(());
+                }
+                recovered
+            }
             _ => return Err(()),
-        }
+        };
         let meta = json_read(&meta_path).ok_or(())?;
         if !meta.is_object() || meta.get("recording_id").and_then(Value::as_str) != Some(rid) { return Err(()); }
         let expected_sha = meta.get("sha256").and_then(Value::as_str).filter(|sha| valid_sha(sha)).ok_or(())?;

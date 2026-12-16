@@ -45,6 +45,16 @@ jobs:
           name: eardrop-tauri-windows-x64
           path: pc/tauri-desktop/src-tauri/target/release/eardrop-desktop.exe
           if-no-files-found: error
+      - name: Test and build the Wi-Fi receiver
+        working-directory: pc/rust-core
+        run: |
+          cargo test --locked --features synthetic-receiver-tests --test receiver
+          cargo build --locked --release --features experimental-lan-receiver --bin eardrop-receive
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-receiver-windows-x64
+          path: pc/rust-core/target/release/eardrop-receive.exe
+          if-no-files-found: error
       - name: Verify and build the device management CLI
         working-directory: tools/rust-usb-installer
         run: |

@@ -47,6 +47,29 @@ pub struct Storage { _mounted: MountedCard }
 
 #[allow(dead_code)]
 impl Storage {
+    /// Requires exclusive access and no active file handles on drive zero.
+    pub fn format_card(&mut self) -> Result<(), StorageError> {
+        use esp_idf_svc::sys::{self, FM_FAT32, FRESULT_FR_OK, MKFS_PARM};
+        let options = MKFS_PARM {
+            fmt: FM_FAT32 as _,
+            n_fat: 2,
+            ..Default::default()
+        };
+        let mut work = vec![0u8; 4096];
+        // Drive zero is the SD card registered by mount().
+        let unmounted = unsafe { sys::f_mount(std::ptr::null_mut(), c"0:".as_ptr(), 0) };
+        if unmounted != FRESULT_FR_OK {
+            return Err(io::Error::other(format!("SD unmount error {unmounted}")).into());
+        }
+        let result = unsafe {
+            sys::f_mkfs(c"0:".as_ptr(), &options, work.as_mut_ptr().cast(), work.len() as _)
+        };
+        if result != FRESULT_FR_OK {
+            return Err(io::Error::other(format!("FAT32 format error {result}")).into());
+        }
+        Ok(())
+    }
+
     /// Mount the card in one-bit mode and verify that the FAT root is readable.
     pub fn mount(slot: SDMMC1<'static>, clk:Gpio39<'static>, cmd:Gpio41<'static>, data:Gpio40<'static>) -> Result<Self, StorageError> {
         // Existing SD_MMC.setPins(clk=39, cmd=41, d0=40); 1-bit mode.

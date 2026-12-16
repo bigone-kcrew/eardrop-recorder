@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Badge } from "@/components/ui/badge";
@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Firmware } from "./firmware";
+import { DeviceFiles } from "./device-files";
 import { DeviceManagement } from "./device-management";
 import { SummarySettings } from "./summary-settings";
 import { fileIn, FolderSettings, type Folders } from "./folders";
 import "./index.css";
 
-type Recording = { date: string; mode: string; duration: number; status: string };
+type Recording = { date: string; mode: string; duration: number; status: string; source_id?: string; title?: string; id?: string };
 type Snapshot = { stage: string; download: string; error?: string };
 type Result = { title: string; summary?: { summary: string; decisions: string[]; todos: string[] }; utterances: { start: number; speaker: number | null; text: string }[] };
 const initial: Snapshot = { stage: "idle", download: "idle" };
@@ -47,6 +48,8 @@ function App() {
   const [folders, setFolders] = useState<Folders>();
   const [inbox, setInbox] = useState<string>();
   const [rows, setRows] = useState<Recording[]>([]);
+  const [renaming, setRenaming] = useState<{ id: string; title: string }>();
+  const [recordingFilter, setRecordingFilter] = useState("all");
   const [model, setModel] = useState<ModelId>("cohere-nano");
   const [mode, setMode] = useState("memo");
   const [diarization, setDiarization] = useState("nemotron");
@@ -165,16 +168,41 @@ function App() {
   }, [worker.stage]);
 
   useEffect(() => {
-    if (!folders || !isTauri()) return;
+    if (!folders || inbox || !isTauri()) return;
     let current = true;
-    invoke<Recording[]>("open_saved_inbox").then((data) => {
-      if (current && data) {
-        setInbox(folders.recordings);
-        setRows(data);
-      }
-    }).catch((error) => { if (current) setNotice(String(error)); });
-    return () => { current = false; };
-  }, [folders]);
+    let pending = false;
+    async function discoverInbox() {
+      if (pending || !folders) return;
+      pending = true;
+      try {
+        const data = await invoke<Recording[] | null>("open_saved_inbox");
+        if (current && data) {
+          setInbox(folders.recordings);
+          setRows(data);
+        }
+      } catch (error) { if (current) setNotice(String(error)); }
+      finally { pending = false; }
+    }
+    void discoverInbox();
+    const timer = setInterval(() => void discoverInbox(), 5000);
+    return () => { current = false; clearInterval(timer); };
+  }, [folders, inbox]);
+
+  useEffect(() => {
+    if (!inbox || !isTauri()) return;
+    let cancelled = false;
+    let pending = false;
+    const timer = setInterval(async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const data = await invoke<Recording[] | null>("refresh_inbox", { folder: inbox });
+        if (!cancelled && data) setRows(data);
+      } catch { /* Keep the last complete list until the receiver is readable again. */ }
+      finally { pending = false; }
+    }, 5000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [inbox]);
 
   const readInbox = async (folder: string) => {
     setInboxNotice("");
@@ -183,6 +211,19 @@ function App() {
       setInbox(data ? folder : undefined);
       setRows(data ?? []);
       if (!data) setInboxNotice("이 폴더는 아직 수신기로 초기화되지 않았습니다. 기기 연결에서 Wi-Fi 수신 설정을 확인하세요.");
+    } catch (error) { setInboxNotice(String(error)); }
+  };
+
+  const manageReceived = async (row: Recording, title: string | null) => {
+    if (!row.id) return;
+    try {
+      const current = row.title || row.date.replace("T", " ");
+      if (title === null && !await ask(`PC에서 ‘${current}’ WAV를 삭제할까요? 파일은 수신 폴더의 복구용 폴더로 이동합니다.`,
+        { title: "PC 녹음 삭제", kind: "warning" })) return;
+      const updated = await invoke<Recording[]>("manage_received", { id: row.id, title });
+      setRows(updated);
+      setRenaming(undefined);
+      setInboxNotice(title === null ? "PC 녹음을 복구용 폴더로 옮겼습니다." : "PC에 표시할 이름을 변경했습니다.");
     } catch (error) { setInboxNotice(String(error)); }
   };
 
@@ -217,7 +258,7 @@ function App() {
     }
     setStarting(true);
     try {
-      await invoke("start_job", { job: { audio, receivedIndex, model, mode, diarization,
+      await invoke("start_job", { job: { audio, receivedIndex, receivedId: receivedIndex === undefined ? undefined : rows[receivedIndex]?.id, model, mode, diarization,
         sttDevice: activeDevice(sttDevice, sttOptions, recommendedStt),
         diarDevice: activeDevice(diarDevice, diarOptions, recommendedDiar) } });
       setResult(undefined);
@@ -281,14 +322,27 @@ function App() {
             {inbox ? <Button variant="outline" size="sm" onClick={() => void readInbox(inbox)}>목록 새로고침</Button>
               : <Button variant="outline" size="sm" onClick={() => setTab("device")}>Wi-Fi 수신 설정</Button>}
             <Button variant="outline" size="sm" onClick={() => void chooseInbox()}>수신 폴더 선택</Button>
+            {!!rows.length && <select aria-label="녹음 구분" value={recordingFilter} onChange={event => setRecordingFilter(event.target.value)}>
+              <option value="all">전체</option><option value="personal">음성 메모</option><option value="meeting">회의</option>
+            </select>}
             {inboxNotice && <p role="status" className="w-full text-sm">{inboxNotice}</p>}
           </CardContent>
           {rows.length > 0 && <CardContent className="overflow-x-auto"><table className="w-full text-left text-sm">
             <thead className="text-muted-foreground"><tr><th scope="col">시작</th><th scope="col">구분</th><th scope="col">길이</th><th scope="col">상태</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
-            <tbody>{rows.map((row, i) => <tr key={i} className="border-t [&>td]:py-2 [&>td]:pr-3">
-              <td>{row.date.replace("T", " ")}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td><td>{time(row.duration)}</td>
+            <tbody>{rows.map((row, i) => (recordingFilter === "all" || row.mode === recordingFilter) && <tr key={row.id ?? i} className="border-t [&>td]:py-2 [&>td]:pr-3">
+              <td>{row.title && <div className="font-medium">{row.title}</div>}{row.date.replace("T", " ")}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td><td>{time(row.duration)}</td>
               <td><Badge variant="outline">{labels[row.status] ?? row.status}</Badge></td>
-              <td><Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(i)}>이 녹음 전사</Button></td>
+              <td><Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(i)}>이 녹음 전사</Button>
+                {row.id && (renaming?.id === row.id && renaming ? <form className="inline-flex flex-wrap gap-1" onSubmit={event => {
+                  event.preventDefault(); void manageReceived(row, renaming.title.trim());
+                }}>
+                  <input className="w-40 rounded-md border px-2" aria-label="PC 표시 이름" value={renaming.title} maxLength={160}
+                    onChange={event => setRenaming({ id: renaming.id, title: event.target.value })} />
+                  <Button type="submit" size="sm" disabled={active}>저장</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setRenaming(undefined)}>취소</Button>
+                </form> : <><Button size="sm" variant="outline" disabled={active} onClick={() => setRenaming({ id: row.id!, title: row.title ?? "" })}>이름 변경</Button>
+                  <Button size="sm" variant="outline" disabled={active} onClick={() => void manageReceived(row, null)}>PC에서 삭제</Button></>)}
+              </td>
             </tr>)}</tbody>
           </table></CardContent>}
         </Card>
@@ -327,6 +381,7 @@ function App() {
         <h1 className="text-xl font-bold">기기 연결</h1>
         <SectionHelp label="녹음기 연결 방법">펌웨어 설치는 아래 USB 펌웨어 메뉴를 사용하세요. 설치한 뒤에는 USB로 설정하거나, USB를 분리하고 두 버튼을 함께 눌러 휴대폰에서 QR로 설정할 수 있습니다.</SectionHelp>
         <DeviceManagement />
+        <DeviceFiles receivedIds={new Set(rows.flatMap(row => row.source_id ? [row.source_id] : []))} />
         <Card>
           <CardHeader><CardTitle>Wi-Fi 녹음 수신</CardTitle>
             <CardDescription>{inbox ? "수신 목록을 열었습니다. 현재 기기 연결 여부는 수신기에서 확인하세요." : "수신 폴더가 아직 준비되지 않았습니다."}</CardDescription>
