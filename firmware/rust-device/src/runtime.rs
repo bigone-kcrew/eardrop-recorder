@@ -538,6 +538,8 @@ pub fn run(p: Peripherals) -> Result<()> {
                 if let Ok(driver) = usb.as_mut() {
                     if driver.is_connected() && setup_request.poll_open(driver) {
                         approve_until = Some(Instant::now() + Duration::from_secs(30));
+                        boot = GestureDetector::default();
+                        pwr = GestureDetector::default();
                         screens.set(View::UsbSetupApproval);
                         continue;
                     }
