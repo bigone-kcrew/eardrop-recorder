@@ -75,6 +75,8 @@ fn list_and_usb_setup_have_their_device_glyphs() {
     assert_eq!(frame.missing_glyphs(), 0);
     panel_status::render(&mut frame, &View::UsbSetupFailed, false, 16000);
     assert_eq!(frame.missing_glyphs(), 0);
+    panel_status::render(&mut frame, &View::UsbSetupApproval, false, 16000);
+    assert_eq!(frame.missing_glyphs(), 0);
     panel_status::render(&mut frame, &View::PhoneSetup {
         ssid: "EARDROP-01AB".into(), password: "M2PW254R9K".into(),
     }, false, 16000);
