@@ -33,8 +33,10 @@ use esp_idf_svc::{
         peripherals::Peripherals,
         units::Hertz,
     },
+    ipv4,
+    netif::{EspNetif, NetifConfiguration, NetifStack},
     sys,
-    wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi},
+    wifi::{AuthMethod, BlockingWifi, ClientConfiguration, Configuration, EspWifi, WifiDriver},
 };
 use std::{
     error::Error,
@@ -357,7 +359,16 @@ pub fn run(p: Peripherals) -> Result<()> {
         Ok((sum / 16) * 2)
     };
     let events = EspSystemEventLoop::take()?;
-    let wifi = Mutex::new(BlockingWifi::wrap(EspWifi::new(p.modem, events.clone(), None)?, events)?);
+    let wifi = WifiDriver::new(p.modem, events.clone(), None)?;
+    let ap = EspNetif::new_with_conf(&NetifConfiguration {
+        ip_configuration: Some(ipv4::Configuration::Router(ipv4::RouterConfiguration {
+            subnet: ipv4::Subnet { gateway: std::net::Ipv4Addr::new(192, 168, 4, 1), mask: ipv4::Mask(24) },
+            ..Default::default()
+        })),
+        ..NetifConfiguration::wifi_default_router()
+    })?;
+    let wifi = EspWifi::wrap_all(wifi, EspNetif::new(NetifStack::Sta)?, ap)?;
+    let wifi = Mutex::new(BlockingWifi::wrap(wifi, events)?);
     let uploader = Uploader {
         sd: queue::SdGate::default(),
         shutdown: AtomicBool::new(false),
