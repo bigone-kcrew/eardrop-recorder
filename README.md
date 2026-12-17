@@ -4,7 +4,7 @@
 
 <p align="center">버튼 두 개로 담고, 글로 이어 보는 음성 기록 도구</p>
 
-Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하고, Windows 앱이나 Linux CLI에서 WAV·M4A를 전사합니다. 회의는 선택한 화자 구분 모델로 발언자를 나눌 수 있고, Windows 앱에서 결과를 HTML·TXT·Markdown·CSV·JSON으로 저장할 수 있습니다.
+Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모와 회의를 녹음하고, Windows 앱이나 Linux CLI에서 WAV·M4A를 전사합니다. 회의는 선택한 화자 구분 모델로 발언자를 나눌 수 있고, Windows 앱에서 결과를 HTML·TXT·Markdown·CSV·JSON으로 저장할 수 있습니다.
 
 ## 다운로드
 

@@ -56,7 +56,7 @@ pub fn local_recordings(state: State<'_, Library>) -> Result<Vec<Audio>, String>
 
 #[tauri::command]
 pub fn remember_audio(state: State<'_, Library>, path: PathBuf, mode: String) -> Result<(), String> {
-    if !matches!(mode.as_str(), "memo" | "lecture" | "meeting") {
+    if !matches!(mode.as_str(), "memo" | "meeting") {
         return Err("녹음 구분을 확인하세요.".into());
     }
     let path = path.canonicalize().map_err(|e| e.to_string())?;

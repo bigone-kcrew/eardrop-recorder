@@ -445,7 +445,7 @@ function App() {
   const start = (receivedIndex?: number, file?: LocalAudio) => action(async () => {
     const audio = file?.path;
     if (receivedIndex === undefined && !audio) return;
-    const documentMode = file?.mode === "personal" ? "memo" : file?.mode ?? mode;
+    const documentMode = file ? (file.mode === "meeting" ? "meeting" : "memo") : mode;
     const meeting = receivedIndex === undefined ? documentMode === "meeting" : rows[receivedIndex]?.mode === "meeting";
     if (selectedFiles?.[0] === false || (meeting && diarId !== "none" && selectedFiles?.[1] === false)) {
       openModels();
@@ -534,11 +534,11 @@ function App() {
           <CardContent className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2 text-sm">구분
               <select value={recordingFilter} onChange={event => setRecordingFilter(event.target.value)}>
-                <option value="all">전체</option><option value="personal">음성 메모</option><option value="lecture">강연</option><option value="meeting">회의</option>
+                <option value="all">전체</option><option value="personal">음성 메모</option><option value="meeting">회의</option>
               </select>
             </label>
             <select aria-label="가져올 파일의 녹음 구분" value={mode} onChange={event => setMode(event.target.value)}>
-              <option value="memo">음성 메모로 열기</option><option value="lecture">강연으로 열기</option><option value="meeting">회의로 열기</option>
+              <option value="memo">음성 메모로 열기</option><option value="meeting">회의로 열기</option>
             </select>
             {(rows.length > 0 || local.length > 0 || deviceRows.length > 0) &&
               <Button size="sm" variant="outline" onClick={() => void browseAudio()}>음성 파일 열기</Button>}
@@ -575,10 +575,10 @@ function App() {
               </td>
             </tr>; })}
             {local.filter(row => !receivedKeys.has(deviceKey(row.mode, row.source_id)) &&
-              (recordingFilter === "all" || recordingFilter === (row.mode === "memo" ? "personal" : row.mode))).map(row => {
+              (recordingFilter === "all" || recordingFilter === (row.mode === "meeting" ? "meeting" : "personal"))).map(row => {
               const key = deviceKey(row.mode, row.source_id) || row.path;
               return <tr key={row.path} className="border-t [&>td]:py-2 [&>td]:pr-3">
-                <td><div className="font-medium">{row.title}</div>{row.date && <span className="text-xs text-muted-foreground">{row.date.replace("T", " ")}</span>}</td><td>{row.mode === "meeting" ? "회의" : row.mode === "lecture" ? "강연" : "음성 메모"}</td>
+                <td><div className="font-medium">{row.title}</div>{row.date && <span className="text-xs text-muted-foreground">{row.date.replace("T", " ")}</span>}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td>
                 <td>{row.duration ? time(row.duration) : "—"}</td><td><Badge variant="outline">PC에 있음{statusText(row.mode, row.source_id)}</Badge></td>
                 <td>{documents.has(key) && !(jobKey === key && active) ? <Button size="sm" variant="outline" onClick={() => void openDocument(key)}>전사·회의록 열기</Button>
                   : <Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(undefined, row)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}

@@ -109,7 +109,7 @@ fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
     let mut desktop = state.lock().map_err(|e| e.to_string())?;
     let (audio, start_iso, duration_s, markers, title, mode) = match (job.audio, job.received_index) {
         (Some(path), None) => (path, job.start_iso.unwrap_or_default(), job.duration_s.unwrap_or_default(), Vec::new(), job.title, match job.mode.as_str() {
-            "memo" => Mode::Memo, "lecture" => Mode::Lecture, "meeting" => Mode::Meeting,
+            "memo" | "lecture" => Mode::Memo, "meeting" => Mode::Meeting,
             _ => return Err("문서 형식을 선택하세요.".into()),
         }),
         (None, Some(index)) => {
