@@ -28,7 +28,6 @@ function ignoredImports(): string[] {
 }
 const deviceKey = (mode: string, id?: string) => id ? `${mode}:${id}` : "";
 type Snapshot = { stage: string; download: string; error?: string };
-type Result = { title: string; summary?: { summary: string; decisions: string[]; todos: string[] }; utterances: { start: number; speaker: number | null; text: string }[] };
 const initial: Snapshot = { stage: "idle", download: "idle" };
 const models = {
   "whisper-tiny": "Whisper tiny", "whisper-small": "Whisper small Q5",
@@ -51,6 +50,7 @@ const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 
 function App() {
   const [tab, setTab] = useState("inbox");
+  const [libraryView, setLibraryView] = useState("recordings");
   const [section, setSection] = useState("recorder");
   const [local, setLocal] = useState<LocalAudio[]>([]);
   const [deviceRows, setDeviceRows] = useState<DeviceRecording[]>([]);
@@ -67,6 +67,7 @@ function App() {
   const [libraryReady, setLibraryReady] = useState(false);
   const syncLock = useRef(false);
   const failedImport = useRef(new Set<string>());
+  const failedCleanup = useRef(new Set<string>());
   const copies = new Set(local.map(row => deviceKey(row.mode, row.source_id)).filter(Boolean));
 
   const [folders, setFolders] = useState<Folders>();
@@ -138,7 +139,8 @@ function App() {
   const activeDevice = (value: string, options: DeviceOption[], recommended: DeviceOption) =>
     value === "auto" ? recommended.id : options.some((option) => option.id === value) ? value : cpu.id;
   const [worker, setWorker] = useState<Snapshot>(initial);
-  const [result, setResult] = useState<Result>();
+  const [reportUrl, setReportUrl] = useState("");
+  const [reportVersion, setReportVersion] = useState(0);
   const [format, setFormat] = useState("html");
   const [notice, setNotice] = useState("");
   const [inboxNotice, setInboxNotice] = useState("");
@@ -237,7 +239,7 @@ function App() {
   useEffect(() => {
     if (worker.stage !== "completed") return;
     let current = true;
-    invoke<Result>("transcript").then(() => {
+    invoke("transcript").then(() => {
       if (current && jobKey) {
         setDocuments(previous => new Set([...previous, jobKey]));
       }
@@ -303,9 +305,9 @@ function App() {
 
   function openDocument(id: string) {
     return action(async () => {
-      const document = await invoke<Result>("open_document", { id });
+      const url = await invoke<string>("document_preview", { id });
       setOpenedDocument(id);
-      setResult(document);
+      setReportUrl(url);
       setTab("results");
     });
   }
@@ -322,7 +324,10 @@ function App() {
         if (!page.next || page.next <= after) break;
         after = page.next;
       } while (true);
-      if (link.kind === "usb" && (deviceLink?.kind !== "usb" || deviceLink.port !== link.port)) failedImport.current.clear();
+      if (link.kind === "usb" && (deviceLink?.kind !== "usb" || deviceLink.port !== link.port)) {
+        failedImport.current.clear();
+        failedCleanup.current.clear();
+      }
       setDeviceRows(recordings);
       setDeviceLink(link);
       setSyncMessage(link.kind === "usb" ? `USB 연결 · ${link.port}` : "Wi-Fi 직접 연결");
@@ -362,8 +367,7 @@ function App() {
     const key = deviceKey(row.mode, row.id);
     setImporting(key);
     try {
-      const removed = await invoke<boolean>("import_device_recording", { connection: link, item: row, removeAfterCopy });
-      if (removed) setDeviceRows(previous => previous.filter(item => deviceKey(item.mode, item.id) !== key));
+      await invoke("import_device_recording", { connection: link, item: row });
       failedImport.current.delete(key);
     } catch (error) {
       failedImport.current.add(key);
@@ -376,13 +380,32 @@ function App() {
   }
 
   useEffect(() => {
-    if (!libraryReady || !localReady || !autoImport || tab !== "inbox" || deviceLink?.kind !== "usb" || importing) return;
+    if (!libraryReady || !localReady || tab !== "inbox" || deviceLink?.kind !== "usb" || importing || syncLock.current) return;
+    const link = deviceLink;
+    const sent = removeAfterCopy ? deviceRows.find(row => {
+      const key = deviceKey(row.mode, row.id);
+      return row.state === "sent" && (receivedKeys.has(key) || copies.has(key)) && !failedCleanup.current.has(key);
+    }) : undefined;
+    if (sent) {
+      const key = deviceKey(sent.mode, sent.id);
+      syncLock.current = true;
+      setImporting(key);
+      void invoke("manage_device_recording", { connection: link, item: sent, title: null })
+        .then(() => setDeviceRows(previous => previous.filter(row => deviceKey(row.mode, row.id) !== key)))
+        .catch(error => {
+          failedCleanup.current.add(key);
+          setSyncMessage(`기기 원본을 정리하지 못했습니다. ${String(error)}`);
+        })
+        .finally(() => { syncLock.current = false; setImporting(""); });
+      return;
+    }
+    if (!autoImport) return;
     const next = deviceRows.find(row => {
       const key = deviceKey(row.mode, row.id);
       return !receivedKeys.has(key) && !copies.has(key) && !failedImport.current.has(key) && !manuallyRemoved.current.has(key);
     });
     if (next) void importRecording(next, deviceLink);
-  }, [autoImport, tab, deviceLink, deviceRows, local, rows, importing, libraryReady, localReady]);
+  }, [autoImport, removeAfterCopy, tab, deviceLink, deviceRows, local, rows, importing, libraryReady, localReady]);
 
   function openRecorderSettings() { setSection("recorder"); setTab("settings"); }
   function openModels() { setSection("processing"); setTab("settings"); }
@@ -485,7 +508,6 @@ function App() {
       await invoke("start_job", { job: { audio, receivedIndex, receivedId: receivedIndex === undefined ? undefined : rows[receivedIndex]?.id, documentId: id, title: file?.title, startIso: file?.date, durationS: file?.duration, model, mode: documentMode, diarization,
         sttDevice: selectedStt,
         diarDevice: selectedDiar } });
-      setResult(undefined);
       setJobKey(id);
       setWorker((before) => ({ ...before, stage: "queued", error: undefined }));
     } finally { setStarting(false); }
@@ -494,9 +516,26 @@ function App() {
   const saveResult = () => action(async () => {
     const path = await save({ defaultPath: folders ? fileIn(folders.output, `이어들어.${format}`) : `이어들어.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
     if (!path) return;
-    await invoke("save_result", { path, documentId: openedDocument });
-    setNotice("결과를 저장했습니다.");
+    const withAudio = await invoke<boolean>("save_result", { path, documentId: openedDocument });
+    setNotice(withAudio ? "HTML과 원본 녹음을 저장했습니다. 공유할 때 두 파일을 함께 보내세요." :
+      format === "html" ? "HTML을 저장했습니다. 원본 녹음은 찾지 못했습니다." : "결과를 저장했습니다.");
   });
+
+  const showingDocuments = libraryView === "documents";
+  const hasResults = (key: string) => documents.has(key) && !(jobKey === key && active);
+  const matchesFilter = (kind: string) =>
+    recordingFilter === "all" || recordingFilter === (kind === "meeting" ? "meeting" : "personal");
+  const visibleReceived = rows.map((row, index) => ({
+    row, index, key: deviceKey(row.mode, row.source_id) || row.id || "",
+  })).filter(({ row, key }) => matchesFilter(row.mode) && (!showingDocuments || hasResults(key)));
+  const visibleLocal = local.map(row => ({ row, key: deviceKey(row.mode, row.source_id) || row.path }))
+    .filter(({ row, key }) => !receivedKeys.has(deviceKey(row.mode, row.source_id)) &&
+      matchesFilter(row.mode) && (!showingDocuments || hasResults(key)));
+  const visibleDevice = showingDocuments ? [] : deviceRows.filter(row => {
+    const key = deviceKey(row.mode, row.id);
+    return !receivedKeys.has(key) && !copies.has(key) && matchesFilter(row.mode);
+  });
+  const hasVisibleRows = visibleReceived.length + visibleLocal.length + visibleDevice.length > 0;
 
   return <Tabs value={tab} onValueChange={setTab}>
     <header className="border-b bg-card">
@@ -519,50 +558,54 @@ function App() {
           <h1 className="text-xl font-bold">녹음 목록</h1>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline">{deviceLink ? syncMessage : "녹음기 연결 대기"}</Badge>
-            {deviceRows.length > 0 && <Badge variant="secondary">전송 대기 {deviceRows.filter(row => row.state === "pending").length}건</Badge>}
-            <Button size="sm" variant="outline" onClick={openRecorderSettings}>녹음기 설정</Button>
+            {deviceRows.length > 0 && <Badge variant="secondary">녹음기 서버 전송 대기 {deviceRows.filter(row => row.state === "pending").length}건</Badge>}
           </div>
         </div>
-        {rows.length === 0 && local.length === 0 && deviceRows.length === 0 && <div className="rounded-xl bg-[#18253b] p-8 text-white sm:p-12">
-          <div className="mx-auto grid max-w-lg gap-3 sm:grid-cols-2">
-            <Button className="h-24 bg-white/10 text-white hover:bg-white/20" onClick={openRecorderSettings}>녹음기 연결</Button>
-            <Button className="h-24 bg-white/10 text-white hover:bg-white/20" onClick={() => void browseAudio()}>음성 파일 열기</Button>
+        <Tabs value={libraryView} onValueChange={setLibraryView} className="gap-4">
+        <TabsList aria-label="녹음 목록 보기">
+          <TabsTrigger value="recordings">녹음 목록</TabsTrigger>
+          <TabsTrigger value="documents">전사·회의록 목록</TabsTrigger>
+        </TabsList>
+        <TabsContent value={libraryView} className="space-y-4">
+        {!showingDocuments && <div className="grid gap-3 rounded-xl bg-[#18253b] p-4 sm:grid-cols-2">
+          <Button className="h-14 bg-white/10 text-white hover:bg-white/20" onClick={openRecorderSettings}>녹음기 연결</Button>
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <select className="text-foreground" aria-label="가져올 파일의 녹음 구분" value={mode} onChange={event => setMode(event.target.value)}>
+              <option value="memo">음성 메모로 열기</option><option value="meeting">회의로 열기</option>
+            </select>
+            <Button className="h-14 flex-1 bg-white/10 text-white hover:bg-white/20" onClick={() => void browseAudio()}>음성 파일 열기</Button>
           </div>
         </div>}
         <Card>
-          <CardHeader><CardTitle className="flex items-center gap-2">전체 녹음 <Help label="녹음 목록 도움말">USB는 PC로 가져오고, Wi-Fi 전송은 녹음기에 설정한 수신 서버로 보냅니다.</Help></CardTitle></CardHeader>
+          <CardHeader><CardTitle className="flex items-center gap-2">{showingDocuments ? "전사 완료" : "전체 녹음"} {!showingDocuments && <Help label="녹음 목록 도움말">USB는 PC로 가져오고, Wi-Fi 전송은 녹음기에 설정한 수신 서버로 보냅니다.</Help>}</CardTitle></CardHeader>
           <CardContent className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2 text-sm">구분
               <select value={recordingFilter} onChange={event => setRecordingFilter(event.target.value)}>
                 <option value="all">전체</option><option value="personal">음성 메모</option><option value="meeting">회의</option>
               </select>
             </label>
-            <select aria-label="가져올 파일의 녹음 구분" value={mode} onChange={event => setMode(event.target.value)}>
-              <option value="memo">음성 메모로 열기</option><option value="meeting">회의로 열기</option>
-            </select>
-            {(rows.length > 0 || local.length > 0 || deviceRows.length > 0) &&
-              <Button size="sm" variant="outline" onClick={() => void browseAudio()}>음성 파일 열기</Button>}
+            {!showingDocuments && <>
             {ports.length > 1 && <select aria-label="녹음기 USB 포트" value={usbPort} onChange={event => setUsbPort(event.target.value)}>
               <option value="">USB 포트 선택</option>{ports.map(port => <option key={port}>{port}</option>)}
             </select>}
             <Button size="sm" variant="outline" onClick={() => {
               failedImport.current.clear();
+              failedCleanup.current.clear();
               if (deviceLink) void syncDevice(deviceLink);
               else if (usbPort || ports.length === 1) void syncDevice({ kind: "usb", port: usbPort || ports[0] });
               if (inbox) void readInbox(inbox);
             }}>새로고침</Button>
             {active && <Button size="sm" variant="outline" onClick={() => void action(() => invoke("cancel", { download: false }))}>전사 취소</Button>}
             {(syncMessage || inboxNotice) && <p role="status" className="w-full text-sm text-muted-foreground">{inboxNotice || syncMessage}</p>}
+            </>}
           </CardContent>
-          {(rows.length > 0 || local.length > 0 || deviceRows.length > 0) && <CardContent className="overflow-x-auto"><table className="w-full text-left text-sm">
+          {hasVisibleRows ? <CardContent className="overflow-x-auto"><table className="w-full text-left text-sm">
             <thead className="text-muted-foreground"><tr><th scope="col">녹음</th><th scope="col">구분</th><th scope="col">길이</th><th scope="col">상태</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
-            <tbody>{rows.map((row, i) => {
-              const key = deviceKey(row.mode, row.source_id) || row.id || "";
-              return (recordingFilter === "all" || row.mode === recordingFilter) && <tr key={row.id ?? i} className="border-t [&>td]:py-2 [&>td]:pr-3">
+            <tbody>{visibleReceived.map(({ row, index, key }) => <tr key={row.id ?? index} className="border-t [&>td]:py-2 [&>td]:pr-3">
               <td>{row.title && <div className="font-medium">{row.title}</div>}{row.date.replace("T", " ")}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td><td>{time(row.duration)}</td>
-              <td><Badge variant="outline">PC에 있음{statusText(row.mode, row.source_id)}</Badge></td>
-              <td>{documents.has(key) && !(jobKey === key && active) ? <Button size="sm" variant="outline" onClick={() => void openDocument(key)}>전사·회의록 열기</Button>
-                : <Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(i)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}
+              <td><Badge variant="outline">PC 수신 완료{statusText(row.mode, row.source_id)}</Badge></td>
+              <td>{hasResults(key) ? <Button size="sm" variant="outline" onClick={() => void openDocument(key)}>결과 보기</Button>
+                : <Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(index)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}
                 {row.id && (renaming?.id === row.id && renaming ? <form className="inline-flex flex-wrap gap-1" onSubmit={event => {
                   event.preventDefault(); void manageReceived(row, renaming.title.trim());
                 }}>
@@ -573,14 +616,11 @@ function App() {
                 </form> : <><Button size="sm" variant="outline" disabled={active} onClick={() => setRenaming({ id: row.id!, title: row.title ?? "" })}>이름 변경</Button>
                   <Button size="sm" variant="outline" disabled={active} onClick={() => void manageReceived(row, null)}>PC에서 삭제</Button></>)}
               </td>
-            </tr>; })}
-            {local.filter(row => !receivedKeys.has(deviceKey(row.mode, row.source_id)) &&
-              (recordingFilter === "all" || recordingFilter === (row.mode === "meeting" ? "meeting" : "personal"))).map(row => {
-              const key = deviceKey(row.mode, row.source_id) || row.path;
-              return <tr key={row.path} className="border-t [&>td]:py-2 [&>td]:pr-3">
+            </tr>)}
+            {visibleLocal.map(({ row, key }) => <tr key={row.path} className="border-t [&>td]:py-2 [&>td]:pr-3">
                 <td><div className="font-medium">{row.title}</div>{row.date && <span className="text-xs text-muted-foreground">{row.date.replace("T", " ")}</span>}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td>
-                <td>{row.duration ? time(row.duration) : "—"}</td><td><Badge variant="outline">PC에 있음{statusText(row.mode, row.source_id)}</Badge></td>
-                <td>{documents.has(key) && !(jobKey === key && active) ? <Button size="sm" variant="outline" onClick={() => void openDocument(key)}>전사·회의록 열기</Button>
+                <td>{row.duration ? time(row.duration) : "—"}</td><td><Badge variant="outline">{row.source_id ? "PC에 복사됨" : "PC 파일"}{statusText(row.mode, row.source_id)}</Badge></td>
+                <td>{hasResults(key) ? <Button size="sm" variant="outline" onClick={() => void openDocument(key)}>결과 보기</Button>
                   : <Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(undefined, row)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}
                   {renaming?.id === row.path ? <form className="inline-flex flex-wrap gap-1" onSubmit={event => {
                     event.preventDefault(); void manageLocal(row, renaming.title.trim());
@@ -594,26 +634,25 @@ function App() {
                     <Button size="sm" variant="outline" disabled={active} onClick={() => void manageLocal(row, null)}>{row.source_id ? "PC에서 삭제" : "목록에서 빼기"}</Button>
                   </>}
                 </td>
-              </tr>; })}
-            {deviceRows.filter(row => {
-              const key = deviceKey(row.mode, row.id);
-              return !receivedKeys.has(key) && !copies.has(key) && (recordingFilter === "all" || recordingFilter === row.mode);
-            }).map(row => <tr key={row.path} className="border-t [&>td]:py-2 [&>td]:pr-3">
+              </tr>)}
+            {visibleDevice.map(row => <tr key={row.path} className="border-t [&>td]:py-2 [&>td]:pr-3">
               <td>{row.title || row.date || row.path.split("/").at(-1)}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td>
               <td>{time(row.duration)}</td><td><Badge variant="outline">{importing === deviceKey(row.mode, row.id) ? "PC로 가져오는 중" : row.state === "sent" ? "서버 전송 완료" : row.state === "conflict" ? "서버 전송 충돌" : "전송 대기"}</Badge></td>
               <td><Button size="sm" variant="outline" disabled={!!importing || !deviceLink} onClick={() => deviceLink && void importRecording(row, deviceLink)}>PC로 가져오기</Button></td>
             </tr>)}</tbody>
-          </table></CardContent>}
+          </table></CardContent> : <CardContent className="text-sm text-muted-foreground">
+            {showingDocuments ? "조건에 맞는 전사 결과가 없습니다." : "조건에 맞는 녹음이 없습니다."}
+          </CardContent>}
         </Card>
+        </TabsContent>
+        </Tabs>
       </TabsContent>
       <TabsContent value="results" className="space-y-4">
         <div className="flex items-center gap-3"><Button variant="outline" onClick={() => setTab("inbox")}>목록으로</Button>
-          <h1 className="text-xl font-bold">전사·회의록</h1>
+          <h1 className="text-xl font-bold">결과 보기</h1>
           <Help label="저장 형식 안내">공유용은 HTML, 문서 편집용은 Markdown, 표 작업에는 CSV를 선택하세요.</Help></div>
-        <Card><CardHeader><CardTitle>{result?.title || "전사 결과"}</CardTitle>
-          <CardDescription>{result ? `발언 ${result.utterances.length}개` : "녹음을 전사하면 여기에 표시됩니다."}</CardDescription></CardHeader>
-          {result && <CardContent className="space-y-3">
-            <div className="flex items-center gap-2">
+        {reportUrl && <>
+            <div className="flex flex-wrap items-center gap-2">
               <select aria-label="저장 형식" value={format} onChange={(e) => setFormat(e.target.value)}>{["html", "md", "txt", "csv", "json"].map((x) => <option key={x} value={x}>{x.toUpperCase()}</option>)}</select>
               <Button onClick={() => void saveResult()}>문서 내보내기</Button>
               <Button variant="outline" disabled={summarizing} onClick={() => void action(async () => {
@@ -621,21 +660,16 @@ function App() {
                 if (!destination) { setSection("storage"); setTab("settings"); throw new Error("먼저 AI 요약 서버를 설정하세요."); }
                 if (!window.confirm(`전사 내용을 ${destination}에 보내 요약하시겠습니까?`)) return;
                 setSummarizing(true);
-                try { setResult(await invoke<Result>("summarize_result", { destination, documentId: openedDocument })); }
+                try {
+                  await invoke("summarize_result", { destination, documentId: openedDocument });
+                  setReportVersion(version => version + 1);
+                }
                 finally { setSummarizing(false); }
               })}>{summarizing ? "요약 중…" : "AI 요약"}</Button>
             </div>
-            {result.summary && <section className="space-y-2 rounded-lg border p-3 text-sm">
-              <h2 className="font-medium">요약</h2><p className="whitespace-pre-wrap">{result.summary.summary}</p>
-              {result.summary.decisions.length > 0 && <ul className="list-disc pl-5">{result.summary.decisions.map((item, index) => <li key={index}>{item}</li>)}</ul>}
-              {result.summary.todos.length > 0 && <ul className="list-disc pl-5">{result.summary.todos.map((item, index) => <li key={index}>{item}</li>)}</ul>}
-            </section>}
-            {result.utterances.map((turn, i) => <article key={i} className={turn.speaker !== null && turn.speaker % 2 ? "ml-auto max-w-[85%] rounded-xl bg-muted p-3" : "mr-auto max-w-[85%] rounded-xl border p-3"}>
-              <div className="flex gap-2 text-xs tabular-nums text-muted-foreground"><span>{time(turn.start)}</span>{turn.speaker !== null && <Badge variant="outline">화자 {turn.speaker}</Badge>}</div>
-              <p className="mt-1 whitespace-pre-wrap break-words">{turn.text}</p>
-            </article>)}
-          </CardContent>}
-        </Card>
+            <iframe key={reportVersion} title="전사 결과 문서" src={reportUrl} sandbox="allow-scripts allow-downloads" allow="clipboard-write *"
+              className="block h-[calc(100vh-15rem)] min-h-[28rem] w-full rounded-xl border bg-card" />
+        </>}
       </TabsContent>
       <TabsContent value="settings" className="space-y-4">
         <h1 className="text-xl font-bold">설정</h1>
@@ -651,8 +685,8 @@ function App() {
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeAfterCopy} onChange={event => {
             setRemoveAfterCopy(event.target.checked);
             localStorage.setItem("eardrop.removeAfterCopy", event.target.checked ? "on" : "off");
-          }} />복사 후 전송 완료 원본 자동 삭제</label>
-          <Help label="원본 자동 삭제 조건">USB로 새로 복사한 WAV의 저장과 크기를 확인하고, 기기에 서버 전송 완료로 표시된 원본만 지웁니다.</Help>
+          }} />서버 전송 완료 원본 자동 삭제</label>
+          <Help label="원본 자동 삭제 조건">USB 연결 중 PC 복사본의 크기와 녹음 ID를 확인한 뒤, 기기가 서버 전송 완료로 표시한 원본을 지웁니다. 앞서 가져온 녹음에도 적용됩니다.</Help>
           <Button variant="outline" size="sm" onClick={async () => { setUsbPort(""); await syncDevice({ kind: "wifi" }); setTab("inbox"); }}>Wi-Fi 직접 연결 목록 읽기</Button>
           <Help label="Wi-Fi 직접 연결 도움말">USB를 분리하고 녹음기의 BOOT와 PWR을 함께 눌러 설정 화면을 엽니다. PC를 녹음기의 EARDROP Wi-Fi에 연결한 뒤 목록을 읽으세요.</Help>
         </div>

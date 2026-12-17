@@ -172,3 +172,7 @@ body{background:#fff;font-size:12px}.wrap{max-width:none;padding:0}
 .personal .paragraph .body{background:transparent;border:0;border-radius:0;padding:0;flex:1;color:var(--fg);box-shadow:none}
 .personal .paragraph .text{white-space:pre-wrap;min-height:1.5em;outline-offset:4px}
 .personal .paragraph .text:focus{outline:2px solid var(--accent)}
+
+.click-play, .click-play input, .click-play-enabled .bubble .text{cursor:pointer}
+#audio-picker{font-size:.8125rem;color:var(--muted)}
+#audio-picker summary{cursor:pointer}

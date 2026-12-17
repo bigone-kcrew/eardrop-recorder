@@ -286,12 +286,29 @@ fn cancel(state: State<'_, Mutex<Desktop>>, download: bool) -> Result<(), String
 }
 
 #[tauri::command]
-fn save_result(state: State<'_, Mutex<Desktop>>, path: PathBuf, document_id: Option<String>) -> Result<(), String> {
-    let desktop = state.lock().map_err(|e| e.to_string())?;
-    let document = if let Some(id) = document_id { library::open_document(id)? } else { result_document(&desktop)? };
+async fn save_result(app: tauri::AppHandle, path: PathBuf, document_id: Option<String>) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || save_result_file(&app, path, document_id))
+        .await.map_err(|error| error.to_string())?
+}
+
+fn save_result_file(app: &tauri::AppHandle, path: PathBuf, document_id: Option<String>) -> Result<bool, String> {
+    use tauri::Manager;
+    let document = if let Some(id) = &document_id {
+        library::open_document(id.clone())?
+    } else {
+        let state = app.state::<Mutex<Desktop>>();
+        let desktop = state.lock().map_err(|e| e.to_string())?;
+        result_document(&desktop)?
+    };
     let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext == "html" {
+        let source = match document_id.as_deref() {
+            Some(id) => library::document_audio(app, &library::document_token(id)?)?,
+            None => None,
+        };
+        return report::export(&path, &document, source.as_deref()).map_err(|error| error.to_string());
+    }
     let bytes = match ext.as_str() {
-        "html" => report::render(&document).into_bytes(),
         "json" => serde_json::to_vec_pretty(&document).map_err(|e| e.to_string())?,
         "md" | "csv" => {
             use eardrop_compat::minutes::{Minutes, render_md, render_csv};
@@ -301,7 +318,8 @@ fn save_result(state: State<'_, Mutex<Desktop>>, path: PathBuf, document_id: Opt
         "txt" => document["utterances"].as_array().into_iter().flatten().filter_map(|row| row["text"].as_str()).collect::<Vec<_>>().join("\n").into_bytes(),
         _ => return Err("저장 형식을 확인하세요.".into()),
     };
-    eardrop_native_prototype::local_preview::write_new(&path, &bytes).map_err(|e| e.to_string())
+    eardrop_native_prototype::local_preview::write_new(&path, &bytes).map_err(|e| e.to_string())?;
+    Ok(false)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -394,7 +412,7 @@ fn finish_window_smoke(app: tauri::AppHandle, passed: bool, step: String) {
 mod engine_install;
 use engine_install::install_cpu_engine;
 mod library;
-use library::{available_documents, import_device_recording, local_recordings, open_document, remember_audio, rename_local_audio, forget_local_audio};
+use library::{available_documents, import_device_recording, local_recordings, document_preview, remember_audio, rename_local_audio, forget_local_audio};
 mod device_files;
 use device_files::{copy_device_recording, device_catalog, format_device_sd, manage_device_recording};
 mod report;
@@ -410,6 +428,10 @@ use firmware::{firmware_devices, firmware_progress, start_firmware};
 fn main() {
     smoke_log("starting application");
     let builder = tauri::Builder::default()
+        .register_asynchronous_uri_scheme_protocol("eardrop-report", |context, request, responder| {
+            let app = context.app_handle().clone();
+            tauri::async_runtime::spawn_blocking(move || responder.respond(report::respond(&app, request)));
+        })
         .on_page_load(|_, payload| smoke_log(&format!("webview {:?}", payload.event())))
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Desktop::default()))
@@ -429,10 +451,10 @@ fn main() {
     };
     #[cfg(windows)]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, refresh_inbox, manage_received, start_job, status, transcript, folders, set_folders, engine_folder, set_engine_folder, processing_settings, save_processing_settings,
-            install_model, model_files, install_cpu_engine, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, rename_local_audio, forget_local_audio, import_device_recording, available_documents, open_document, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
+            install_model, model_files, install_cpu_engine, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, rename_local_audio, forget_local_audio, import_device_recording, available_documents, document_preview, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, refresh_inbox, manage_received, start_job, status, transcript, folders, set_folders, engine_folder, set_engine_folder, processing_settings, save_processing_settings,
-            install_model, model_files, install_cpu_engine, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, rename_local_audio, forget_local_audio, import_device_recording, available_documents, open_document, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
+            install_model, model_files, install_cpu_engine, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, rename_local_audio, forget_local_audio, import_device_recording, available_documents, document_preview, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
     builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");
 }

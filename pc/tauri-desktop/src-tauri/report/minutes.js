@@ -759,12 +759,44 @@
     });
 
     var audioInput = $("audio-source"), audioUrl;
+    var defaultAudio = player && player.getAttribute("src");
+    var toggle = $("click-play");
+    function updateClickPlay() {
+      document.body.classList.toggle("click-play-enabled", toggle.checked);
+      tx.querySelectorAll(".bubble .text").forEach(function (text) {
+        if (toggle.checked) {
+          text.setAttribute("role", "button");
+          text.tabIndex = 0;
+        } else {
+          text.removeAttribute("role");
+          text.removeAttribute("tabindex");
+        }
+        if (text.closest(".paragraph")) {
+          text.contentEditable = String(!toggle.checked);
+          if (!toggle.checked) text.setAttribute("role", "textbox");
+        }
+      });
+    }
+    toggle.addEventListener("change", updateClickPlay);
+    updateClickPlay();
     if (audioInput && player) audioInput.addEventListener("change", function () {
       if (audioUrl) URL.revokeObjectURL(audioUrl);
       var file = audioInput.files[0];
       audioUrl = file ? URL.createObjectURL(file) : null;
-      if (audioUrl) player.src = audioUrl;
+      if (audioUrl) {
+        player.src = audioUrl;
+        toggle.checked = true;
+        updateClickPlay();
+      }
+      else if (defaultAudio) player.src = defaultAudio;
       else { player.removeAttribute("src"); player.load(); }
+    });
+    if (player) player.addEventListener("error", function () { $("audio-picker").open = true; });
+    tx.addEventListener("keydown", function (event) {
+      if (toggle.checked && (event.key === "Enter" || event.key === " ") && event.target.matches(".bubble .text")) {
+        event.preventDefault();
+        event.target.click();
+      }
     });
 
     // 발언 클릭 재생은 그 발언의 끝에서 멈춘다. 시각 버튼은 기존처럼 계속 재생한다.
@@ -777,7 +809,6 @@
     });
     document.addEventListener("click", function (ev) {
       var t = ev.target.closest && ev.target.closest("button.time, button.mtime");
-      var toggle = $("click-play");
       if (!t && toggle && toggle.checked && ev.target.closest && ev.target.closest(".bubble .text")) {
         if (window.getSelection && String(window.getSelection())) return;
         t = ev.target.closest(".bubble");
@@ -789,7 +820,9 @@
       playUntil = end > start ? end : null;
       player.currentTime = start;
       var p = player.play();
-      if (p && p.catch) p.catch(function () {});
+      if (p && p.catch) p.catch(function (error) {
+        if (error.name !== "AbortError") toast("녹음을 재생하지 못했습니다. 원본 녹음 파일을 확인하세요.", true);
+      });
     });
 
     // 회의 정보: 입력하면 바로 화면(제목·읽기 보기)과 편집 상태에 반영, 저장은 [저장]/[수정본 html 저장]
@@ -899,7 +932,14 @@
       });
       setEditing(ci, false);
       var savedAudio = clone.querySelector("#player");
-      if (savedAudio && audioInput) savedAudio.removeAttribute("src");
+      if (savedAudio) {
+        if (defaultAudio && !document.body.hasAttribute("data-in-app")) savedAudio.setAttribute("src", defaultAudio);
+        else {
+          savedAudio.removeAttribute("src");
+          clone.querySelector("#click-play").removeAttribute("checked");
+          clone.querySelector("#audio-picker").setAttribute("open", "");
+        }
+      }
       var ct = clone.querySelector("#toast");
       if (ct) { ct.hidden = true; ct.textContent = ""; }
       var html = "<!doctype html>\n" + clone.outerHTML;

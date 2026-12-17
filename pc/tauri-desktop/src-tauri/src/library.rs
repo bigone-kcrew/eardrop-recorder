@@ -54,6 +54,12 @@ pub fn local_recordings(state: State<'_, Library>) -> Result<Vec<Audio>, String>
     })).collect())
 }
 
+pub fn has_device_copy(state: State<'_, Library>, id: &str, mode: &str, bytes: u64) -> Result<bool, String> {
+    Ok(local_recordings(state)?.iter().any(|entry| {
+        entry.source_id.as_deref() == Some(id) && entry.mode == mode && entry.bytes == Some(bytes)
+    }))
+}
+
 #[tauri::command]
 pub fn remember_audio(state: State<'_, Library>, path: PathBuf, mode: String) -> Result<(), String> {
     if !matches!(mode.as_str(), "memo" | "meeting") {
@@ -71,8 +77,8 @@ pub fn remember_audio(state: State<'_, Library>, path: PathBuf, mode: String) ->
 
 #[tauri::command]
 pub async fn import_device_recording(
-    app: tauri::AppHandle, connection: serde_json::Value, item: serde_json::Value, remove_after_copy: Option<bool>,
-) -> Result<bool, String> {
+    app: tauri::AppHandle, connection: serde_json::Value, item: serde_json::Value,
+) -> Result<(), String> {
     let id = item["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 64
         && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
         .ok_or("녹음 ID를 확인하세요.")?.to_owned();
@@ -86,7 +92,7 @@ pub async fn import_device_recording(
         let _guard = state.0.lock().map_err(|e| e.to_string())?;
         if load(&folder)?.iter().any(|entry| entry.path == path && entry.bytes == Some(bytes)
             && fs::metadata(&path).is_ok_and(|info| info.is_file() && info.len() == bytes)) {
-            return Ok(false);
+            return Ok(());
         }
         if path.try_exists().map_err(|e| e.to_string())? {
             return Err("같은 이름의 PC 파일이 있습니다. 녹음 파일을 확인하세요.".into());
@@ -98,20 +104,61 @@ pub async fn import_device_recording(
             duration: item["duration"].as_f64().unwrap_or_default(), bytes: Some(bytes),
         })?;
     }
-    super::device_files::copy_device_recording(app.clone(), connection.clone(), item.clone(), path).await?;
-    if remove_after_copy == Some(true) && connection["kind"] == "usb" && item["state"] == "sent" {
-        super::device_files::manage_device_recording(app, connection, item, None).await
-            .map_err(|error| format!("PC 복사는 완료했습니다. 기기 원본 정리에 실패했습니다. {error}"))?;
-        return Ok(true);
-    }
-    Ok(false)
+    super::device_files::copy_device_recording(app, connection, item, path).await
 }
 
 
-fn document_path(id: &str) -> Result<PathBuf, String> {
+pub(crate) fn document_token(id: &str) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     if id.is_empty() { return Err("녹음을 선택하세요.".into()); }
-    Ok(directory()?.join(format!("{:x}.json", Sha256::digest(id.as_bytes()))))
+    Ok(format!("{:x}", Sha256::digest(id.as_bytes())))
+}
+
+fn document_path(id: &str) -> Result<PathBuf, String> {
+    Ok(directory()?.join(format!("{}.json", document_token(id)?)))
+}
+
+pub const REPORT_ORIGIN: &str = if cfg!(windows) {
+    "http://eardrop-report.localhost"
+} else {
+    "eardrop-report://localhost"
+};
+
+#[tauri::command]
+pub fn document_preview(id: String) -> Result<String, String> {
+    open_document(id.clone())?;
+    Ok(format!("{REPORT_ORIGIN}/{}", document_token(&id)?))
+}
+
+pub fn preview_document(token: &str) -> Result<serde_json::Value, String> {
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err("문서 주소가 올바르지 않습니다.".into());
+    }
+    let path = directory()?.join(format!("{token}.json"));
+    read_document(path)
+}
+
+pub fn document_audio(app: &tauri::AppHandle, token: &str) -> Result<Option<PathBuf>, String> {
+    let desktop = app.state::<std::sync::Mutex<super::Desktop>>();
+    let desktop = desktop.lock().map_err(|e| e.to_string())?;
+    if let Some((root, rows)) = &desktop.inbox {
+        for row in rows {
+            let id = row.source_id.as_ref().map(|id| format!("{}:{id}", row.mode))
+                .or_else(|| row.local_id().map(str::to_owned));
+            if id.as_deref().and_then(|id| document_token(id).ok()).as_deref() == Some(token) {
+                if let Ok(path) = row.audio_path(root) {
+                    if path.is_file() { return Ok(Some(path)); }
+                }
+            }
+        }
+    }
+    drop(desktop);
+    let entry = local_recordings(app.state())?.into_iter().find(|row| {
+        let id = row.source_id.as_ref().map(|id| format!("{}:{id}", row.mode))
+            .unwrap_or_else(|| row.path.to_string_lossy().into_owned());
+        document_token(&id).is_ok_and(|hash| hash == token)
+    });
+    Ok(entry.map(|entry| entry.path))
 }
 
 pub fn store_document(id: &str, document: &serde_json::Value) -> Result<(), String> {
@@ -124,9 +171,12 @@ pub fn store_document(id: &str, document: &serde_json::Value) -> Result<(), Stri
     Ok(())
 }
 
-#[tauri::command]
 pub fn open_document(id: String) -> Result<serde_json::Value, String> {
-    let bytes = fs::read(document_path(&id)?).map_err(|e| e.to_string())?;
+    read_document(document_path(&id)?)
+}
+
+fn read_document(path: PathBuf) -> Result<serde_json::Value, String> {
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
 }
 

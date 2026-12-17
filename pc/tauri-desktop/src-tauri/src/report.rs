@@ -1,5 +1,6 @@
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fmt::Write};
+use std::{collections::BTreeMap, fmt::Write, fs::File, io::{self, Read, Seek, SeekFrom}, path::Path};
+use tauri::http::{header, Method, Request, Response, StatusCode};
 
 const CSS: &str = include_str!("../report/minutes.css");
 const JS: &str = include_str!("../report/minutes.js");
@@ -22,7 +23,11 @@ fn array(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
-pub fn render(result: &Value) -> String {
+pub fn render(result: &Value, audio: Option<&str>, embedded: bool) -> String {
+    let audio_src = audio.map(|src| format!(" src=\"{}\"", escape(src))).unwrap_or_default();
+    let checked = if audio.is_some() { " checked" } else { "" };
+    let picker_open = if audio.is_some() { "" } else { " open" };
+    let in_app = if embedded { " data-in-app" } else { "" };
     let title = escape(result["title"].as_str().unwrap_or("음성 기록"));
     let personal = result["mode"] != "meeting";
     let kind = if !personal { "회의" } else if result["personal_style"] == "lecture" { "강연" } else { "음성 메모" };
@@ -43,7 +48,7 @@ pub fn render(result: &Value) -> String {
 
     let mut html = format!(r#"<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title>
-<style>{CSS}</style></head><body{}><main class="wrap"><header class="card head">
+<style>{CSS}</style></head><body{}{in_app}><main class="wrap"><header class="card head">
 <h1 id="title-text" data-base="{title}">{title}</h1><dl class="facts">
 <div><dt>날짜</dt><dd>{date}</dd></div><div><dt>길이</dt><dd>{duration}</dd></div>
 <div><dt>구분</dt><dd>{kind}</dd></div></dl>"#, if personal { r#" class="personal""# } else { "" });
@@ -70,9 +75,10 @@ pub fn render(result: &Value) -> String {
 <label>장소<input id="info-location" maxlength="200"></label>
 <label class="wide"{hidden}>참석자<textarea id="info-attendees" maxlength="1000"></textarea></label>
 <label class="wide">메모<textarea id="info-memo" maxlength="5000"></textarea></label></div></section>
-<label>원본 녹음 선택 <input id="audio-source" type="file" accept="audio/*,.wav,.m4a"></label>
-<audio id="player" controls preload="metadata"></audio>
-<label class="click-play"><input type="checkbox" id="click-play"> 발언 내용을 눌러 해당 부분 재생</label></header>"#);
+<audio id="player" controls preload="metadata"{audio_src}></audio>
+<label class="click-play"><input type="checkbox" id="click-play"{checked}> 발언을 눌러 해당 구간 재생</label>
+<details id="audio-picker"{picker_open}><summary>원본 녹음 파일 선택</summary>
+<input id="audio-source" aria-label="원본 녹음" type="file" accept="audio/*,.wav,.m4a"></details></header>"#);
 
     if result["summary"].is_object() {
         let summary = &result["summary"];
@@ -131,6 +137,104 @@ pub fn render(result: &Value) -> String {
     html
 }
 
+pub fn export(path: &Path, document: &Value, audio: Option<&Path>) -> io::Result<bool> {
+    use eardrop_native_prototype::local_preview::write_new;
+    let Some(audio) = audio else {
+        write_new(path, render(document, None, false).as_bytes())?;
+        return Ok(false);
+    };
+    let directory = path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let suffix = if audio_type(audio) == "audio/mp4" { ".m4a" } else { ".wav" };
+    let mut output = tempfile::Builder::new().prefix("eardrop-audio-").suffix(suffix).rand_bytes(12)
+        .tempfile_in(directory)?;
+    io::copy(&mut File::open(audio)?, output.as_file_mut())?;
+    output.as_file().sync_all()?;
+    let (_, audio_path) = output.keep().map_err(|error| error.error)?;
+    let name = audio_path.file_name().expect("generated audio filename").to_string_lossy();
+    if let Err(error) = write_new(path, render(document, Some(&name), false).as_bytes()) {
+        let _ = std::fs::remove_file(&audio_path);
+        return Err(error);
+    }
+    Ok(true)
+}
+
+fn audio_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) if ext.eq_ignore_ascii_case("m4a") => "audio/mp4",
+        _ => "audio/wav",
+    }
+}
+
+pub fn respond(app: &tauri::AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let path = request.uri().path().strip_prefix('/').unwrap_or_default();
+    let (token, audio) = path.strip_suffix("/audio").map_or((path, false), |token| (token, true));
+    let response = Response::builder().header(header::CACHE_CONTROL, "no-store");
+    if request.method() != Method::GET && !(audio && request.method() == Method::HEAD) {
+        return response.status(StatusCode::METHOD_NOT_ALLOWED).body(Vec::new()).unwrap();
+    }
+    if let Ok(document) = super::library::preview_document(token) {
+        let source = super::library::document_audio(app, token).ok().flatten();
+        if audio {
+            if let Some(path) = source {
+                if let Ok(result) = respond_audio(&path, &request) {
+                    return result;
+                }
+            }
+        } else {
+            let base = super::library::REPORT_ORIGIN;
+            let url = source.map(|_| format!("{base}/{token}/audio"));
+            return response
+                .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+                .header(header::CONTENT_SECURITY_POLICY, format!(
+                    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: {base}; img-src data:"
+                ))
+                .body(render(&document, url.as_deref(), true).into_bytes()).unwrap();
+        }
+    }
+    response.status(StatusCode::NOT_FOUND).header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+        .body("전사 결과 또는 원본 녹음을 열 수 없습니다.".as_bytes().to_vec()).unwrap()
+}
+
+fn audio_range(range: &str, size: u64) -> Option<(u64, u64)> {
+    let (start, end) = range.strip_prefix("bytes=")?.split_once('-')?;
+    let last = size.checked_sub(1)?;
+    if start.is_empty() {
+        let count = end.parse::<u64>().ok()?.min(size);
+        return (count > 0).then(|| (size - count, last));
+    }
+    let start = start.parse::<u64>().ok()?;
+    let end = if end.is_empty() { last } else { end.parse::<u64>().ok()?.min(last) };
+    (start <= end).then_some((start, end))
+}
+
+fn respond_audio(path: &Path, request: &Request<Vec<u8>>) -> io::Result<Response<Vec<u8>>> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut response = Response::builder()
+        .header(header::CONTENT_TYPE, audio_type(path))
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CACHE_CONTROL, "no-store");
+    let (start, length) = if let Some(range) = request.headers().get(header::RANGE) {
+        let Some((start, end)) = range.to_str().ok().and_then(|value| audio_range(value, size)) else {
+            return Ok(response.status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CONTENT_RANGE, format!("bytes */{size}")).body(Vec::new()).unwrap());
+        };
+        let end = end.min(start.saturating_add(1024 * 1024 - 1));
+        response = response.status(StatusCode::PARTIAL_CONTENT)
+            .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}"));
+        (start, end - start + 1)
+    } else {
+        (0, size)
+    };
+    let mut bytes = Vec::new();
+    if request.method() != Method::HEAD {
+        file.seek(SeekFrom::Start(start))?;
+        file.take(length).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != length { return Err(io::ErrorKind::UnexpectedEof.into()); }
+    }
+    Ok(response.header(header::CONTENT_LENGTH, length.to_string()).body(bytes).unwrap())
+}
+
 fn write_marker(html: &mut String, index: usize, time: f64) {
     let _ = write!(html, r#"<div class="marker" id="mk-{index}" data-t="{time}"><button type="button" class="mtime" data-t="{time}">★ {}</button></div>"#, clock(time));
 }
@@ -139,14 +243,41 @@ fn write_marker(html: &mut String, index: usize, time: f64) {
 mod tests {
     use super::*;
     #[test]
+    fn parses_browser_audio_ranges() {
+        assert_eq!(audio_range("bytes=0-", 100), Some((0, 99)));
+        assert_eq!(audio_range("bytes=20-999", 100), Some((20, 99)));
+        assert_eq!(audio_range("bytes=-10", 100), Some((90, 99)));
+        assert_eq!(audio_range("bytes=100-", 100), None);
+        assert_eq!(audio_range("bytes=0-", 0), None);
+        assert_eq!(audio_range("bytes=0-4,9-11", 100), None);
+    }
+
+    #[test]
+    fn exports_audio_beside_the_linked_html() {
+        let input = tempfile::tempdir().unwrap();
+        let output = tempfile::tempdir().unwrap();
+        let source = input.path().join("source.M4A");
+        let html = output.path().join("회의.html");
+        std::fs::write(&source, b"audio").unwrap();
+        assert!(export(&html, &json!({"mode":"meeting"}), Some(&source)).unwrap());
+        let text = std::fs::read_to_string(&html).unwrap();
+        let audio = text.split_once(r#"<audio id="player" controls preload="metadata" src=""#)
+            .unwrap().1.split('"').next().unwrap();
+        assert!(audio.starts_with("eardrop-audio-") && audio.ends_with(".m4a"));
+        assert_eq!(std::fs::read(output.path().join(audio)).unwrap(), b"audio");
+        assert!(export(&html, &json!({}), Some(&source)).is_err());
+        assert_eq!(std::fs::read_dir(output.path()).unwrap().count(), 2);
+    }
+
+    #[test]
     fn renders_editable_minutes_and_keeps_recording_metadata() {
         let html = render(&json!({
             "title":"<img>", "mode":"meeting", "markers":[2.0],
             "summary":{"summary":"요약 예시","decisions":["결정 예시"],"todos":["할 일 예시"]},
             "speaker_names":{"1":"</script>"},
             "utterances":[{"start":1.0,"end":3.0,"speaker":1,"text":"<script>&"}]
-        }));
-        for value in ["id=\"info-toggle\"", "id=\"group-add\"", "id=\"mk-0\"", "결정 예시", "data-end=\"3\"", "&lt;script&gt;&amp;", "\\u003c/script\\u003e"] {
+        }), Some("audio.wav"), false);
+        for value in ["id=\"info-toggle\"", "id=\"group-add\"", "id=\"mk-0\"", "결정 예시", "data-end=\"3\"", "src=\"audio.wav\"", "id=\"click-play\" checked", "&lt;script&gt;&amp;", "\\u003c/script\\u003e"] {
             assert!(html.contains(value), "{value}");
         }
         assert_eq!(html.matches("<script>").count(), 1);

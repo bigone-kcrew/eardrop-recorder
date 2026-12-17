@@ -172,7 +172,9 @@ pub async fn manage_device_recording(
                 row.source_id.as_deref() == Some(item.id.as_str()) && row.mode == item.mode
                     && row.audio_path(root).and_then(fs::metadata).is_ok_and(|m| m.len() == item.bytes)
             }));
-            if !matches_copy && !received {
+            drop(desktop);
+            let imported = super::library::has_device_copy(app.state(), &item.id, &item.mode, item.bytes)?;
+            if !matches_copy && !received && !imported {
                 return Err("같은 녹음의 PC 복사본을 확인하지 못했습니다. 먼저 WAV를 복사하세요.".into());
             }
             json!({"action":"delete","path":item.path,"recording_id":item.id})
