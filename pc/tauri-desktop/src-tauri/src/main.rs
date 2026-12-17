@@ -21,12 +21,17 @@ struct Desktop {
     download: Manager,
     inbox: Option<(PathBuf, Vec<received::Received>)>,
     summary: Option<Value>,
+    document_id: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Job {
     audio: Option<PathBuf>,
+    document_id: Option<String>,
+    title: Option<String>,
+    start_iso: Option<String>,
+    duration_s: Option<f64>,
     received_index: Option<usize>,
     received_id: Option<String>,
     model: String,
@@ -103,7 +108,7 @@ fn open_saved_inbox(state: State<'_, Mutex<Desktop>>) -> Result<Option<Value>, S
 fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
     let mut desktop = state.lock().map_err(|e| e.to_string())?;
     let (audio, start_iso, duration_s, markers, title, mode) = match (job.audio, job.received_index) {
-        (Some(path), None) => (path, String::new(), 0., Vec::new(), None, match job.mode.as_str() {
+        (Some(path), None) => (path, job.start_iso.unwrap_or_default(), job.duration_s.unwrap_or_default(), Vec::new(), job.title, match job.mode.as_str() {
             "memo" => Mode::Memo, "lecture" => Mode::Lecture, "meeting" => Mode::Meeting,
             _ => return Err("문서 형식을 선택하세요.".into()),
         }),
@@ -133,9 +138,11 @@ fn start_job(state: State<'_, Mutex<Desktop>>, job: Job) -> Result<(), String> {
         engines: engine_directory().map_err(|e| e.to_string())?,
         title, start_iso, duration_s, markers,
     };
-    desktop.summary = None;
     desktop.preview.start_with(audio, default_root().map_err(|e| e.to_string())?.join("models"), "ko", options)
-        .map_err(str::to_owned)
+        .map_err(str::to_owned)?;
+    desktop.summary = None;
+    desktop.document_id = job.document_id;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -167,7 +174,9 @@ fn status(state: State<'_, Mutex<Desktop>>) -> Result<Snapshot, String> {
 #[tauri::command]
 fn transcript(state: State<'_, Mutex<Desktop>>) -> Result<Value, String> {
     let desktop = state.lock().map_err(|e| e.to_string())?;
-    result_document(&desktop)
+    let document = result_document(&desktop)?;
+    if let Some(id) = &desktop.document_id { library::store_document(id, &document)?; }
+    Ok(document)
 }
 
 fn result_document(desktop: &Desktop) -> Result<Value, String> {
@@ -183,12 +192,18 @@ fn result_document(desktop: &Desktop) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn summarize_result(app: tauri::AppHandle, destination: String) -> Result<Value, String> {
+async fn summarize_result(app: tauri::AppHandle, destination: String, document_id: Option<String>) -> Result<Value, String> {
     use eardrop_compat::merge::Utterance;
     use tauri::Manager;
     let state = app.state::<Mutex<Desktop>>();
-    let result = state.lock().map_err(|e| e.to_string())?.preview.result().ok_or("요약할 결과가 없습니다.")?;
-    let document = &result.transcript;
+    let live_result = if document_id.is_none() {
+        Some(state.lock().map_err(|e| e.to_string())?.preview.result().ok_or("요약할 결과가 없습니다.")?)
+    } else { None };
+    let mut document = if let Some(id) = &document_id {
+        library::open_document(id.clone())?
+    } else {
+        live_result.as_ref().ok_or("요약할 결과가 없습니다.")?.transcript.clone()
+    };
     let mode = document["mode"].as_str().unwrap_or("personal").to_owned();
     let utterances: Vec<_> = document["utterances"].as_array().into_iter().flatten().filter_map(|turn| {
         Some(Utterance { start: turn["start"].as_f64()?, end: turn["end"].as_f64()?,
@@ -200,8 +215,16 @@ async fn summarize_result(app: tauri::AppHandle, destination: String) -> Result<
     if destination != connection.destination()? { return Err("요약 서버가 변경됐습니다. 주소를 다시 확인하세요.".into()); }
     let summary = tauri::async_runtime::spawn_blocking(move || connection.summarize(true, &utterances, &mode))
         .await.map_err(|e| e.to_string())??;
+    if let Some(id) = document_id {
+        if let Some(title) = summary["title"].as_str().filter(|title| !title.trim().is_empty()) {
+            document["title"] = Value::String(title.into());
+        }
+        document["summary"] = summary;
+        library::store_document(&id, &document)?;
+        return Ok(document);
+    }
     let mut desktop = state.lock().map_err(|e| e.to_string())?;
-    if !desktop.preview.result().is_some_and(|current| Arc::ptr_eq(&current, &result)) {
+    if !desktop.preview.result().is_some_and(|current| live_result.as_ref().is_some_and(|result| Arc::ptr_eq(&current, result))) {
         return Err("전사 결과가 바뀌어 요약을 적용하지 않았습니다.".into());
     }
     desktop.summary = Some(summary);
@@ -263,9 +286,9 @@ fn cancel(state: State<'_, Mutex<Desktop>>, download: bool) -> Result<(), String
 }
 
 #[tauri::command]
-fn save_result(state: State<'_, Mutex<Desktop>>, path: PathBuf) -> Result<(), String> {
+fn save_result(state: State<'_, Mutex<Desktop>>, path: PathBuf, document_id: Option<String>) -> Result<(), String> {
     let desktop = state.lock().map_err(|e| e.to_string())?;
-    let document = result_document(&desktop)?;
+    let document = if let Some(id) = document_id { library::open_document(id)? } else { result_document(&desktop)? };
     let ext = path.extension().and_then(|value| value.to_str()).unwrap_or("").to_ascii_lowercase();
     let bytes = match ext.as_str() {
         "html" => report::render(&document).into_bytes(),
@@ -275,7 +298,8 @@ fn save_result(state: State<'_, Mutex<Desktop>>, path: PathBuf) -> Result<(), St
             let data = Minutes::from_json(&document)?;
             if ext == "md" { render_md(&data) } else { render_csv(&data) }.into_bytes()
         }
-        _ => return desktop.preview.save_as(&path).map_err(|e| e.to_string()),
+        "txt" => document["utterances"].as_array().into_iter().flatten().filter_map(|row| row["text"].as_str()).collect::<Vec<_>>().join("\n").into_bytes(),
+        _ => return Err("저장 형식을 확인하세요.".into()),
     };
     eardrop_native_prototype::local_preview::write_new(&path, &bytes).map_err(|e| e.to_string())
 }
@@ -367,6 +391,8 @@ fn finish_window_smoke(app: tauri::AppHandle, passed: bool, step: String) {
     }
 }
 
+mod library;
+use library::{available_documents, import_device_recording, local_recordings, open_document, remember_audio};
 mod device_files;
 use device_files::{copy_device_recording, device_catalog, format_device_sd, manage_device_recording};
 mod report;
@@ -386,6 +412,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Desktop::default()))
         .manage(device_files::DeviceFiles::default())
+        .manage(library::Library::default())
         .manage(locations::LocationLock::default());
     #[cfg(windows)]
     let builder = {
@@ -400,10 +427,10 @@ fn main() {
     };
     #[cfg(windows)]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, refresh_inbox, manage_received, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
+            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, import_device_recording, available_documents, open_document, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, refresh_inbox, manage_received, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
+            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, import_device_recording, available_documents, open_document, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
     builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");
 }
