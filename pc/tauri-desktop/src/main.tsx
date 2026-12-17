@@ -20,6 +20,12 @@ type LocalAudio = { path: string; title: string; source_id?: string; mode: strin
 type DeviceRecording = { id: string; path: string; title: string; mode: string; date: string; duration: number; bytes: number; state: string };
 type DeviceLink = { kind: "usb"; port: string } | { kind: "wifi" };
 type Catalog = { recordings: DeviceRecording[]; next: string | null };
+function ignoredImports(): string[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem("eardrop.ignoredImports") ?? "[]");
+    return Array.isArray(stored) ? stored.filter((key): key is string => typeof key === "string") : [];
+  } catch { return []; }
+}
 const deviceKey = (mode: string, id?: string) => id ? `${mode}:${id}` : "";
 type Snapshot = { stage: string; download: string; error?: string };
 type Result = { title: string; summary?: { summary: string; decisions: string[]; todos: string[] }; utterances: { start: number; speaker: number | null; text: string }[] };
@@ -67,7 +73,12 @@ function App() {
   const [inbox, setInbox] = useState<string>();
   const [rows, setRows] = useState<Recording[]>([]);
   const receivedKeys = new Set(rows.map(row => deviceKey(row.mode, row.source_id)).filter(Boolean));
-  const manuallyRemoved = useRef(new Set<string>());
+  const manuallyRemoved = useRef(new Set(ignoredImports()));
+  function ignoreAutomaticImport(mode: string, sourceId?: string) {
+    if (!sourceId) return;
+    manuallyRemoved.current.add(deviceKey(mode, sourceId));
+    localStorage.setItem("eardrop.ignoredImports", JSON.stringify([...manuallyRemoved.current]));
+  }
   const deviceByKey = new Map(deviceRows.map(row => [deviceKey(row.mode, row.id), row] as const));
   const statusText = (mode: string, id?: string) => {
     const row = deviceByKey.get(deviceKey(mode, id));
@@ -219,8 +230,9 @@ function App() {
           setInbox(folders.recordings);
           setRows(data);
         }
+        if (current) setLibraryReady(true);
       } catch (error) { if (current) setNotice(String(error)); }
-      finally { pending = false; if (current) setLibraryReady(true); }
+      finally { pending = false; }
     }
     void discoverInbox();
     const timer = setInterval(() => void discoverInbox(), 5000);
@@ -245,7 +257,9 @@ function App() {
 
   useEffect(() => {
     if (!isTauri()) return;
-    void invoke<LocalAudio[]>("local_recordings").then(setLocal).catch(error => setNotice(String(error))).finally(() => setLocalReady(true));
+    void invoke<LocalAudio[]>("local_recordings").then(data => {
+      setLocal(data); setLocalReady(true);
+    }).catch(error => setNotice(String(error)));
   }, []);
 
 
@@ -280,6 +294,7 @@ function App() {
         if (!page.next || page.next <= after) break;
         after = page.next;
       } while (true);
+      if (link.kind === "usb" && (deviceLink?.kind !== "usb" || deviceLink.port !== link.port)) failedImport.current.clear();
       setDeviceRows(recordings);
       setDeviceLink(link);
       setSyncMessage(link.kind === "usb" ? `USB 연결 · ${link.port}` : "Wi-Fi 직접 연결");
@@ -356,6 +371,19 @@ function App() {
     } catch (error) { setInboxNotice(String(error)); }
   };
 
+  const manageLocal = (row: LocalAudio, title: string | null) => action(async () => {
+    if (title === null) {
+      const message = row.source_id ? "가져온 WAV를 복구용 폴더로 이동할까요?" : "목록에서 이 파일을 뺄까요? 원본 파일은 그대로 보관됩니다.";
+      if (!await ask(message, { title: row.title, kind: "warning" })) return;
+      await invoke("forget_local_audio", { path: row.path });
+      ignoreAutomaticImport(row.mode, row.source_id);
+    } else {
+      await invoke("rename_local_audio", { path: row.path, title });
+    }
+    setRenaming(undefined);
+    setLocal(await invoke<LocalAudio[]>("local_recordings"));
+  });
+
   const manageReceived = async (row: Recording, title: string | null) => {
     if (!row.id) return;
     try {
@@ -363,7 +391,7 @@ function App() {
       if (title === null && !await ask(`PC에서 ‘${current}’ WAV를 삭제할까요? 파일은 수신 폴더의 복구용 폴더로 이동합니다.`,
         { title: "PC 녹음 삭제", kind: "warning" })) return;
       const updated = await invoke<Recording[]>("manage_received", { id: row.id, title });
-      if (title === null && row.source_id) manuallyRemoved.current.add(deviceKey(row.mode, row.source_id));
+      if (title === null) ignoreAutomaticImport(row.mode, row.source_id);
       setRows(updated);
       setRenaming(undefined);
       setInboxNotice(title === null ? "PC 녹음을 복구용 폴더로 옮겼습니다." : "PC에 표시할 이름을 변경했습니다.");
@@ -462,7 +490,8 @@ function App() {
             <select aria-label="가져올 파일의 녹음 구분" value={mode} onChange={event => setMode(event.target.value)}>
               <option value="memo">음성 메모로 열기</option><option value="lecture">강연으로 열기</option><option value="meeting">회의로 열기</option>
             </select>
-            <Button size="sm" variant="outline" onClick={() => void browseAudio()}>음성 파일 열기</Button>
+            {(rows.length > 0 || local.length > 0 || deviceRows.length > 0) &&
+              <Button size="sm" variant="outline" onClick={() => void browseAudio()}>음성 파일 열기</Button>}
             {ports.length > 1 && <select aria-label="녹음기 USB 포트" value={usbPort} onChange={event => setUsbPort(event.target.value)}>
               <option value="">USB 포트 선택</option>{ports.map(port => <option key={port}>{port}</option>)}
             </select>}
@@ -476,7 +505,7 @@ function App() {
             {(syncMessage || inboxNotice) && <p role="status" className="w-full text-sm text-muted-foreground">{inboxNotice || syncMessage}</p>}
           </CardContent>
           {(rows.length > 0 || local.length > 0 || deviceRows.length > 0) && <CardContent className="overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead className="text-muted-foreground"><tr><th scope="col">시작</th><th scope="col">구분</th><th scope="col">길이</th><th scope="col">상태</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
+            <thead className="text-muted-foreground"><tr><th scope="col">녹음</th><th scope="col">구분</th><th scope="col">길이</th><th scope="col">상태</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
             <tbody>{rows.map((row, i) => {
               const key = deviceKey(row.mode, row.source_id) || row.id || "";
               return (recordingFilter === "all" || row.mode === recordingFilter) && <tr key={row.id ?? i} className="border-t [&>td]:py-2 [&>td]:pr-3">
@@ -499,10 +528,22 @@ function App() {
               (recordingFilter === "all" || recordingFilter === (row.mode === "memo" ? "personal" : row.mode))).map(row => {
               const key = deviceKey(row.mode, row.source_id) || row.path;
               return <tr key={row.path} className="border-t [&>td]:py-2 [&>td]:pr-3">
-                <td>{row.title}</td><td>{row.mode === "meeting" ? "회의" : row.mode === "lecture" ? "강연" : "음성 메모"}</td>
+                <td><div className="font-medium">{row.title}</div>{row.date && <span className="text-xs text-muted-foreground">{row.date.replace("T", " ")}</span>}</td><td>{row.mode === "meeting" ? "회의" : row.mode === "lecture" ? "강연" : "음성 메모"}</td>
                 <td>{row.duration ? time(row.duration) : "—"}</td><td><Badge variant="outline">PC에 있음{statusText(row.mode, row.source_id)}</Badge></td>
                 <td>{documents.has(key) && !(jobKey === key && active) ? <Button size="sm" variant="outline" onClick={() => void openDocument(key)}>전사·회의록 열기</Button>
-                  : <Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(undefined, row)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}</td>
+                  : <Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(undefined, row)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}
+                  {renaming?.id === row.path ? <form className="inline-flex flex-wrap gap-1" onSubmit={event => {
+                    event.preventDefault(); void manageLocal(row, renaming.title.trim());
+                  }}>
+                    <input className="w-40 rounded-md border px-2" aria-label="PC 표시 이름" value={renaming.title} maxLength={160}
+                      onChange={event => setRenaming({ id: row.path, title: event.target.value })} />
+                    <Button type="submit" size="sm" disabled={active}>저장</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setRenaming(undefined)}>취소</Button>
+                  </form> : <>
+                    <Button size="sm" variant="outline" disabled={active} onClick={() => setRenaming({ id: row.path, title: row.title })}>이름 변경</Button>
+                    <Button size="sm" variant="outline" disabled={active} onClick={() => void manageLocal(row, null)}>{row.source_id ? "PC에서 삭제" : "목록에서 빼기"}</Button>
+                  </>}
+                </td>
               </tr>; })}
             {deviceRows.filter(row => {
               const key = deviceKey(row.mode, row.id);
@@ -524,7 +565,7 @@ function App() {
           {result && <CardContent className="space-y-3">
             <div className="flex items-center gap-2">
               <select aria-label="저장 형식" value={format} onChange={(e) => setFormat(e.target.value)}>{["html", "md", "txt", "csv", "json"].map((x) => <option key={x} value={x}>{x.toUpperCase()}</option>)}</select>
-              <Button onClick={() => void saveResult()}>결과 저장</Button>
+              <Button onClick={() => void saveResult()}>문서 내보내기</Button>
               <Button variant="outline" disabled={summarizing} onClick={() => void action(async () => {
                 const { destination } = await invoke<{ destination?: string }>("summary_settings", { provider: null });
                 if (!destination) { setSection("storage"); setTab("settings"); throw new Error("먼저 AI 요약 서버를 설정하세요."); }

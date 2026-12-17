@@ -35,7 +35,11 @@ fn remember(folder: &Path, audio: Audio) -> Result<(), String> {
     let mut entries = load(folder)?;
     entries.retain(|entry| entry.path != audio.path);
     entries.insert(0, audio);
-    let bytes = serde_json::to_vec(&entries).map_err(|e| e.to_string())?;
+    write_library(folder, &entries)
+}
+
+fn write_library(folder: &Path, entries: &[Audio]) -> Result<(), String> {
+    let bytes = serde_json::to_vec(entries).map_err(|e| e.to_string())?;
     let mut file = tempfile::NamedTempFile::new_in(folder).map_err(|e| e.to_string())?;
     file.write_all(&bytes).and_then(|_| file.as_file().sync_all()).map_err(|e| e.to_string())?;
     file.persist(folder.join("library.json")).map_err(|e| e.to_string())?;
@@ -45,7 +49,9 @@ fn remember(folder: &Path, audio: Audio) -> Result<(), String> {
 #[tauri::command]
 pub fn local_recordings(state: State<'_, Library>) -> Result<Vec<Audio>, String> {
     let _guard = state.0.lock().map_err(|e| e.to_string())?;
-    Ok(load(&directory()?)?.into_iter().filter(|entry| entry.path.is_file()).collect())
+    Ok(load(&directory()?)?.into_iter().filter(|entry| fs::metadata(&entry.path).is_ok_and(|info| {
+        info.is_file() && entry.bytes.is_none_or(|bytes| bytes == info.len())
+    })).collect())
 }
 
 #[tauri::command]
@@ -82,15 +88,17 @@ pub async fn import_device_recording(
             && fs::metadata(&path).is_ok_and(|info| info.is_file() && info.len() == bytes)) {
             return Ok(());
         }
+        if path.try_exists().map_err(|e| e.to_string())? {
+            return Err("같은 이름의 PC 파일이 있습니다. 녹음 파일을 확인하세요.".into());
+        }
+        remember(&folder, Audio {
+            path: path.clone(),
+            title: item["title"].as_str().filter(|title| !title.is_empty()).unwrap_or(&id).to_owned(),
+            source_id: Some(id), mode: mode.to_owned(), date: item["date"].as_str().unwrap_or_default().to_owned(),
+            duration: item["duration"].as_f64().unwrap_or_default(), bytes: Some(bytes),
+        })?;
     }
-    super::device_files::copy_device_recording(app.clone(), connection, item.clone(), path.clone()).await?;
-    let state = app.state::<Library>();
-    let _guard = state.0.lock().map_err(|e| e.to_string())?;
-    remember(&folder, Audio {
-        path, title: item["title"].as_str().filter(|title| !title.is_empty()).unwrap_or(&id).to_owned(),
-        source_id: Some(id), mode: mode.to_owned(), date: item["date"].as_str().unwrap_or_default().to_owned(),
-        duration: item["duration"].as_f64().unwrap_or_default(), bytes: Some(bytes),
-    })
+    super::device_files::copy_device_recording(app, connection, item, path).await
 }
 
 
@@ -123,4 +131,38 @@ pub fn available_documents(ids: Vec<String>) -> Result<Vec<String>, String> {
         if document_path(&id)?.is_file() { available.push(id); }
     }
     Ok(available)
+}
+
+#[tauri::command]
+pub fn rename_local_audio(state: State<'_, Library>, path: PathBuf, title: String) -> Result<(), String> {
+    if title.is_empty() || title.len() > 160 || title.chars().any(char::is_control) {
+        return Err("녹음 이름은 비어 있지 않은 160바이트 이하의 텍스트여야 합니다.".into());
+    }
+    let _guard = state.0.lock().map_err(|e| e.to_string())?;
+    let folder = directory()?;
+    let mut entry = load(&folder)?.into_iter().find(|audio| audio.path == path)
+        .ok_or("녹음을 다시 선택하세요.")?;
+    entry.title = title;
+    remember(&folder, entry)
+}
+
+#[tauri::command]
+pub fn forget_local_audio(state: State<'_, Library>, path: PathBuf) -> Result<(), String> {
+    let _guard = state.0.lock().map_err(|e| e.to_string())?;
+    let folder = directory()?;
+    let mut entries = load(&folder)?;
+    let Some(index) = entries.iter().position(|audio| audio.path == path) else { return Ok(()); };
+    if entries[index].source_id.is_some() {
+        if path.parent() != Some(folder.as_path()) { return Err("가져온 파일의 위치를 확인하세요.".into()); }
+        let recover = folder.join(".deleted");
+        fs::create_dir_all(&recover).map_err(|e| e.to_string())?;
+        let target = recover.join(path.file_name().ok_or("파일 이름을 확인하세요.")?);
+        fs::hard_link(&path, &target).map_err(|e| e.to_string())?;
+        if let Err(error) = fs::remove_file(&path) {
+            let _ = fs::remove_file(target);
+            return Err(error.to_string());
+        }
+    }
+    entries.remove(index);
+    write_library(&folder, &entries)
 }

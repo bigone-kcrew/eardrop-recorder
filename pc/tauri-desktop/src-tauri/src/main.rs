@@ -392,7 +392,7 @@ fn finish_window_smoke(app: tauri::AppHandle, passed: bool, step: String) {
 }
 
 mod library;
-use library::{available_documents, import_device_recording, local_recordings, open_document, remember_audio};
+use library::{available_documents, import_device_recording, local_recordings, open_document, remember_audio, rename_local_audio, forget_local_audio};
 mod device_files;
 use device_files::{copy_device_recording, device_catalog, format_device_sd, manage_device_recording};
 mod report;
@@ -427,10 +427,10 @@ fn main() {
     };
     #[cfg(windows)]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, refresh_inbox, manage_received, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, import_device_recording, available_documents, open_document, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
+            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, rename_local_audio, forget_local_audio, import_device_recording, available_documents, open_document, summary_settings, save_summary_settings, test_summary_connection, summarize_result, firmware_devices, firmware_progress, start_firmware, window_smoke_enabled, finish_window_smoke]);
     #[cfg(not(windows))]
     let builder = builder.invoke_handler(tauri::generate_handler![open_inbox, open_saved_inbox, refresh_inbox, manage_received, start_job, status, transcript, folders, set_folders, processing_settings, save_processing_settings,
-            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, import_device_recording, available_documents, open_document, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
+            install_model, model_files, open_help, cancel, save_result, detect_hardware, configure_device, device_catalog, copy_device_recording, format_device_sd, manage_device_recording, local_recordings, remember_audio, rename_local_audio, forget_local_audio, import_device_recording, available_documents, open_document, summary_settings, save_summary_settings, test_summary_connection, summarize_result, window_smoke_enabled, finish_window_smoke]);
     builder.run(tauri::generate_context!())
         .expect("이어들어 창을 열 수 없습니다.");
 }

@@ -8,23 +8,23 @@ Waveshare ESP32-S3-ePaper-1.54G에서 음성 메모·강연·회의를 녹음하
 
 ## 다운로드
 
-**Windows Tauri 시험판 12** · [변경점과 전체 파일](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v0.1.0-tauri-preview.12)
+**Windows Tauri 시험판 13** · [변경점과 전체 파일](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v0.1.0-tauri-preview.13)
 
 | 하려는 일 | 받을 파일 | 압축을 푼 뒤 |
 | --- | --- | --- |
-| Windows에서 앱 사용 및 녹음기 설치 | [Windows 통합 키트 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.12/eardrop-tauri-windows-x64-kit.zip) | `eardrop-desktop.exe` · `이용안내.html` |
-| Linux에서 USB로 녹음기 설치·설정 | [Linux 기기 관리 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.12/eardrop-device-linux-x64.zip) | `USB-TEST.md` |
+| Windows에서 앱 사용 및 녹음기 설치 | [Windows 통합 키트 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.13/eardrop-tauri-windows-x64-kit.zip) | `eardrop-desktop.exe` · `이용안내.html` |
+| Linux에서 USB로 녹음기 설치·설정 | [Linux 기기 관리 ZIP](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-tauri-preview.13/eardrop-device-linux-x64.zip) | `USB-TEST.md` |
 | Linux에서 음성 파일 전사 | [Linux x64 시험 패키지](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v0.1.0-preview.3/eardrop-linux-x64-0.1.0-preview.3.tar.gz) | `LOCAL-TRANSCRIPTION.md` · `USB-INSTALL.md` |
 
 ## 처음 사용하기
 
 1. **PC에서 전사** · Windows ZIP 전체를 풀고 `eardrop-desktop.exe`를 실행합니다. **설정**에서 전사 모델을 설치한 뒤 **녹음**에서 WAV 또는 M4A를 엽니다.
-2. **녹음기 USB 설치** · 기기를 끄고 FAT32 microSD를 넣습니다. 기존 카드를 쓰면 녹음과 설정을 먼저 PC에 복사합니다. BOOT를 누른 채 USB를 연결한 뒤 **기기 연결 → USB 펌웨어**에서 COM 포트를 고릅니다. 필요하면 **백업**을 먼저 실행하고, **설치**로 동봉된 펌웨어를 씁니다.
+2. **녹음기 USB 설치** · 기기를 끄고 FAT32 microSD를 넣습니다. 기존 카드를 쓰면 녹음과 설정을 먼저 PC에 복사합니다. BOOT를 누른 채 USB를 연결한 뒤 **설정 → 녹음기 → USB 펌웨어 백업과 설치**에서 COM 포트를 고릅니다. 필요하면 **백업**을 먼저 실행하고, **설치**로 동봉된 펌웨어를 씁니다.
 3. **녹음과 수신** · 짧게 녹음하고 SD의 WAV를 확인합니다. Wi-Fi로 받으려면 키트의 `이용안내.html`에 따라 수신기를 실행하고 USB 또는 휴대폰 QR로 녹음기를 설정합니다. BOOT와 PWR을 함께 눌러 USB 데이터 연결 중에는 PC 설정, 연결을 끊으면 휴대폰 QR 설정을 엽니다.
 
 ## 녹음 목록 관리
 
-Windows 앱의 **기기 연결 → 녹음기 SD 카드**에서 USB 또는 녹음기 Wi-Fi 직접 연결을 선택합니다. 음성 메모·회의를 골라 보고, 이름을 바꾸고, WAV를 PC로 복사할 수 있습니다. PC 복사본이 확인된 녹음은 PC에서 기기 원본을 삭제할 수 있습니다. USB로 SD 카드 전체를 포맷하려면 녹음기에서도 BOOT를 길게 눌러 승인합니다. Wi-Fi로 받은 파일은 **녹음 → 받은 녹음**에서 관리합니다.
+Windows 앱의 **녹음 목록**에서 녹음기 SD 카드, Wi-Fi 수신본과 직접 연 파일을 함께 확인합니다. 대기 중인 녹음기를 USB로 연결하면 이 PC에 없는 녹음을 자동으로 가져옵니다. **설정 → 녹음기**에서 자동 가져오기, Wi-Fi 수신과 펌웨어를 관리합니다. 전사를 마친 녹음은 해당 행에서 문서를 다시 열 수 있습니다.
 
 ## 화면
 

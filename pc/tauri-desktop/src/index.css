@@ -34,4 +34,4 @@ select, input[type="text"] { min-width: 0; border: 1px solid var(--border); bord
 .help-wrap { position: relative; display: inline-flex; vertical-align: middle; }
 .help-dot { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border: 1px solid var(--border); border-radius: 50%; color: var(--muted-foreground); font-size: .75rem; cursor: help; }
 .help-tip { display: none; position: absolute; z-index: 20; top: calc(100% + .35rem); left: 0; width: min(15rem, 70vw); border-radius: .5rem; background: #18253b; color: white; padding: .65rem .8rem; font-size: .8rem; font-weight: 400; }
-.help-wrap:hover .help-tip, .help-dot:focus-visible + .help-tip, .help-tip-open { display: block; }
+.help-tip-open { display: block; }
