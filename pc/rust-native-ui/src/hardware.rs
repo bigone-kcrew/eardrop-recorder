@@ -1,7 +1,7 @@
 //! Engine diagnostics are the source of GPU device indices. OS inventory is informational.
 use crate::{cohere::probe_engine, device::Device, local_preview::engine_path};
 use serde::Serialize;
-use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::atomic::AtomicBool};
 
 #[derive(Serialize)]
 pub struct OptionInfo {
@@ -15,7 +15,11 @@ pub struct Hardware {
     pub memory_mib: Option<u64>,
     pub adapters: Vec<String>,
     pub stt_cpu: bool,
+    pub stt_cpu_path: PathBuf,
+    pub stt_cpu_error: Option<String>,
     pub diar_cpu: bool,
+    pub diar_cpu_path: PathBuf,
+    pub diar_cpu_error: Option<String>,
     pub stt: Vec<OptionInfo>,
     pub diar: Vec<OptionInfo>,
 }
@@ -66,19 +70,30 @@ fn parse_devices(report: &str, nemo: bool) -> Vec<(String, String)> {
 }
 
 pub fn detect(directory: &Path) -> Hardware {
-    let (stt, diar) = std::thread::scope(|scope| {
-        let stt = scope.spawn(|| engine_devices(directory, "crispasr", false));
-        let diar = engine_devices(directory, "nemo-speech", true);
-        (stt.join().unwrap_or_default(), diar)
+    fn probe(directory: &Path, name: &str, args: &[&str]) -> (PathBuf, Option<String>) {
+        let executable = engine_path(directory, name, Device::Cpu);
+        if !executable.is_file() {
+            return (executable, Some("실행 파일을 찾지 못했습니다.".into()));
+        }
+        let error = tempfile::tempdir().map_err(|e| e.to_string()).and_then(|temp| {
+            probe_engine(&executable, temp.path(), args, &AtomicBool::new(false))
+                .map(|_| ()).map_err(|_| "엔진 진단에 실패했습니다. 동봉 DLL과 CPU용 배포본을 확인하세요.".to_owned())
+        }).err();
+        (executable, error)
+    }
+    let ((stt, (stt_cpu_path, stt_cpu_error)), (diar, (diar_cpu_path, diar_cpu_error))) = std::thread::scope(|scope| {
+        let stt = scope.spawn(|| (engine_devices(directory, "crispasr", false), probe(directory, "crispasr", &["--diagnostics"])));
+        let diar = (engine_devices(directory, "nemo-speech", true), probe(directory, "nemo-speech", &["doctor", "--json"]));
+        (stt.join().expect("engine diagnostics"), diar)
     });
     Hardware {
         threads: std::thread::available_parallelism().map_or(1, |n| n.get()),
         memory_mib: memory_mib(),
         adapters: adapters(),
-        stt_cpu: engine_path(directory, "crispasr", Device::Cpu).is_file(),
-        diar_cpu: engine_path(directory, "nemo-speech", Device::Cpu).is_file(),
-        stt,
-        diar,
+        stt_cpu: stt_cpu_error.is_none(),
+        diar_cpu: diar_cpu_error.is_none(),
+        stt_cpu_path, stt_cpu_error, diar_cpu_path, diar_cpu_error,
+        stt, diar,
     }
 }
 

@@ -308,18 +308,19 @@ impl Engine for LocalEngine {
 
 pub(crate) fn engine_path(dir: &Path, name: &str, device: Device) -> PathBuf {
     let filename = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    let isolated = dir.join(name).join(&filename);
+    let package = dir.join(name);
     if let Some((backend, _)) = device.gpu() {
-        let specific = dir.join(format!("{name}-{backend}")).join(&filename);
-        if specific.is_file() {
-            return specific;
+        let specific = dir.join(format!("{name}-{backend}"));
+        for folder in [&specific, &specific.join("bin")] {
+            let executable = folder.join(&filename);
+            if executable.is_file() { return executable; }
         }
     }
-    if isolated.is_file() {
-        isolated
-    } else {
-        dir.join(filename)
+    for folder in [&package, &package.join("bin")] {
+        let executable = folder.join(&filename);
+        if executable.is_file() { return executable; }
     }
+    dir.join(filename)
 }
 
 pub fn engine_directory() -> io::Result<PathBuf> {

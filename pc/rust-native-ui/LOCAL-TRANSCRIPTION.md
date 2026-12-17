@@ -6,6 +6,9 @@ Windows 앱의 **설정 → 전사와 회의 화자 구분**에서 사용할 모
 
 ## 엔진 준비
 
+Windows 앱의 **설정 → 전사·화자 구분 → 실행 엔진**에서 CPU 엔진을 설치할 수 있습니다. 기존 설치가 있다면 엔진 패키지 폴더들을 담은 상위 폴더를 선택하세요. 엔진 검사 결과에 확인한 실행 파일 경로가 표시됩니다.
+
+
 Whisper CPU 전사는 앱에 들어 있는 엔진으로 실행합니다. GPU 전사는 CrispASR을 사용합니다. Cohere와 Nemotron은 다음 공식 배포본을 풀어 실행 파일과 함께 제공된 라이브러리를 보존합니다.
 
 - [CrispASR v0.8.59](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.59) CPU 패키지의 `crispasr` 또는 `crispasr.exe`는 두 Cohere 모델에 사용합니다.

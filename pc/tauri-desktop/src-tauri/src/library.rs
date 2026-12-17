@@ -71,8 +71,8 @@ pub fn remember_audio(state: State<'_, Library>, path: PathBuf, mode: String) ->
 
 #[tauri::command]
 pub async fn import_device_recording(
-    app: tauri::AppHandle, connection: serde_json::Value, item: serde_json::Value,
-) -> Result<(), String> {
+    app: tauri::AppHandle, connection: serde_json::Value, item: serde_json::Value, remove_after_copy: Option<bool>,
+) -> Result<bool, String> {
     let id = item["id"].as_str().filter(|id| !id.is_empty() && id.len() <= 64
         && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
         .ok_or("녹음 ID를 확인하세요.")?.to_owned();
@@ -86,7 +86,7 @@ pub async fn import_device_recording(
         let _guard = state.0.lock().map_err(|e| e.to_string())?;
         if load(&folder)?.iter().any(|entry| entry.path == path && entry.bytes == Some(bytes)
             && fs::metadata(&path).is_ok_and(|info| info.is_file() && info.len() == bytes)) {
-            return Ok(());
+            return Ok(false);
         }
         if path.try_exists().map_err(|e| e.to_string())? {
             return Err("같은 이름의 PC 파일이 있습니다. 녹음 파일을 확인하세요.".into());
@@ -98,7 +98,13 @@ pub async fn import_device_recording(
             duration: item["duration"].as_f64().unwrap_or_default(), bytes: Some(bytes),
         })?;
     }
-    super::device_files::copy_device_recording(app, connection, item, path).await
+    super::device_files::copy_device_recording(app.clone(), connection.clone(), item.clone(), path).await?;
+    if remove_after_copy == Some(true) && connection["kind"] == "usb" && item["state"] == "sent" {
+        super::device_files::manage_device_recording(app, connection, item, None).await
+            .map_err(|error| format!("PC 복사는 완료했습니다. 기기 원본 정리에 실패했습니다. {error}"))?;
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 

@@ -38,7 +38,7 @@ const models = {
 };
 type ModelId = keyof typeof models;
 type DeviceOption = { id: string; label: string };
-type Hardware = { threads: number; memory_mib: number | null; adapters: string[]; stt_cpu: boolean; diar_cpu: boolean; stt: DeviceOption[]; diar: DeviceOption[] };
+type Hardware = { threads: number; memory_mib: number | null; adapters: string[]; stt_cpu: boolean; diar_cpu: boolean; stt_cpu_path?: string; diar_cpu_path?: string; stt_cpu_error?: string; diar_cpu_error?: string; stt: DeviceOption[]; diar: DeviceOption[] };
 const cpu = { id: "cpu", label: "CPU" };
 type Processing = { model: ModelId; diarization: string; sttDevice: string; diarDevice: string };
 const diarLabels: Record<string, string> = { none: "사용 안 함", nemotron: "Nemotron", "sherpa-3dspeaker": "sherpa-onnx + 3D-Speaker" };
@@ -93,6 +93,9 @@ function App() {
   const [diarDevice, setDiarDevice] = useState("auto");
   const [hardware, setHardware] = useState<Hardware>();
   const [detecting, setDetecting] = useState(false);
+  const [engineFolder, setEngineFolder] = useState("");
+  const [installingEngine, setInstallingEngine] = useState("");
+  const [removeAfterCopy, setRemoveAfterCopy] = useState(() => localStorage.getItem("eardrop.removeAfterCopy") === "on");
   const sttOptions = hardware?.stt ?? [];
   const diarOptions = diarization === "nemotron" ? (hardware?.diar ?? []) : [];
   const sttCpuAvailable = !model.startsWith("cohere") || hardware?.stt_cpu;
@@ -103,10 +106,35 @@ function App() {
   async function inspectHardware() {
     if (!isTauri()) return;
     setDetecting(true);
-    try { setHardware(await invoke<Hardware>("detect_hardware")); }
+    try {
+      const folder = await invoke<string>("engine_folder");
+      setEngineFolder(folder);
+      const capabilities = await invoke<Hardware>("detect_hardware");
+      setHardware(capabilities);
+      return capabilities;
+    }
     catch (error) { setProcessingNotice(String(error)); }
     finally { setDetecting(false); }
   }
+  async function chooseEngines() {
+    const folder = await open({ title: "엔진 폴더 선택", directory: true, defaultPath: engineFolder || undefined });
+    if (typeof folder !== "string") return;
+    await invoke("set_engine_folder", { folder });
+    await inspectHardware();
+  }
+
+  async function installEngine(packageName: string) {
+    setInstallingEngine(packageName);
+    setProcessingNotice("공식 CPU 엔진을 내려받는 중…");
+    try {
+      await invoke("install_cpu_engine", { package: packageName });
+      const checked = await inspectHardware();
+      const ready = packageName === "crispasr" ? checked?.stt_cpu : checked?.diar_cpu;
+      setProcessingNotice(ready ? "엔진 설치와 실행 확인을 마쳤습니다." : "엔진 파일을 설치했습니다. 실행 진단 결과를 확인하세요.");
+    } catch (error) { setProcessingNotice(String(error)); }
+    finally { setInstallingEngine(""); }
+  }
+
   const activeDevice = (value: string, options: DeviceOption[], recommended: DeviceOption) =>
     value === "auto" ? recommended.id : options.some((option) => option.id === value) ? value : cpu.id;
   const [worker, setWorker] = useState<Snapshot>(initial);
@@ -334,13 +362,17 @@ function App() {
     const key = deviceKey(row.mode, row.id);
     setImporting(key);
     try {
-      await invoke("import_device_recording", { connection: link, item: row });
-      setLocal(await invoke<LocalAudio[]>("local_recordings"));
+      const removed = await invoke<boolean>("import_device_recording", { connection: link, item: row, removeAfterCopy });
+      if (removed) setDeviceRows(previous => previous.filter(item => deviceKey(item.mode, item.id) !== key));
       failedImport.current.delete(key);
     } catch (error) {
       failedImport.current.add(key);
       setSyncMessage(String(error));
-    } finally { setImporting(""); syncLock.current = false; }
+    } finally {
+      try { setLocal(await invoke<LocalAudio[]>("local_recordings")); }
+      catch (error) { setSyncMessage(String(error)); }
+      setImporting(""); syncLock.current = false;
+    }
   }
 
   useEffect(() => {
@@ -419,12 +451,30 @@ function App() {
       openModels();
       throw new Error("선택한 모델을 설치한 뒤 다시 전사하세요.");
     }
-    if (hardware && (
-      (activeDevice(sttDevice, sttOptions, recommendedStt) === "cpu" && !sttCpuAvailable) ||
-      (meeting && activeDevice(diarDevice, diarOptions, recommendedDiar) === "cpu" && !diarCpuAvailable)
-    )) {
+    let capabilities = hardware;
+    function missing(info: Hardware | undefined) {
+      if (!info) return undefined;
+      if (model.startsWith("cohere") && !info.stt_cpu && !info.stt.length) return "CrispASR";
+      if (meeting && diarization === "nemotron" && !info.diar_cpu && !info.diar.length) return "NeMo-Speech.cpp";
+    }
+    if ((!capabilities || missing(capabilities)) && (model.startsWith("cohere") || (meeting && diarization === "nemotron"))) {
+      capabilities = await inspectHardware();
+    }
+    const engine = missing(capabilities)
+      ?? (model.startsWith("cohere") && sttDevice === "cpu" && capabilities && !capabilities.stt_cpu ? "CrispASR CPU" : undefined)
+      ?? (meeting && diarization === "nemotron" && diarDevice === "cpu" && capabilities && !capabilities.diar_cpu ? "NeMo-Speech.cpp CPU" : undefined);
+    if (engine) {
       openModels();
-      throw new Error("선택한 모델의 실행 엔진을 준비한 뒤 사양을 다시 확인하세요.");
+      throw new Error(`${engine} 실행을 확인하지 못했습니다. 아래에서 엔진 설치 또는 폴더 선택 후 다시 전사하세요.`);
+    }
+    const availableStt = capabilities?.stt ?? sttOptions;
+    const availableDiar = capabilities?.diar ?? diarOptions;
+    const selectedStt = activeDevice(sttDevice, availableStt, availableStt[0] ?? cpu);
+    const selectedDiar = activeDevice(diarDevice, availableDiar, availableDiar[0] ?? cpu);
+    if ((model.startsWith("cohere") && selectedStt === "cpu" && capabilities && !capabilities.stt_cpu)
+      || (meeting && diarization === "nemotron" && selectedDiar === "cpu" && capabilities && !capabilities.diar_cpu)) {
+      openModels();
+      throw new Error("선택한 장치에서 엔진이 실행되지 않습니다. 처리 장치를 자동으로 바꾸거나 해당 CPU 엔진을 설치하세요.");
     }
     const row = receivedIndex === undefined ? undefined : rows[receivedIndex];
     const id = file ? (deviceKey(file.mode, file.source_id) || file.path)
@@ -433,8 +483,8 @@ function App() {
     setStarting(true);
     try {
       await invoke("start_job", { job: { audio, receivedIndex, receivedId: receivedIndex === undefined ? undefined : rows[receivedIndex]?.id, documentId: id, title: file?.title, startIso: file?.date, durationS: file?.duration, model, mode: documentMode, diarization,
-        sttDevice: activeDevice(sttDevice, sttOptions, recommendedStt),
-        diarDevice: activeDevice(diarDevice, diarOptions, recommendedDiar) } });
+        sttDevice: selectedStt,
+        diarDevice: selectedDiar } });
       setResult(undefined);
       setJobKey(id);
       setWorker((before) => ({ ...before, stage: "queued", error: undefined }));
@@ -597,7 +647,12 @@ function App() {
             setAutoImport(event.target.checked);
             localStorage.setItem("eardrop.autoImport", event.target.checked ? "on" : "off");
           }} />USB 연결 시 새 녹음 자동 가져오기</label>
-          <Help label="자동 가져오기 도움말">녹음 목록을 열어 둔 동안, 이 PC에서 확인되지 않은 녹음을 가져옵니다. 기기 원본은 보관합니다.</Help>
+          <Help label="자동 가져오기 도움말">녹음 목록을 열어 둔 동안, 이 PC에 없는 녹음을 USB로 가져옵니다.</Help>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeAfterCopy} onChange={event => {
+            setRemoveAfterCopy(event.target.checked);
+            localStorage.setItem("eardrop.removeAfterCopy", event.target.checked ? "on" : "off");
+          }} />복사 후 전송 완료 원본 자동 삭제</label>
+          <Help label="원본 자동 삭제 조건">USB로 새로 복사한 WAV의 저장과 크기를 확인하고, 기기에 서버 전송 완료로 표시된 원본만 지웁니다.</Help>
           <Button variant="outline" size="sm" onClick={async () => { setUsbPort(""); await syncDevice({ kind: "wifi" }); setTab("inbox"); }}>Wi-Fi 직접 연결 목록 읽기</Button>
           <Help label="Wi-Fi 직접 연결 도움말">USB를 분리하고 녹음기의 BOOT와 PWR을 함께 눌러 설정 화면을 엽니다. PC를 녹음기의 EARDROP Wi-Fi에 연결한 뒤 목록을 읽으세요.</Help>
         </div>
@@ -630,12 +685,27 @@ function App() {
                 {selectedFiles && diarId !== "none" && <span className="text-muted-foreground">{selectedFiles[1] ? "모델 파일 있음" : "모델 파일 설치 필요"}</span>}
               </label>
             </div>
-            {hardware && ((!sttCpuAvailable && !sttOptions.length) || (!diarCpuAvailable && !diarOptions.length)) &&
-              <div className="flex flex-wrap items-center gap-2 text-sm">
-                <p>{!sttCpuAvailable && !sttOptions.length ? "Cohere 전사에는 CrispASR 엔진이 필요합니다. " : ""}
-                  {!diarCpuAvailable && !diarOptions.length ? "Nemotron에는 NeMo-Speech.cpp 엔진이 필요합니다." : ""}</p>
+            <section className="space-y-2 rounded-lg border p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-medium">실행 엔진</h3>
+                <Help label="실행 엔진 도움말">Cohere는 CrispASR, Nemotron은 NeMo-Speech.cpp가 필요합니다. Whisper CPU는 앱에 포함돼 있습니다.</Help>
+                <Button variant="outline" size="sm" onClick={() => void action(chooseEngines)} disabled={!!installingEngine || active}>엔진 폴더 선택</Button>
+                <Button variant="outline" size="sm" onClick={() => void inspectHardware()} disabled={detecting || !!installingEngine}>{detecting ? "확인 중…" : "엔진 다시 확인"}</Button>
                 <Button variant="outline" size="sm" onClick={() => void action(() => invoke("open_help", { page: "engines" }))}>엔진 설치 안내</Button>
-              </div>}
+              </div>
+              {engineFolder && <p className="break-all text-muted-foreground">{engineFolder}</p>}
+              {hardware && [{ title:"CrispASR", id:"crispasr", good:hardware.stt_cpu, error:hardware.stt_cpu_error, path:hardware.stt_cpu_path },
+                { title:"NeMo-Speech.cpp", id:"nemo-speech", good:hardware.diar_cpu, error:hardware.diar_cpu_error, path:hardware.diar_cpu_path }].map(engine =>
+                <div key={engine.id} className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{engine.title} CPU</span>
+                  <Badge variant="outline">{engine.good ? "실행 확인됨" : engine.error || "실행 확인 필요"}</Badge>
+                  {!engine.good && navigator.userAgent.includes("Windows") && <Button variant="outline" size="sm"
+                    disabled={!!installingEngine || active || detecting} onClick={() => void installEngine(engine.id)}>
+                    {installingEngine === engine.id ? "설치 중…" : `${engine.title} CPU 설치`}
+                  </Button>}
+                  {!engine.good && engine.path && <span className="basis-full break-all text-muted-foreground">확인한 경로 {engine.path}</span>}
+                </div>)}
+            </section>
             <details className="rounded-lg border p-3">
               <summary className="cursor-pointer text-sm font-medium">고급 · 처리 장치</summary>
               <div className="my-2 flex flex-wrap items-center gap-2 text-sm">

@@ -1,3 +1,4 @@
+import { Help } from "./help";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -105,11 +106,10 @@ export function DeviceManagement() {
           <label className="grid gap-1 text-sm">자동 음량 조절<select name="agc"><option value="">기존 설정 유지</option><option value="on">켜기</option><option value="off">끄기</option></select></label>
         </div>
       </details>
-      <Button type="submit" disabled={running || loadingPorts || !port.trim()}>{running ? "적용 중…" : "녹음기에 적용"}</Button>
-      <details className="text-sm">
-        <summary className="cursor-pointer font-medium">? 두 버튼으로 직접 열기</summary>
-        <p className="mt-2 text-muted-foreground">BOOT와 PWR을 함께 2~3초 누른 뒤 놓으세요. USB 설정 화면이 뜨면 60초 안에 적용하세요.</p>
-      </details>
+      <div className="flex items-center gap-2">
+        <Button type="submit" disabled={running || loadingPorts || !port.trim()}>{running ? "적용 중…" : "녹음기에 적용"}</Button>
+        <Help label="버튼으로 USB 설정 열기">BOOT와 PWR을 2~3초 함께 눌렀다 놓으세요. USB 설정 화면이 뜨면 60초 안에 적용합니다.</Help>
+      </div>
       {message && <p role="status" className="break-words text-sm">{message}</p>}
     </form>
   </CardContent></Card>;

@@ -95,6 +95,29 @@ pub fn set_folders(lock: State<'_, LocationLock>, choices: Locations) -> Result<
     Ok(resolved)
 }
 
+#[tauri::command]
+pub fn engine_folder() -> Result<PathBuf, String> {
+    let path = default_root().map_err(|e| e.to_string())?.join("tauri-engines.json");
+    match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound =>
+            eardrop_native_prototype::local_preview::engine_directory().map_err(|e| e.to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[tauri::command]
+pub fn set_engine_folder(folder: PathBuf) -> Result<(), String> {
+    if !folder.is_absolute() || !folder.is_dir() { return Err("엔진 폴더를 선택하세요.".into()); }
+    let root = default_root().map_err(|e| e.to_string())?;
+    prepare(&root)?;
+    let mut file = tempfile::NamedTempFile::new_in(&root).map_err(|e| e.to_string())?;
+    serde_json::to_writer(file.as_file_mut(), &folder).map_err(|e| e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
+    file.persist(root.join("tauri-engines.json")).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
