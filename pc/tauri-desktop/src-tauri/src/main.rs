@@ -343,15 +343,27 @@ async fn detect_hardware() -> Result<eardrop_native_prototype::hardware::Hardwar
         .await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-fn window_smoke_enabled() -> bool {
-    std::env::args_os().any(|arg| arg == "--smoke-window")
+fn smoke_log(step: &str) {
+    use std::io::Write;
+    if let Some(path) = std::env::var_os("EARDROP_WINDOW_SMOKE_LOG") {
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(file, "{step}");
+        }
+    }
 }
 
 #[tauri::command]
-fn finish_window_smoke(app: tauri::AppHandle) {
+fn window_smoke_enabled() -> bool {
+    let enabled = std::env::args_os().any(|arg| arg == "--smoke-window");
+    if enabled { smoke_log("frontend IPC connected"); }
+    enabled
+}
+
+#[tauri::command]
+fn finish_window_smoke(app: tauri::AppHandle, passed: bool, step: String) {
     if window_smoke_enabled() {
-        app.exit(0);
+        smoke_log(&step);
+        app.exit(if passed { 0 } else { 1 });
     }
 }
 
@@ -368,7 +380,9 @@ mod firmware;
 use firmware::{firmware_devices, firmware_progress, start_firmware};
 
 fn main() {
+    smoke_log("starting application");
     let builder = tauri::Builder::default()
+        .on_page_load(|_, payload| smoke_log(&format!("webview {:?}", payload.event())))
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(Desktop::default()))
         .manage(device_files::DeviceFiles::default())

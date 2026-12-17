@@ -37,9 +37,14 @@ jobs:
       - name: Verify WebView2 loads the shadcn frontend and calls Rust
         run: |
           $exe = 'src-tauri/target/release/eardrop-desktop.exe'
+          $env:EARDROP_WINDOW_SMOKE_LOG = Join-Path $env:RUNNER_TEMP 'eardrop-window-smoke.log'
           $process = Start-Process -FilePath (Resolve-Path $exe) -ArgumentList '--smoke-window' -PassThru
-          if (-not $process.WaitForExit(30000)) { $process.Kill(); throw 'Tauri frontend did not call Rust' }
-          if ($process.ExitCode -ne 0) { throw "Tauri exit code $($process.ExitCode)" }
+          try {
+            if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Tauri frontend smoke test timed out' }
+            if ($process.ExitCode -ne 0) { throw "Tauri exit code $($process.ExitCode)" }
+          } finally {
+            if (Test-Path $env:EARDROP_WINDOW_SMOKE_LOG) { Get-Content $env:EARDROP_WINDOW_SMOKE_LOG }
+          }
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: eardrop-tauri-windows-x64

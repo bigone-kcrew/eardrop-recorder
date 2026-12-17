@@ -147,12 +147,24 @@ function App() {
     void poll();
     void invoke<boolean>("window_smoke_enabled").then(async (enabled) => {
       if (!enabled) return;
-      const snapshot = await invoke<Snapshot>("status");
-      if (snapshot.stage === "idle" && document.querySelector("h1")?.textContent === "녹음") {
+      let step = "rendering the recording page";
+      try {
+        const home = document.querySelector('[data-state="active"] h1');
+        if (home?.textContent !== "녹음") throw new Error("recording page not rendered");
+        step = "reading processor state";
+        const snapshot = await invoke<Snapshot>("status");
+        if (snapshot.stage !== "idle") throw new Error("processor not idle");
+        step = "reading firmware state";
         const usb = await invoke<{ state: string }>("firmware_progress");
+        if (usb.state !== "") throw new Error("unexpected firmware job");
+        step = "enumerating USB ports";
         const devices = await invoke<{ ports: string[] }>("firmware_devices");
-        if (usb.state === "" && Array.isArray(devices.ports)) await invoke("finish_window_smoke");
+        if (!Array.isArray(devices.ports)) throw new Error("invalid port list");
+      } catch (error) {
+        await invoke("finish_window_smoke", { passed: false, step: `${step}: ${String(error)}` });
+        return;
       }
+      await invoke("finish_window_smoke", { passed: true, step: "recording page and Rust commands verified" });
     }).catch((error) => { if (current) setNotice(String(error)); });
     const timer = setInterval(() => void poll(), 350);
     return () => { current = false; clearInterval(timer); };
