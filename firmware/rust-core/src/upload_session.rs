@@ -29,6 +29,7 @@ pub trait Transport {
     fn connect(&mut self, pin: &str) -> Result<Self::Connection<'_>, Error<Self::Error>>;
     fn wait(&mut self, millis: u32) -> bool; // false if aborted
     fn aborted(&self) -> bool;
+    fn progress(&mut self, _offset: u64, _total: u64) {}
 }
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error<E> { Network(E), Pin(PinFailure), Auth, Conflict, Server, Aborted, RetryExhausted }
@@ -51,8 +52,13 @@ pub fn upload<T:Transport>(t:&mut T, pin:&str, token:&str, mode:&str, metadata_j
     let mut id_buf=[0u8;128]; let mut id_len=0usize; let mut offset=0u64;
     let mut restart=true; let mut restarted=false; let mut retries=0; let mut resyncs=0;
     let mut sizer=ChunkSizer::default();
+    let mut reported = None;
     loop {
         if t.aborted() { return Err(Error::Aborted); }
+        if !restart && reported != Some(offset) {
+            t.progress(offset, total);
+            reported = Some(offset);
+        }
         let result=if restart {
             exchange(t,pin,token,Request::Start { mode, metadata_json:&start_body })
         } else {

@@ -4,7 +4,7 @@ use eardrop_firmware_core::{
     screen::{self, CaptureStatus, Frame4, IdleInfo, RecordingView, WifiState},
     ui_state::Mode,
 };
-use std::sync::Mutex;
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Standby {
@@ -58,6 +58,9 @@ pub struct ListEntry {
 #[derive(Clone, PartialEq, Eq)]
 pub enum View {
     Standby(Standby),
+    Sleeping,
+    PowerOff,
+    Upload { meeting: bool, done: u64, total: u64, pending: u32, rate: u32, eta: i32 },
     UsbSetup,
     UsbSetupFailed,
     UsbSetupApproval,
@@ -73,15 +76,19 @@ pub enum View {
         markers: u16,
     },
 }
-pub struct Screens(Mutex<View>);
+pub struct Screens(Mutex<View>, AtomicBool);
 
 impl Screens {
     pub fn new() -> Self {
-        Self(Mutex::new(View::Standby(Standby::default())))
+        Self(Mutex::new(View::Standby(Standby::default())), AtomicBool::new(false))
     }
     pub fn set(&self, view: View) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = view;
     }
+    pub fn acknowledge(&self, view: &View) {
+        if matches!(view, View::Sleeping | View::PowerOff) { self.1.store(true, Ordering::Release); }
+    }
+    pub fn sleep_drawn(&self) -> bool { self.1.load(Ordering::Acquire) }
     pub fn changed(&self, shown: Option<&View>) -> Option<View> {
         let latest = self.0.lock().unwrap_or_else(|e| e.into_inner());
         (shown != Some(&*latest)).then(|| latest.clone())
@@ -90,6 +97,19 @@ impl Screens {
 
 pub fn render(frame: &mut Frame4, view: &View, dual: bool, sample_rate: u32) {
     match view {
+        View::Sleeping => screen::draw_resting(frame, false),
+        View::PowerOff => screen::draw_resting(frame, true),
+        View::Upload { meeting, done, total, pending, rate, eta } => {
+            let pct = if *total == 0 { -1 } else { (*done * 100 / *total).min(100) as i32 };
+            let size = format!("{:.1}MB / {:.1}MB", *done as f64 / 1_048_576.0, *total as f64 / 1_048_576.0);
+            let speed = if *rate == 0 { String::new() } else { format!("{}KB/s", rate / 1024) };
+            let left = if *eta < 0 { String::new() } else { format!("약 {}분 남음", (*eta as u32).div_ceil(60)) };
+            let files = if *pending == 0 { String::new() } else { format!("{}건", pending) };
+            screen::draw_uploading(frame, "전송 중", &screen::UploadView {
+                pct, size_text: &size, rate_text: &speed, eta_text: &left, file_text: &files,
+                line_text: if *meeting { "회의" } else { "음성 메모" }, time_text: "현재 전송",
+            });
+        }
         View::Standby(info) => {
             let (date, week) = info.date.map_or_else(
                 || ("--/--".into(), "(-)"),

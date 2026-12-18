@@ -52,3 +52,11 @@ fn default_sd_config_is_complete_and_has_no_network_targets() {
     assert!(cfg.personal.endpoint().is_none() && cfg.meeting.endpoint().is_none());
     assert_eq!(json["personal"]["token"], "");
 }
+
+#[test]
+fn existing_config_without_button_mode_keeps_legacy_dual_servers() {
+    let old: Settings = serde_json::from_str(r#"{"device_id":"legacy","play_volume":55}"#).unwrap();
+    assert!(old.dual_server_buttons);
+    assert_eq!(old.play_volume, 55);
+    assert!(!Settings::default().dual_server_buttons);
+}

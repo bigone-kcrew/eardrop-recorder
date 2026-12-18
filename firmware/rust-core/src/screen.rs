@@ -403,6 +403,15 @@ pub fn draw_recording(f: &mut Frame4, view: &RecordingView<'_>) {
     f.draw_text(LABEL_X, 184, "눌러서 중요 표시", 14, Color::Black, Align::Left);
 }
 
+pub fn draw_resting(f: &mut Frame4, powered_off: bool) {
+    f.clear(Color::White);
+    f.fill_rect(0, 0, 200, 56, Color::Black);
+    let title = if powered_off { "전원 꺼짐" } else { "절전 중" };
+    f.draw_text(100, 28, title, 24, Color::White, Align::Center);
+    let hint = if powered_off { "PWR 전원 켜기" } else { "버튼을 눌러 깨우기" };
+    f.draw_text(100, 116, hint, 16, Color::Black, Align::Center);
+}
+
 pub struct UploadView<'a> {
     pub pct: i32,
     pub size_text: &'a str,

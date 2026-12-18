@@ -24,6 +24,7 @@ pub struct TlsTransport<'a> {
     pub base_path: &'a str,
     pub wav: &'a mut dyn crate::queue::WavInput,
     pub abort: &'a AtomicBool,
+    pub on_progress: &'a mut dyn FnMut(u64, u64),
 }
 pub struct TlsConnection<'a> {
     tls: pinned_tls::Verified,
@@ -91,6 +92,7 @@ impl Transport for TlsTransport<'_> {
         }
         !self.aborted()
     }
+    fn progress(&mut self, offset: u64, total: u64) { (self.on_progress)(offset, total); }
     fn aborted(&self) -> bool {
         self.abort.load(Ordering::Acquire)
     }

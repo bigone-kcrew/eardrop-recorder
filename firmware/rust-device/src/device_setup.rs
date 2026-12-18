@@ -160,12 +160,12 @@ fn merge_settings(root: &Path, patch: &Value) -> Result<Vec<u8>, &'static str> {
     let file = root.join("config.json");
     let old = match fs::read(file) {
         Ok(data) => serde_json::from_slice::<Value>(&data).map_err(|_| "기존 설정 파일 형식을 확인하세요.")?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => json!({"dual_server_buttons": false}),
         Err(_) => return Err("기존 설정을 읽지 못했습니다."),
     };
     let mut merged = old.as_object().ok_or("기존 설정 파일 형식을 확인하세요.")?.clone();
     for (key, value) in patch {
-        if !matches!(key.as_str(), "wifi" | "personal" | "meeting" | "dual_server_buttons" | "device_id" | "mic_gain_db" | "sample_rate" | "agc") {
+        if !matches!(key.as_str(), "wifi" | "personal" | "meeting" | "dual_server_buttons" | "device_id" | "mic_gain_db" | "sample_rate" | "agc" | "play_volume") {
             return Err("지원하지 않는 설정 항목입니다.");
         }
         if matches!(key.as_str(), "personal" | "meeting") {
@@ -174,6 +174,12 @@ fn merge_settings(root: &Path, patch: &Value) -> Result<Vec<u8>, &'static str> {
                 return Err("지원하지 않는 서버 설정 항목입니다.");
             }
             let mut server = merged.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+            if update.get("url").is_some_and(|url| server.get("url") != Some(url)) && !update["url"].as_str().is_some_and(str::is_empty) {
+                if !update["token"].as_str().is_some_and(|token| !token.is_empty()) {
+                    return Err("서버 주소를 바꾸려면 새 토큰도 입력하세요.");
+                }
+                if !update.contains_key("pin") { server.remove("pin"); }
+            }
             server.extend(update.clone());
             merged.insert(key.clone(), Value::Object(server));
         } else {
@@ -184,6 +190,7 @@ fn merge_settings(root: &Path, patch: &Value) -> Result<Vec<u8>, &'static str> {
     let cfg: Settings = serde_json::from_value(merged.clone()).map_err(|_| "설정 값을 확인하세요.")?;
     if !matches!(cfg.sample_rate, 16000 | 32000 | 48000)
         || !matches!(cfg.mic_gain_db, 0 | 6 | 12 | 18 | 24 | 30 | 36 | 42)
+        || !(10..=100).contains(&cfg.play_volume)
         || cfg.device_id.is_empty() || cfg.device_id.len() > 64 || cfg.wifi.len() > 8
         || cfg.wifi.iter().any(|network| network.ssid.is_empty() || network.ssid.len() > 32
             || (!network.pass.is_empty() && !(8..=63).contains(&network.pass.len())))

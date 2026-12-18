@@ -119,6 +119,13 @@ pub fn scan_recordings(
     busy: &AtomicBool,
     mut visit: impl FnMut(String) -> io::Result<()>,
 ) -> io::Result<()> {
+    scan_wavs(root, busy, |base| {
+        if regular(&root.join(format!("{base}.json")))? { visit(base)?; }
+        Ok(())
+    })
+}
+
+fn scan_wavs(root: &Path, busy: &AtomicBool, mut visit: impl FnMut(String) -> io::Result<()>) -> io::Result<()> {
     let mut scan = |rel: &str| {
         files(
             &root.join(rel),
@@ -128,7 +135,7 @@ pub fn scan_recordings(
                     return Ok(());
                 };
                 let base = format!("{rel}/{stem}");
-                if valid_recording_path(&format!("{base}.wav")) && regular(&root.join(format!("{base}.json")))? {
+                if valid_recording_path(&format!("{base}.wav")) {
                     visit(base)?;
                 }
                 Ok(())
@@ -173,6 +180,52 @@ pub fn scan_recordings(
         },
         busy,
     )
+}
+
+/// Recover interrupted PCM recordings before the upload worker opens the card.
+pub fn recover_orphans(root: &Path, device: &str, id: impl Fn() -> String) -> io::Result<u32> {
+    let mut count = 0;
+    scan_wavs(root, &AtomicBool::new(false), |base| {
+        let meta = root.join(format!("{base}.json"));
+        if meta.try_exists()? || root.join(format!("{base}.sent")).try_exists()?
+            || root.join(format!("{base}.conflict")).try_exists()? {
+            return Ok(());
+        }
+        let Some(suffix) = base.rsplit_once('-').map(|(_, suffix)| suffix) else { return Ok(()); };
+        let mode = match suffix { "m" => "meeting", "p" => "personal", _ => return Ok(()) };
+        let source = root.join(format!("{base}.wav"));
+        if !regular(&source)? { return Ok(()); }
+        let mut wav = OpenOptions::new().read(true).write(true).open(&source)?;
+        let length = wav.metadata()?.len();
+        if !(46..=u64::from(u32::MAX) + 44).contains(&length) { return Ok(()); }
+        let mut header = [0; 44];
+        wav.read_exact(&mut header)?;
+        let info = eardrop_firmware_core::wav_recover(&header, length);
+        if !info.ok || !matches!(info.sample_rate, 16000 | 32000 | 48000) { return Ok(()); }
+        let canonical = eardrop_firmware_core::wav_header(info.sample_rate, 0);
+        if header[8..40] != canonical[8..40] { return Ok(()); }
+        // The last checkpoint can trail the PCM bytes that reached the card.
+        // An incomplete trailing PCM16 sample cannot be decoded.
+        let bytes = ((length - 44) & !1) as u32;
+        wav.seek(SeekFrom::Start(0))?;
+        wav.write_all(&eardrop_firmware_core::wav_header(info.sample_rate, bytes))?;
+        if length & 1 != 0 { wav.set_len(length - 1)?; }
+        wav.sync_all()?;
+        drop(wav);
+        let temp = root.join(format!("{base}.recover"));
+        let mut output = OpenOptions::new().create(true).truncate(true).write(true).open(&temp)?;
+        serde_json::to_writer(&mut output, &serde_json::json!({
+            "recording_id":id(), "mode":mode, "device_id":device, "start":"", "time_valid":false,
+            "duration_s":f64::from(bytes) / (f64::from(info.sample_rate) * 2.0),
+            "sample_rate":info.sample_rate, "markers":[], "recovered":true
+        }))?;
+        output.sync_all()?;
+        drop(output);
+        fs::rename(temp, meta)?;
+        count += 1;
+        Ok(())
+    })?;
+    Ok(count)
 }
 
 #[derive(Deserialize)]

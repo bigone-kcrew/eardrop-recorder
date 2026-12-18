@@ -203,3 +203,25 @@ fn a_recording_request_after_server_ack_defers_the_marker_without_losing_files()
     assert!(root.join(format!("{base}.sent")).exists());
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn recovers_interrupted_wav_without_overwriting_existing_recordings() {
+    let root = fixture();
+    let completed = "rec/2026/12/complete-p";
+    let original = recording(&root, completed, "personal");
+    let orphan = "rec/unsynced/interrupted-m";
+    let mut wav = eardrop_firmware_core::wav_header(16000, 2).to_vec();
+    wav.extend([1, 2, 3, 4, 5]);
+    fs::write(root.join(format!("{orphan}.wav")), wav).unwrap();
+    assert_eq!(queue::recover_orphans(&root, "device", || "recovered-id".into()).unwrap(), 1);
+    assert_eq!(queue::recover_orphans(&root, "device", || panic!("already recovered")).unwrap(), 0);
+    assert_eq!(fs::read(root.join(format!("{completed}.wav"))).unwrap(), original);
+    let fixed = fs::read(root.join(format!("{orphan}.wav"))).unwrap();
+    assert_eq!(&fixed[..44], &eardrop_firmware_core::wav_header(16000, 4));
+    assert_eq!(&fixed[44..], &[1, 2, 3, 4]);
+    let meta: serde_json::Value = serde_json::from_slice(&fs::read(root.join(format!("{orphan}.json"))).unwrap()).unwrap();
+    assert_eq!(meta["mode"], "meeting");
+    assert_eq!(meta["recovered"], true);
+    assert_eq!(meta["recording_id"], "recovered-id");
+    fs::remove_dir_all(root).unwrap();
+}

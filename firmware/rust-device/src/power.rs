@@ -43,3 +43,47 @@ impl PowerHoldIo for Gpio17Hold {
         Ok(())
     }
 }
+
+#[cfg(feature = "recording-experiment")]
+const BUTTON_WAKE: u64 = (1 << 0) | (1 << 18);
+
+#[cfg(feature = "recording-experiment")]
+pub fn wake_buttons() -> (bool, bool) {
+    // EXT1 status is zero for a cold boot or timer wake.
+    let pins = unsafe { sys::esp_sleep_get_ext1_wakeup_status() };
+    (pins & 1 != 0, pins & (1 << 18) != 0)
+}
+
+#[cfg(feature = "recording-experiment")]
+pub fn prepare_sleep() -> Result<(), EspError> {
+    // GPIO0 and GPIO18 are the board's active-low RTC wake inputs.
+    unsafe {
+        esp!(sys::rtc_gpio_pullup_en(0))?;
+        esp!(sys::rtc_gpio_pullup_en(18))?;
+        esp!(sys::rtc_gpio_pulldown_dis(0))?;
+        esp!(sys::rtc_gpio_pulldown_dis(18))?;
+        esp!(sys::esp_sleep_enable_ext1_wakeup(BUTTON_WAKE, sys::esp_sleep_ext1_wakeup_mode_t_ESP_EXT1_WAKEUP_ANY_LOW))?;
+        esp!(sys::esp_sleep_enable_timer_wakeup(24 * 60 * 60 * 1_000_000))?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "recording-experiment")]
+pub fn sleep(power_off: bool) -> Result<(), EspError> {
+    use esp_idf_svc::hal::delay::FreeRtos;
+    unsafe {
+        // The audio and display workers have stopped, and both rails are off.
+        esp!(sys::gpio_hold_en(AUDIO_POWER))?;
+        esp!(sys::gpio_hold_en(EPD_POWER))?;
+        if power_off {
+            esp!(sys::gpio_set_level(VBAT_HOLD, 0))?;
+            FreeRtos::delay_ms(100);
+            // USB can keep the board powered even after releasing VBAT.
+            esp!(sys::gpio_set_level(VBAT_HOLD, 1))?;
+        }
+        esp!(sys::gpio_hold_en(VBAT_HOLD))?;
+        sys::gpio_deep_sleep_hold_en();
+        sys::esp_deep_sleep_start();
+    }
+    Ok(())
+}

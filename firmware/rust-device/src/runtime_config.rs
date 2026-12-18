@@ -21,14 +21,18 @@ pub struct Network {
 #[serde(default)]
 pub struct Settings {
     pub device_id: String,
+    #[serde(default = "legacy_dual_server_buttons")]
     pub dual_server_buttons: bool,
     pub sample_rate: u32,
     pub mic_gain_db: i32,
     pub agc: bool,
+    pub play_volume: u8,
     pub personal: Server,
     pub meeting: Server,
     pub wifi: Vec<Network>,
 }
+fn legacy_dual_server_buttons() -> bool { true }
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -37,6 +41,7 @@ impl Default for Settings {
             sample_rate: 16000,
             mic_gain_db: 36,
             agc: true,
+            play_volume: 70,
             personal: Server::default(),
             meeting: Server::default(),
             wifi: vec![],

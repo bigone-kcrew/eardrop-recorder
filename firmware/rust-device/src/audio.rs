@@ -58,11 +58,57 @@ pub fn initialize_codec(
 }
 
 #[cfg(feature = "recording-experiment")]
+pub fn play_tones(
+    i2s: &mut I2sDriver<'_, I2sBiDir>,
+    bus: &mut esp_idf_svc::hal::i2c::I2cDriver<'_>,
+    rate: u32,
+    frequencies: &[u32],
+) -> std::io::Result<()> {
+    use eardrop_firmware_core::es8311::RegisterIo;
+    use esp_idf_svc::hal::delay::{FreeRtos, TickType};
+    use std::{f32::consts::{PI, TAU}, io};
+    let mut codec = CodecRegisters { bus };
+    let mute = codec.read(0x31).map_err(io::Error::other)?;
+    codec.write(0x32, 77).map_err(io::Error::other)?;
+    i2s.tx_enable().map_err(io::Error::other)?;
+    let result = (|| {
+        codec.write(0x31, mute & !0x60).map_err(io::Error::other)?;
+        let frames = rate * 100 / 1000;
+        let mut block = [0u8; 256];
+        for &frequency in frequencies {
+            let step = TAU * frequency as f32 / rate as f32;
+            for start in (0..frames).step_by(block.len() / 2) {
+                let count = (frames - start).min((block.len() / 2) as u32) as usize;
+                for (index, sample) in block[..count * 2].chunks_exact_mut(2).enumerate() {
+                    let position = start as f32 + index as f32;
+                    let envelope = (PI * position / (frames - 1) as f32).sin();
+                    let value = (6500. * envelope * envelope * (step * position).sin()) as i16;
+                    sample.copy_from_slice(&value.to_le_bytes());
+                }
+                let mut written = 0;
+                while written < count * 2 {
+                    let bytes = i2s.write(&block[written..count * 2], TickType::new_millis(200).ticks())
+                        .map_err(io::Error::other)?;
+                    if bytes == 0 { return Err(io::ErrorKind::WriteZero.into()); }
+                    written += bytes;
+                }
+            }
+            FreeRtos::delay_ms(130);
+        }
+        Ok(())
+    })();
+    let disable = i2s.tx_disable().map_err(io::Error::other);
+    let _ = codec.write(0x31, mute | 0x60);
+    result.and(disable)
+}
+
+#[cfg(feature = "recording-experiment")]
 pub fn play_wav(
     i2s: &mut I2sDriver<'_, I2sBiDir>,
     bus: &mut esp_idf_svc::hal::i2c::I2cDriver<'_>,
     mut file: std::fs::File,
     rate: u32,
+    volume: u8,
     mut stopped: impl FnMut() -> bool,
 ) -> std::io::Result<()> {
     use eardrop_firmware_core::es8311::RegisterIo;
@@ -79,7 +125,7 @@ pub fn play_wav(
     let mut codec = CodecRegisters { bus };
     let mute = codec.read(0x31).map_err(io::Error::other)?;
     codec.write(0x31, mute & !0x60).map_err(io::Error::other)?;
-    codec.write(0x32, 178).map_err(io::Error::other)?;
+    codec.write(0x32, (u16::from(volume.clamp(10, 100)) * 255 / 100) as u8).map_err(io::Error::other)?;
     i2s.tx_enable().map_err(io::Error::other)?;
     let result = (|| {
         let mut input = [0; 512];

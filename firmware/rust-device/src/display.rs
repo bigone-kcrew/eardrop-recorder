@@ -78,6 +78,7 @@ pub fn run(screens:&crate::panel_status::Screens, dual:bool, sample_rate:u32, sh
                     println!("Panel refresh failed");
                     return;
                 }
+                screens.acknowledge(&view);
                 shown=Some(view);
                 ready=Instant::now()+Duration::from_secs(3);
             }

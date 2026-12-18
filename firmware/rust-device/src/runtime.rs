@@ -61,6 +61,12 @@ fn write_new_meta(sd: &mut Storage, name: &str, value: &serde_json::Value) -> Re
     Ok(())
 }
 
+fn recording_id() -> String {
+    let mut bytes = [0u8; 16];
+    unsafe { sys::esp_fill_random(bytes.as_mut_ptr().cast(), bytes.len()) };
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn settings(sd: &mut Storage) -> Result<Settings> {
     match sd.read_small("config.json") {
         Ok(data) => {
@@ -163,8 +169,19 @@ fn read_clock(bus: &mut I2cDriver<'_>) -> Option<Clock> {
     Clock::from_registers(registers)
 }
 
+#[derive(Clone, Copy)]
+struct UploadSample {
+    mode_meeting: bool,
+    done: u64,
+    total: u64,
+    since: Instant,
+    rate: u32,
+    eta: i32,
+}
+
 #[derive(Clone, Copy, Default)]
 struct TransferStatus {
+    active: Option<UploadSample>,
     pending: Option<u32>,
     ack_count: u32,
     wifi: WifiState,
@@ -198,7 +215,7 @@ impl Uploader {
             match next {
                 Ok(Some(base)) => {
                     let attempt = queue::process(root, &base, &self.sd, |mode, meta, size, wav| {
-                        if self.sd.busy.load(Ordering::Acquire) {
+                        if self.sd.busy.load(Ordering::Acquire) || self.shutdown.load(Ordering::Acquire) {
                             return Err(io::ErrorKind::Interrupted.into());
                         }
                         let server = if mode == "personal" || !cfg.dual_server_buttons {
@@ -208,6 +225,10 @@ impl Uploader {
                         };
                         let (host, port, base_path) =
                             server.endpoint().ok_or(io::ErrorKind::InvalidInput)?;
+                        self.status.lock().unwrap().active = Some(UploadSample {
+                            mode_meeting: mode == "meeting", done: 0, total: 0,
+                            since: Instant::now(), rate: 0, eta: -1,
+                        });
                         let connected = {
                             let mut wifi = wifi.lock().unwrap();
                             !self.sd.busy.load(Ordering::Acquire) && connect(&mut wifi, &cfg.wifi).is_ok()
@@ -223,12 +244,26 @@ impl Uploader {
                         let sha =
                             sha_file(wav, &self.sd.busy).map_err(|_| io::ErrorKind::Interrupted)?;
 
+                        let mut baseline: Option<(u64, Instant)> = None;
+                        let mut progress = |offset: u64, total: u64| {
+                            let (start, when) = baseline.get_or_insert((offset, Instant::now()));
+                            let elapsed = when.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+                            let stats = eardrop_firmware_core::progress::upload_progress(
+                                offset.saturating_sub(*start), total.saturating_sub(*start), elapsed);
+                            if let Some(active) = &mut self.status.lock().unwrap().active {
+                                active.done = offset;
+                                active.total = total;
+                                active.rate = stats.rate_bps;
+                                active.eta = stats.eta_sec;
+                            }
+                        };
                         let mut t = TlsTransport {
                             host,
                             port,
                             base_path,
                             wav,
                             abort: &self.sd.busy,
+                            on_progress: &mut progress,
                         };
                         match upload_session::upload(
                             &mut t,
@@ -244,6 +279,7 @@ impl Uploader {
                             Err(_) => Err(io::Error::other("upload remains pending")),
                         }
                     });
+                    self.status.lock().unwrap().active = None;
                     // Move past a malformed recording or a failing server so that
                     // one file cannot indefinitely block other devices or modes.
                     if let Ok(Some(outcome)) = &attempt {
@@ -305,6 +341,14 @@ fn show_recordings(screens: &Screens, rows: &[ListEntry], page: usize, playing: 
 }
 
 pub fn run(p: Peripherals) -> Result<()> {
+    let wake = crate::power::wake_buttons();
+    if wake != (false, false) {
+        // Reclaim RTC wake inputs for the digital button drivers.
+        unsafe {
+            sys::rtc_gpio_deinit(0);
+            sys::rtc_gpio_deinit(18);
+        }
+    }
     let pins = p.pins;
     let mut buttons = Buttons::new(pins.gpio0, pins.gpio18)?;
     let mut led = PinDriver::output(pins.gpio3)?;
@@ -400,6 +444,7 @@ pub fn run(p: Peripherals) -> Result<()> {
         }
         Err(error) => println!("USB management driver unavailable: {error}"),
     }
+    let mut sleep_request = None;
     let result = std::thread::scope(|scope| -> Result<()> {
         struct Shutdown<'a>(&'a Uploader);
         impl Drop for Shutdown<'_> {
@@ -447,10 +492,21 @@ pub fn run(p: Peripherals) -> Result<()> {
         let mut rows = Vec::new();
         let mut page = 0;
         let mut list_refresh = Instant::now();
+        let mut last_activity = Instant::now();
+        let mut wake_action = match wake {
+            (true, false) => Some(Button::Boot),
+            (false, true) => Some(Button::Pwr),
+            _ => None,
+        };
+        let mut recovering = true;
+        let mut upload_drawn = None;
         loop {
             FreeRtos::delay_ms(20);
             let now = clock.elapsed().as_millis() as u32;
             let (b, w) = (&mut buttons).pressed();
+            if b || w { last_activity = Instant::now(); }
+            if b && w { wake_action = None; }
+            if wake_action.is_some() && (b || w) && !(b && w) { continue; }
             if let Some((id, until)) = format_request {
                 let connected = unsafe { sys::usb_serial_jtag_is_connected() };
                 if !connected || w || Instant::now() >= until {
@@ -609,15 +665,57 @@ pub fn run(p: Peripherals) -> Result<()> {
             }
             let bg = boot.update(now, b);
             let wg = pwr.update(now, w);
-            let action = if bg != Gesture::None && !w {
+            let action = if let Some(button) = wake_action.take() {
+                ui.on_gesture(now, button, Gesture::Short)
+            } else if bg != Gesture::None && !w {
                 ui.on_gesture(now, Button::Boot, bg)
             } else if wg != Gesture::None && !b {
                 ui.on_gesture(now, Button::Pwr, wg)
             } else {
                 Default::default()
             };
+            let power_off = action.kind == ActType::PowerOff;
+            let usb_connected = unsafe { sys::usb_serial_jtag_is_connected() };
+            let idle_sleep = action.kind == ActType::None && ui.state() == UiState::Idle
+                && !b && !w && !usb_connected && uploader.status.lock().unwrap().active.is_none()
+                && last_activity.elapsed() >= Duration::from_secs(300);
+            if power_off || idle_sleep {
+                let _card = uploader.sd.recording();
+                if let Err(error) = crate::power::prepare_sleep() {
+                    println!("Sleep setup failed: {error}");
+                    last_activity = Instant::now();
+                    continue;
+                }
+                screens.set(if power_off { View::PowerOff } else { View::Sleeping });
+                let until = Instant::now() + Duration::from_secs(25);
+                while Instant::now() < until && !screens.sleep_drawn() { FreeRtos::delay_ms(50); }
+                uploader.shutdown.store(true, Ordering::Release);
+                sleep_request = Some(power_off);
+                return Ok(());
+            }
+            if recovering && action.kind == ActType::None && !b && !w {
+                let _card = uploader.sd.recording();
+                match queue::recover_orphans(sd_root, &cfg.device_id, recording_id) {
+                    Ok(count) if count > 0 => {
+                        println!("Recovered {count} interrupted recording(s)");
+                        uploader.changed.store(true, Ordering::Release);
+                    }
+                    Ok(_) => {}
+                    Err(error) => println!("Recording recovery stopped: {error}"),
+                }
+                recovering = false;
+            }
             match action.kind {
                 ActType::OpenList => {
+                    upload_drawn = None;
+                    power.set_low()?;
+                    FreeRtos::delay_ms(20);
+                    if audio::initialize_codec(&mut bus, cfg.sample_rate, 0).is_ok() {
+                        speaker.set_high()?;
+                        let _ = audio::play_tones(&mut i2s, &mut bus, cfg.sample_rate, &[440]);
+                        speaker.set_low()?;
+                    }
+                    power.set_high()?;
                     let _lock = uploader.sd.recording();
                     rows = recordings(sd_root, &mut sd, &AtomicBool::new(false)).unwrap_or_default();
                     page = 0;
@@ -630,7 +728,12 @@ pub fn run(p: Peripherals) -> Result<()> {
                 ActType::CloseList => { previous_standby = None; }
                 ActType::SelectItem => select.on_short(now),
                 ActType::PageKey => page_key.on_short(now),
-                ActType::SendNow => uploader.changed.store(true, Ordering::Release),
+                ActType::SendNow => {
+                    uploader.changed.store(true, Ordering::Release);
+                    ui.force_idle();
+                    upload_drawn = None;
+                    previous_standby = None;
+                }
                 _ => {}
             }
             if ui.state() == UiState::List {
@@ -650,13 +753,17 @@ pub fn run(p: Peripherals) -> Result<()> {
                             power.set_low()?;
                             FreeRtos::delay_ms(20);
                             speaker.set_high()?;
-                            let played = audio::play_wav(&mut i2s, &mut bus, file, cfg.sample_rate, || {
+                            if audio::initialize_codec(&mut bus, cfg.sample_rate, 0).is_ok() {
+                                let _ = audio::play_tones(&mut i2s, &mut bus, cfg.sample_rate, &[320; 6][..index + 1]);
+                            }
+                            let played = audio::play_wav(&mut i2s, &mut bus, file, cfg.sample_rate, cfg.play_volume, || {
                                 let (boot, pwr) = buttons.pressed();
                                 boot || pwr
                             });
                             speaker.set_low()?;
                             power.set_high()?;
                             if played.is_err() { println!("Playback failed"); }
+                            last_activity = Instant::now();
                             show_recordings(&screens, &rows, page, None);
                         }
                     }
@@ -694,6 +801,16 @@ pub fn run(p: Peripherals) -> Result<()> {
                     last_ack_count = transfer.ack_count;
                 }
                 standby.pending_count = transfer.pending;
+                if let Some(upload) = transfer.active.filter(|upload| upload.since.elapsed() >= Duration::from_secs(3)) {
+                    if upload_drawn.is_none_or(|last: Instant| last.elapsed() >= Duration::from_secs(30)) {
+                        screens.set(View::Upload { meeting: upload.mode_meeting, done: upload.done,
+                            total: upload.total, pending: transfer.pending.unwrap_or_default(),
+                            rate: upload.rate, eta: upload.eta });
+                        upload_drawn = Some(time);
+                    }
+                    continue;
+                }
+                if upload_drawn.take().is_some() { previous_standby = None; }
                 if feedback_until.is_some_and(|until| time >= until) {
                     standby.saved = false;
                     feedback_until = None;
@@ -740,9 +857,7 @@ pub fn run(p: Peripherals) -> Result<()> {
                 "meeting"
             };
             let suffix = if mode == Mode::Personal { 'p' } else { 'm' };
-            let mut random = [0u8; 16];
-            unsafe { sys::esp_fill_random(random.as_mut_ptr().cast(), random.len()) };
-            let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
+            let id = recording_id();
             let base = format!("rec/unsynced/{id}-{suffix}");
             if !sd.base_available(&base).map_err(storage_error)? {
                 continue;
@@ -756,6 +871,9 @@ pub fn run(p: Peripherals) -> Result<()> {
                 println!("Recording blocked: codec initialization failed");
                 continue;
             }
+            speaker.set_high()?;
+            let _ = audio::play_tones(&mut i2s, &mut bus, cfg.sample_rate, &[360, 520]);
+            speaker.set_low()?;
             let recorded_at = read_clock(&mut bus);
             let stop = AtomicBool::new(false);
             let mut markers = Vec::new();
@@ -783,6 +901,8 @@ pub fn run(p: Peripherals) -> Result<()> {
                     .spawn_scoped(scope, || {
                         let _stop_on_exit = SignalOnExit(&stop);
                         let mut last_battery = Instant::now();
+                        let mut marker_flash = None;
+                        let mut led_on = true;
                         let mut last_screen = View::Recording {
                             mode,
                             minutes: 0,
@@ -802,6 +922,18 @@ pub fn run(p: Peripherals) -> Result<()> {
                                 && markers.len() < 4096
                             {
                                 markers.push(started.elapsed().as_secs());
+                                marker_flash = Some(Instant::now());
+                            }
+                            let marker_ms = marker_flash.map(|when| when.elapsed().as_millis());
+                            let on = if let Some(ms) = marker_ms.filter(|ms| *ms < 480) {
+                                ms / 80 % 2 == 0
+                            } else {
+                                marker_flash = None;
+                                started.elapsed().as_millis() / 500 % 2 == 0
+                            };
+                            if on != led_on {
+                                let _ = if on { led.set_low() } else { led.set_high() };
+                                led_on = on;
                             }
                             let new_view = View::Recording {
                                 mode,
@@ -837,8 +969,15 @@ pub fn run(p: Peripherals) -> Result<()> {
                 Ok(result)
             });
             led.set_high()?;
+            if let Ok(Ok((info, _))) = &record {
+                speaker.set_high()?;
+                let notes: &[u32] = if info.dropped_bytes > 0 { &[520, 360, 320] } else { &[520, 360] };
+                let _ = audio::play_tones(&mut i2s, &mut bus, cfg.sample_rate, notes);
+                speaker.set_low()?;
+            }
             power.set_high()?;
             ui.on_recording_stopped();
+            last_activity = Instant::now();
             standby.free_bytes = sd.free_bytes().ok();
             feedback_until = Some(Instant::now() + Duration::from_secs(15));
             let Ok(Ok((info, mean_gain))) = record else {
@@ -874,5 +1013,12 @@ pub fn run(p: Peripherals) -> Result<()> {
     if usb.is_ok() {
         unsafe { usb_serial_jtag_vfs_use_nonblocking() };
     }
-    result
+    result?;
+    if let Some(power_off) = sleep_request {
+        power.set_high()?;
+        drop(usb);
+        drop(sd);
+        crate::power::sleep(power_off)?;
+    }
+    Ok(())
 }

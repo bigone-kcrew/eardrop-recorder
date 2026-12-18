@@ -44,6 +44,10 @@ jobs:
           unzip -o ldproxy.zip -d "$HOME/.cargo/bin"
           chmod +x "$HOME/.cargo/bin/espup" "$HOME/.cargo/bin/ldproxy"
           "$HOME/.cargo/bin/espup" install --targets esp32s3 --std --toolchain-version 1.100.0.0 --export-file "$RUNNER_TEMP/eardrop-esp/export.sh"
+      - name: Test firmware core on host
+        working-directory: firmware/rust-core
+        run: cargo test --locked
+
       - name: Compile recording experiment
         working-directory: firmware/rust-device
         run: |
