@@ -20,8 +20,11 @@ pub fn list(root: &Path, after: &str) -> io::Result<Value> {
             else if root.join(format!("{base}.sent")).try_exists()? { "sent" } else { "pending" };
         let title = file_title(root, &base).unwrap_or_else(|| meta["title"].as_str().filter(|s| s.len() <= 160).unwrap_or("").to_owned());
         let date = meta["start"].as_str().filter(|s| s.len() <= 40).unwrap_or("");
+        let mut source_markers = meta["markers"].as_array().into_iter().flatten().filter_map(Value::as_u64);
+        let markers: Vec<_> = source_markers.by_ref().take(64).collect();
+        let markers_truncated = source_markers.next().is_some();
         files.insert(base.clone(), json!({"path":base,"id":id,"mode":mode,"date":date,"title":title,
-            "duration":meta["duration_s"].as_f64().unwrap_or_default(),"bytes":size,"state":state}));
+            "duration":meta["duration_s"].as_f64().unwrap_or_default(),"bytes":size,"state":state,"markers":markers,"markers_truncated":markers_truncated}));
         if files.len() > PAGE_SIZE + 1 { files.pop_last(); }
         Ok(())
     })?;

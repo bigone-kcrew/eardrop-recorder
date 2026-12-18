@@ -4,6 +4,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 type Info = { provider: string; url: string; model: string; timeout: number; headerName: string; keySaved: boolean };
+function formSettings(form: HTMLFormElement, provider: string) {
+  const data = new FormData(form);
+  const field = (name: string) => String(data.get(name) || "");
+  return {
+    provider, url: field("url"), model: field("model"), key: field("key"), clearKey: data.has("clearKey"),
+    timeout: Number(field("timeout")), headerName: field("headerName"), headerValue: field("headerValue"),
+    clearHeader: data.has("clearHeader"),
+  };
+}
+
 export function SummarySettings() {
   const [info, setInfo] = useState<Info>();
   const [status, setStatus] = useState("");
@@ -19,15 +29,9 @@ export function SummarySettings() {
     {info && <form key={info.provider} className="space-y-3" onSubmit={async (event) => {
       event.preventDefault();
       const form = event.currentTarget;
-      const data = new FormData(form);
-      const field = (name: string) => String(data.get(name) || "");
       setBusy(true);
       try {
-        await invoke("save_summary_settings", {value: {
-          provider: info.provider, url: field("url"), model: field("model"), key: field("key"), clearKey: data.has("clearKey"),
-          timeout: Number(field("timeout")), headerName: field("headerName"), headerValue: field("headerValue"),
-          clearHeader: data.has("clearHeader"),
-        }});
+        await invoke("save_summary_settings", { value: formSettings(form, info.provider) });
         form.reset();
         await load();
         setStatus("요약 설정을 저장했습니다.");
@@ -53,9 +57,11 @@ export function SummarySettings() {
       </details>
       <div className="flex gap-2">
         <Button type="submit" disabled={busy}>요약 설정 저장</Button>
-        <Button variant="outline" type="button" disabled={busy} onClick={async () => {
+        <Button variant="outline" type="button" disabled={busy} onClick={async (event) => {
+          const form = event.currentTarget.closest("form");
+          if (!form?.reportValidity()) return;
           setBusy(true);
-          try { await invoke("test_summary_connection"); setStatus("저장된 설정으로 연결 시험을 통과했습니다."); }
+          try { await invoke("test_summary_connection", { value: formSettings(form, info.provider) }); setStatus("현재 입력값으로 연결 시험을 통과했습니다."); }
           catch (error) { setStatus(String(error)); }
           finally { setBusy(false); }
         }}>연결 시험</Button>

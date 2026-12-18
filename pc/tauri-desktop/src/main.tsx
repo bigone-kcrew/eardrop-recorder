@@ -11,13 +11,14 @@ import recorderIcon from "./recorder.png";
 import { Firmware } from "./firmware";
 import { DeviceFiles } from "./device-files";
 import { DeviceManagement } from "./device-management";
+import { WifiReceiver } from "./wifi-receiver";
 import { SummarySettings } from "./summary-settings";
 import { fileIn, FolderSettings, type Folders } from "./folders";
 import "./index.css";
 
 type Recording = { date: string; mode: string; duration: number; status: string; source_id?: string; title?: string; id?: string };
-type LocalAudio = { path: string; title: string; source_id?: string; mode: string; date: string; duration: number; bytes?: number };
-type DeviceRecording = { id: string; path: string; title: string; mode: string; date: string; duration: number; bytes: number; state: string };
+type LocalAudio = { path: string; title: string; source_id?: string; mode: string; date: string; duration: number; bytes?: number; markers?: number[]; markers_truncated?: boolean };
+type DeviceRecording = { id: string; path: string; title: string; mode: string; date: string; duration: number; bytes: number; state: string; markers?: number[] };
 type DeviceLink = { kind: "usb"; port: string } | { kind: "wifi" };
 type Catalog = { recordings: DeviceRecording[]; next: string | null };
 function ignoredImports(): string[] {
@@ -27,6 +28,8 @@ function ignoredImports(): string[] {
   } catch { return []; }
 }
 const deviceKey = (mode: string, id?: string) => id ? `${mode}:${id}` : "";
+type TranscriptionTask = { key: string; date: string; index?: number; file?: LocalAudio };
+type JobOutcome = { stage: "failed" | "cancelled"; error?: string };
 type Snapshot = { stage: string; download: string; error?: string };
 const initial: Snapshot = { stage: "idle", download: "idle" };
 const models = {
@@ -60,6 +63,22 @@ function App() {
   const [syncMessage, setSyncMessage] = useState("");
   const [importing, setImporting] = useState("");
   const [autoImport, setAutoImport] = useState(() => localStorage.getItem("eardrop.autoImport") !== "off");
+  const [autoTranscribe, setAutoTranscribe] = useState(() => localStorage.getItem("eardrop.autoTranscribe") === "on");
+  const [autoExport, setAutoExport] = useState(() => localStorage.getItem("eardrop.autoExport") === "on");
+  const autoExportRef = useRef(autoExport);
+  autoExportRef.current = autoExport;
+  const [batch, setBatch] = useState(false);
+  const [pausedQueue, setPausedQueue] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const [outcomes, setOutcomes] = useState<Record<string, JobOutcome>>(() => {
+    try { return JSON.parse(localStorage.getItem("eardrop.transcriptionOutcomes") ?? "{}") ?? {}; }
+    catch { return {}; }
+  });
+  useEffect(() => {
+    localStorage.setItem("eardrop.transcriptionOutcomes", JSON.stringify(outcomes));
+  }, [outcomes]);
+  const attempted = useRef(new Set<string>());
+  const [documentModes, setDocumentModes] = useState<Record<string, string>>({});
   const [jobKey, setJobKey] = useState("");
   const [documents, setDocuments] = useState(new Set<string>());
   const [openedDocument, setOpenedDocument] = useState("");
@@ -139,6 +158,21 @@ function App() {
   const activeDevice = (value: string, options: DeviceOption[], recommended: DeviceOption) =>
     value === "auto" ? recommended.id : options.some((option) => option.id === value) ? value : cpu.id;
   const [worker, setWorker] = useState<Snapshot>(initial);
+  const reportFrame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      const frame = reportFrame.current?.contentWindow;
+      if (!openedDocument || !frame || event.source !== frame || event.origin !== "null" ||
+          event.data?.type !== "eardrop-save-edits") return;
+      void invoke("save_document_edits", { id: openedDocument, edits: event.data.edits }).then(
+        () => frame.postMessage({ type: "eardrop-edits-saved" }, "*"),
+        error => frame.postMessage({ type: "eardrop-edits-saved", error: String(error) }, "*"),
+      );
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [openedDocument]);
+
   const [reportUrl, setReportUrl] = useState("");
   const [reportVersion, setReportVersion] = useState(0);
   const [format, setFormat] = useState("html");
@@ -146,11 +180,23 @@ function App() {
   const [inboxNotice, setInboxNotice] = useState("");
   const [processingNotice, setProcessingNotice] = useState("");
   const [starting, setStarting] = useState(false);
+  const startLock = useRef(false);
+  const statusGeneration = useRef(0);
   const [summarizing, setSummarizing] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [downloadLabel, setDownloadLabel] = useState("");
   const [modelFiles, setModelFiles] = useState<{ model: string; diar: string; files: boolean[] }>();
   const diarId = diarization === "sherpa-3dspeaker" ? "sherpa" : diarization;
+  const [modelSizes, setModelSizes] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!isTauri()) return;
+    const ids = [...Object.keys(models), "nemotron", "sherpa"];
+    void Promise.all(ids.map(async id => [id, await invoke<number>("model_size", { id })] as const))
+      .then(entries => setModelSizes(Object.fromEntries(entries))).catch(() => {});
+  }, []);
+  const sizeHint = (id: string) => modelSizes[id] ? ` · 다운로드 ${Math.ceil(modelSizes[id] / 1_000_000).toLocaleString()} MB` : "";
+  const recommendedModel = hardware && ((hardware.memory_mib ?? 0) < 4096 || (!hardware.stt_cpu && !hardware.stt.length))
+    ? "whisper-tiny" : "cohere-nano";
   const selectedFiles = modelFiles?.model === model && modelFiles.diar === diarId ? modelFiles.files : undefined;
   const active = starting || ["queued", "transcribing", "diarizing", "rendering"].includes(worker.stage);
   const downloading = ["running", "cancelling"].includes(worker.download);
@@ -202,11 +248,12 @@ function App() {
     let current = true;
     let polling = false;
     async function poll() {
-      if (polling) return;
+      if (polling || startLock.current) return;
       polling = true;
+      const generation = statusGeneration.current;
       try {
         const next = await invoke<Snapshot>("status");
-        if (current) setWorker(next);
+        if (current && generation === statusGeneration.current) setWorker(next);
       } catch (error) { if (current) setNotice(String(error)); }
       finally { polling = false; }
     }
@@ -237,15 +284,28 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!jobKey) return;
+    if (worker.stage === "failed" || worker.stage === "cancelled") {
+      const stage = worker.stage;
+      setOutcomes(previous => ({ ...previous, [jobKey]: { stage, error: worker.error } }));
+      setJobKey("");
+      if (stage === "cancelled") { setBatch(false); setPausedQueue(true); }
+      return;
+    }
     if (worker.stage !== "completed") return;
     let current = true;
-    invoke("transcript").then(() => {
-      if (current && jobKey) {
-        setDocuments(previous => new Set([...previous, jobKey]));
-      }
-    }).catch((error) => { if (current) setNotice(String(error)); });
+    setSettling(true);
+    invoke<string | null>("transcript", { autoExport: autoExportRef.current }).then(warning => {
+      if (!current) return;
+      setDocuments(previous => new Set([...previous, jobKey]));
+      if (warning) setNotice(warning);
+    }).catch(error => {
+      if (current) setOutcomes(previous => ({ ...previous, [jobKey]: { stage: "failed", error: String(error) } }));
+    }).finally(() => {
+      if (current) { setSettling(false); setJobKey(""); }
+    });
     return () => { current = false; };
-  }, [worker.stage, jobKey]);
+  }, [worker.stage, worker.error, jobKey]);
 
   useEffect(() => {
     if (!folders || inbox || !isTauri()) return;
@@ -293,12 +353,17 @@ function App() {
   }, []);
 
 
+  const [loadedDocumentKeys, setLoadedDocumentKeys] = useState<string>();
   const documentKeys = JSON.stringify([...rows.map(row => row.source_id ? deviceKey(row.mode, row.source_id) : row.id), ...local.map(row => row.source_id ? deviceKey(row.mode, row.source_id) : row.path)].filter(Boolean).sort());
+  const documentReady = loadedDocumentKeys === documentKeys;
   useEffect(() => {
     if (!isTauri()) return;
     let current = true;
     void invoke<string[]>("available_documents", { ids: JSON.parse(documentKeys) }).then(ids => {
-      if (current) setDocuments(previous => new Set([...previous, ...ids]));
+      if (current) {
+        setDocuments(previous => new Set([...previous, ...ids]));
+        setLoadedDocumentKeys(documentKeys);
+      }
     }).catch(error => { if (current) setNotice(String(error)); });
     return () => { current = false; };
   }, [documentKeys]);
@@ -465,53 +530,94 @@ function App() {
     } catch (error) { setProcessingNotice(String(error)); }
   };
 
-  const start = (receivedIndex?: number, file?: LocalAudio) => action(async () => {
+  const start = (receivedIndex?: number, file?: LocalAudio, automatic = false) => action(async () => {
     const audio = file?.path;
     if (receivedIndex === undefined && !audio) return;
-    const documentMode = file ? (file.mode === "meeting" ? "meeting" : "memo") : mode;
-    const meeting = receivedIndex === undefined ? documentMode === "meeting" : rows[receivedIndex]?.mode === "meeting";
-    if (selectedFiles?.[0] === false || (meeting && diarId !== "none" && selectedFiles?.[1] === false)) {
-      openModels();
-      throw new Error("선택한 모델을 설치한 뒤 다시 전사하세요.");
-    }
-    let capabilities = hardware;
-    function missing(info: Hardware | undefined) {
-      if (!info) return undefined;
-      if (model.startsWith("cohere") && !info.stt_cpu && !info.stt.length) return "CrispASR";
-      if (meeting && diarization === "nemotron" && !info.diar_cpu && !info.diar.length) return "NeMo-Speech.cpp";
-    }
-    if ((!capabilities || missing(capabilities)) && (model.startsWith("cohere") || (meeting && diarization === "nemotron"))) {
-      capabilities = await inspectHardware();
-    }
-    const engine = missing(capabilities)
-      ?? (model.startsWith("cohere") && sttDevice === "cpu" && capabilities && !capabilities.stt_cpu ? "CrispASR CPU" : undefined)
-      ?? (meeting && diarization === "nemotron" && diarDevice === "cpu" && capabilities && !capabilities.diar_cpu ? "NeMo-Speech.cpp CPU" : undefined);
-    if (engine) {
-      openModels();
-      throw new Error(`${engine} 실행을 확인하지 못했습니다. 아래에서 엔진 설치 또는 폴더 선택 후 다시 전사하세요.`);
-    }
-    const availableStt = capabilities?.stt ?? sttOptions;
-    const availableDiar = capabilities?.diar ?? diarOptions;
-    const selectedStt = activeDevice(sttDevice, availableStt, availableStt[0] ?? cpu);
-    const selectedDiar = activeDevice(diarDevice, availableDiar, availableDiar[0] ?? cpu);
-    if ((model.startsWith("cohere") && selectedStt === "cpu" && capabilities && !capabilities.stt_cpu)
-      || (meeting && diarization === "nemotron" && selectedDiar === "cpu" && capabilities && !capabilities.diar_cpu)) {
-      openModels();
-      throw new Error("선택한 장치에서 엔진이 실행되지 않습니다. 처리 장치를 자동으로 바꾸거나 해당 CPU 엔진을 설치하세요.");
-    }
     const row = receivedIndex === undefined ? undefined : rows[receivedIndex];
     const id = file ? (deviceKey(file.mode, file.source_id) || file.path)
       : row ? deviceKey(row.mode, row.source_id) || row.id : undefined;
     if (!id) throw new Error("녹음을 다시 선택하세요.");
+    const documentMode = documentModes[id] ?? ((file?.mode ?? row?.mode) === "meeting" ? "meeting" : "memo");
+    const meeting = documentMode === "meeting";
+    if (startLock.current || active || settling || jobKey) return;
+    startLock.current = true;
+    statusGeneration.current++;
     setStarting(true);
     try {
-      await invoke("start_job", { job: { audio, receivedIndex, receivedId: receivedIndex === undefined ? undefined : rows[receivedIndex]?.id, documentId: id, title: file?.title, startIso: file?.date, durationS: file?.duration, model, mode: documentMode, diarization,
-        sttDevice: selectedStt,
-        diarDevice: selectedDiar } });
+      if (selectedFiles?.[0] === false || (meeting && diarId !== "none" && selectedFiles?.[1] === false)) {
+        if (!automatic) openModels();
+        throw new Error("선택한 모델을 설치한 뒤 다시 전사하세요.");
+      }
+      let capabilities = hardware;
+      function missing(info: Hardware | undefined) {
+        if (!info) return undefined;
+        if (model.startsWith("cohere") && !info.stt_cpu && !info.stt.length) return "CrispASR";
+        if (meeting && diarization === "nemotron" && !info.diar_cpu && !info.diar.length) return "NeMo-Speech.cpp";
+      }
+      if ((!capabilities || missing(capabilities)) && (model.startsWith("cohere") || (meeting && diarization === "nemotron"))) {
+        capabilities = await inspectHardware();
+      }
+      const engine = missing(capabilities)
+        ?? (model.startsWith("cohere") && sttDevice === "cpu" && capabilities && !capabilities.stt_cpu ? "CrispASR CPU" : undefined)
+        ?? (meeting && diarization === "nemotron" && diarDevice === "cpu" && capabilities && !capabilities.diar_cpu ? "NeMo-Speech.cpp CPU" : undefined);
+      if (engine) {
+        if (!automatic) openModels();
+        throw new Error(`${engine} 실행을 확인하지 못했습니다. 아래에서 엔진 설치 또는 폴더 선택 후 다시 전사하세요.`);
+      }
+      const availableStt = capabilities?.stt ?? sttOptions;
+      const availableDiar = capabilities?.diar ?? diarOptions;
+      const selectedStt = activeDevice(sttDevice, availableStt, availableStt[0] ?? cpu);
+      const selectedDiar = activeDevice(diarDevice, availableDiar, availableDiar[0] ?? cpu);
+      if ((model.startsWith("cohere") && selectedStt === "cpu" && capabilities && !capabilities.stt_cpu)
+        || (meeting && diarization === "nemotron" && selectedDiar === "cpu" && capabilities && !capabilities.diar_cpu)) {
+        if (!automatic) openModels();
+        throw new Error("선택한 장치에서 엔진이 실행되지 않습니다. 처리 장치를 자동으로 바꾸거나 해당 CPU 엔진을 설치하세요.");
+      }
+      await invoke("start_job", { job: { audio, markers: file?.markers, receivedIndex, receivedId: row?.id,
+        documentId: id, title: file?.title, startIso: file?.date, durationS: file?.duration,
+        model, mode: documentMode, diarization, sttDevice: selectedStt, diarDevice: selectedDiar } });
+      setOutcomes(previous => {
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
       setJobKey(id);
       setWorker((before) => ({ ...before, stage: "queued", error: undefined }));
-    } finally { setStarting(false); }
+    } catch (error) {
+      setOutcomes(previous => ({ ...previous, [id]: { stage: "failed", error: String(error) } }));
+      throw error;
+    } finally {
+      startLock.current = false;
+      setStarting(false);
+    }
   });
+
+  const scheduling = useRef(false);
+  useEffect(() => {
+    if ((!batch && (!autoTranscribe || pausedQueue)) || !libraryReady || !localReady || !documentReady ||
+        active || downloading || settling || jobKey || scheduling.current) return;
+    const queue: TranscriptionTask[] = [
+      ...rows.map((row, index) => ({ key: deviceKey(row.mode, row.source_id) || row.id || "", index, date: row.date })),
+      ...local.filter(row => row.source_id && !receivedKeys.has(deviceKey(row.mode, row.source_id)))
+        .map(file => ({ key: deviceKey(file.mode, file.source_id), file, date: file.date })),
+    ].sort((a, b) => a.date.localeCompare(b.date));
+    const next = queue.find(task => task.key && !documents.has(task.key) && !attempted.current.has(task.key) && (batch || !outcomes[task.key]));
+    if (!next) { if (batch) setBatch(false); return; }
+    if (!selectedFiles) return;
+    attempted.current.add(next.key);
+    scheduling.current = true;
+    void start(next.index, next.file, true).finally(() => { scheduling.current = false; });
+  });
+
+  function rowTranscribeOptions(key: string, kind: string) {
+    return <select aria-label="전사 문서 형식" value={documentModes[key] ?? (kind === "meeting" ? "meeting" : "memo")}
+      disabled={active || settling} onChange={event => {
+        const mode = event.target.value;
+        setDocumentModes(previous => ({ ...previous, [key]: mode }));
+      }}>
+      <option value="memo">음성 메모</option><option value="meeting">회의</option>
+    </select>;
+  }
 
   const saveResult = () => action(async () => {
     const path = await save({ defaultPath: folders ? fileIn(folders.output, `이어들어.${format}`) : `이어들어.${format}`, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
@@ -595,17 +701,25 @@ function App() {
               else if (usbPort || ports.length === 1) void syncDevice({ kind: "usb", port: usbPort || ports[0] });
               if (inbox) void readInbox(inbox);
             }}>새로고침</Button>
-            {active && <Button size="sm" variant="outline" onClick={() => void action(() => invoke("cancel", { download: false }))}>전사 취소</Button>}
+            <Button size="sm" variant="outline" disabled={batch || active || downloading || settling || !documentReady}
+              onClick={() => { attempted.current.clear(); setPausedQueue(false); setBatch(true); }}>대기 녹음 모두 전사</Button>
+            {(active || batch) && <Button size="sm" variant="outline" onClick={() => {
+              setBatch(false);
+              setPausedQueue(true);
+              if (active) void action(() => invoke("cancel", { download: false }));
+            }}>전사 취소</Button>}
             {(syncMessage || inboxNotice) && <p role="status" className="w-full text-sm text-muted-foreground">{inboxNotice || syncMessage}</p>}
             </>}
           </CardContent>
-          {hasVisibleRows ? <CardContent className="overflow-x-auto"><table className="w-full text-left text-sm">
+          {hasVisibleRows ? <CardContent className="overflow-x-auto"><table className="recordings-table w-full text-left text-sm">
             <thead className="text-muted-foreground"><tr><th scope="col">녹음</th><th scope="col">구분</th><th scope="col">길이</th><th scope="col">상태</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
             <tbody>{visibleReceived.map(({ row, index, key }) => <tr key={row.id ?? index} className="border-t [&>td]:py-2 [&>td]:pr-3">
               <td>{row.title && <div className="font-medium">{row.title}</div>}{row.date.replace("T", " ")}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td><td>{time(row.duration)}</td>
-              <td><Badge variant="outline">PC 수신 완료{statusText(row.mode, row.source_id)}</Badge></td>
+              <td><Badge variant="outline">PC 수신 완료{statusText(row.mode, row.source_id)}</Badge>
+                {outcomes[key] && <p className="text-xs break-words text-destructive">{outcomes[key].error || labels[outcomes[key].stage]}</p>}</td>
               <td>{hasResults(key) ? <Button size="sm" variant="outline" onClick={() => void openDocument(key)}>결과 보기</Button>
-                : <Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(index)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}
+                : <Button size="sm" variant="outline" disabled={active || downloading || settling || !!jobKey} onClick={() => void start(index)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}
+                {!hasResults(key) && rowTranscribeOptions(key, row.mode)}
                 {row.id && (renaming?.id === row.id && renaming ? <form className="inline-flex flex-wrap gap-1" onSubmit={event => {
                   event.preventDefault(); void manageReceived(row, renaming.title.trim());
                 }}>
@@ -618,10 +732,13 @@ function App() {
               </td>
             </tr>)}
             {visibleLocal.map(({ row, key }) => <tr key={row.path} className="border-t [&>td]:py-2 [&>td]:pr-3">
-                <td><div className="font-medium">{row.title}</div>{row.date && <span className="text-xs text-muted-foreground">{row.date.replace("T", " ")}</span>}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td>
-                <td>{row.duration ? time(row.duration) : "—"}</td><td><Badge variant="outline">{row.source_id ? "PC에 복사됨" : "PC 파일"}{statusText(row.mode, row.source_id)}</Badge></td>
+                <td><div className="font-medium">{row.title}</div>{row.date && <span className="text-xs text-muted-foreground">{row.date.replace("T", " ")}</span>}
+                  {row.markers_truncated && <p className="text-xs text-muted-foreground">USB 가져오기에서는 처음 64개 마커가 표시됩니다.</p>}</td><td>{row.mode === "meeting" ? "회의" : "음성 메모"}</td>
+                <td>{row.duration ? time(row.duration) : "—"}</td><td><Badge variant="outline">{row.source_id ? "PC에 복사됨" : "PC 파일"}{statusText(row.mode, row.source_id)}</Badge>
+                  {outcomes[key] && <p className="text-xs break-words text-destructive">{outcomes[key].error || labels[outcomes[key].stage]}</p>}</td>
                 <td>{hasResults(key) ? <Button size="sm" variant="outline" onClick={() => void openDocument(key)}>결과 보기</Button>
-                  : <Button size="sm" variant="outline" disabled={active || downloading} onClick={() => void start(undefined, row)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}
+                  : <Button size="sm" variant="outline" disabled={active || downloading || settling || !!jobKey} onClick={() => void start(undefined, row)}>{jobKey === key && active ? labels[worker.stage] : "전사 시작"}</Button>}
+                  {!hasResults(key) && rowTranscribeOptions(key, row.mode)}
                   {renaming?.id === row.path ? <form className="inline-flex flex-wrap gap-1" onSubmit={event => {
                     event.preventDefault(); void manageLocal(row, renaming.title.trim());
                   }}>
@@ -667,7 +784,7 @@ function App() {
                 finally { setSummarizing(false); }
               })}>{summarizing ? "요약 중…" : "AI 요약"}</Button>
             </div>
-            <iframe key={reportVersion} title="전사 결과 문서" src={reportUrl} sandbox="allow-scripts allow-downloads" allow="clipboard-write *"
+            <iframe ref={reportFrame} key={reportVersion} title="전사 결과 문서" src={reportUrl} sandbox="allow-scripts allow-downloads" allow="clipboard-write *"
               className="block h-[calc(100vh-15rem)] min-h-[28rem] w-full rounded-xl border bg-card" />
         </>}
       </TabsContent>
@@ -681,6 +798,11 @@ function App() {
             setAutoImport(event.target.checked);
             localStorage.setItem("eardrop.autoImport", event.target.checked ? "on" : "off");
           }} />USB 연결 시 새 녹음 자동 가져오기</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={autoTranscribe} onChange={event => {
+            setAutoTranscribe(event.target.checked);
+            setPausedQueue(false);
+            localStorage.setItem("eardrop.autoTranscribe", event.target.checked ? "on" : "off");
+          }} />받은 녹음 자동 전사</label>
           <Help label="자동 가져오기 도움말">녹음 목록을 열어 둔 동안, 이 PC에 없는 녹음을 USB로 가져옵니다.</Help>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeAfterCopy} onChange={event => {
             setRemoveAfterCopy(event.target.checked);
@@ -698,7 +820,7 @@ function App() {
           </CardHeader>
           <CardContent className="space-y-3">
             {folders && <div><p className="text-sm font-medium">수신 폴더</p><p className="break-all text-sm text-muted-foreground">{inbox || folders.recordings}</p></div>}
-            <p className="flex items-center gap-2 text-sm">수신기 설정 <Help label="Wi-Fi 수신 도움말">PC와 녹음기를 같은 네트워크에 연결하세요. 키트의 수신기 안내에 따라 주소·토큰·인증서 지문을 녹음기에 설정합니다.</Help></p>
+            <WifiReceiver onStarted={() => { if (folders) void readInbox(folders.recordings); }} />
             <Button variant="outline" onClick={() => void chooseInbox()}>수신 폴더 선택</Button>
             {inboxNotice && <p role="status" className="text-sm">{inboxNotice}</p>}
           </CardContent>
@@ -712,10 +834,10 @@ function App() {
         <Card><CardHeader><CardTitle className="flex items-center gap-2">전사와 회의 화자 구분 <Help label="화자 구분 도움말">화자 구분 모델은 회의 녹음에만 적용합니다.</Help></CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 text-sm">전사 모델<select value={model} onChange={(e) => setModel(e.target.value as ModelId)}>{Object.entries(models).map(([id, name]) => <option key={id} value={id}>{name}{id === "cohere-nano" ? " · 권장" : ""}</option>)}</select>
+              <label className="grid gap-1 text-sm">전사 모델<select value={model} onChange={(e) => setModel(e.target.value as ModelId)}>{Object.entries(models).map(([id, name]) => <option key={id} value={id}>{name}{id === recommendedModel ? " · 권장" : ""}{sizeHint(id)}</option>)}</select>
                 {selectedFiles && <span className="text-muted-foreground">{selectedFiles[0] ? "모델 파일 있음" : "모델 파일 설치 필요"}</span>}
               </label>
-              <label className="grid gap-1 text-sm">회의 화자 구분<select value={diarization} onChange={(e) => setDiarization(e.target.value)}><option value="none">사용 안 함</option><option value="nemotron">Nemotron · 권장</option><option value="sherpa-3dspeaker">sherpa-onnx + 3D-Speaker</option></select>
+              <label className="grid gap-1 text-sm">회의 화자 구분<select value={diarization} onChange={(e) => setDiarization(e.target.value)}><option value="none">사용 안 함</option><option value="nemotron">Nemotron · 권장{sizeHint("nemotron")}</option><option value="sherpa-3dspeaker">sherpa-onnx + 3D-Speaker{sizeHint("sherpa")}</option></select>
                 {selectedFiles && diarId !== "none" && <span className="text-muted-foreground">{selectedFiles[1] ? "모델 파일 있음" : "모델 파일 설치 필요"}</span>}
               </label>
             </div>
@@ -783,6 +905,12 @@ function App() {
           setInbox(undefined);
           setRows([]);
         }} />
+        <label className="flex items-center gap-2 rounded-xl border bg-card p-4 text-sm">
+          <input type="checkbox" checked={autoExport} onChange={event => {
+            setAutoExport(event.target.checked);
+            localStorage.setItem("eardrop.autoExport", event.target.checked ? "on" : "off");
+          }} />전사 후 결과 폴더에 HTML·Markdown·CSV·원본 JSON 저장
+        </label>
         <SummarySettings />
           </TabsContent>
         </Tabs>

@@ -143,6 +143,26 @@ impl PairingStore {
         &self.cert
     }
 
+    pub fn registered_devices(&self) -> io::Result<Vec<String>> {
+        let mut devices: Vec<_> = registry(&self.guard)?.into_iter()
+            .filter_map(|entry| entry["device"].as_str().map(str::to_owned)).collect();
+        devices.sort_unstable();
+        devices.dedup();
+        Ok(devices)
+    }
+
+    pub fn revoke_device(&mut self, device: &str) -> io::Result<()> {
+        let mut rows = registry(&self.guard)?;
+        let count = rows.len();
+        rows.retain(|row| row["device"] != device);
+        if rows.len() == count { return Err(io::ErrorKind::NotFound.into()); }
+        let mut tmp = tempfile::NamedTempFile::new_in(&self.root)?;
+        serde_json::to_writer(&mut tmp, &rows)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(self.root.join("pairs.json")).map_err(|error| error.error)?;
+        Ok(())
+    }
+
     pub fn pair_device(&mut self) -> io::Result<DeviceCredentials> {
         self.pair_with_delivery(|_| Ok(()))
     }

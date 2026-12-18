@@ -37,6 +37,8 @@ struct Spec {
     sha256: &'static str,
 }
 impl Model {
+    pub fn download_bytes(self) -> u64 { self.spec().size }
+
     pub fn cached_size_matches(self, dir: &Path) -> bool {
         let spec = self.spec();
         fs::symlink_metadata(dir.join(spec.name))

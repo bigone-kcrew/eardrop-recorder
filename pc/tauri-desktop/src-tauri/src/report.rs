@@ -23,17 +23,28 @@ fn array(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
+pub fn validate_document(document: &Value) -> Result<(), String> {
+    eardrop_compat::minutes::Minutes::from_json(document)
+        .map(|_| ()).map_err(str::to_owned)
+}
+
 pub fn render(result: &Value, audio: Option<&str>, embedded: bool) -> String {
     let audio_src = audio.map(|src| format!(" src=\"{}\"", escape(src))).unwrap_or_default();
     let checked = if audio.is_some() { " checked" } else { "" };
     let picker_open = if audio.is_some() { "" } else { " open" };
     let in_app = if embedded { " data-in-app" } else { "" };
+    let save_button = if embedded {
+        r#"<button id="save-document" class="primary" type="button">편집 저장</button>"#
+    } else {
+        r#"<button id="save-edited" type="button">수정본 HTML 저장</button>"#
+    };
     let title = escape(result["title"].as_str().unwrap_or("음성 기록"));
     let personal = result["mode"] != "meeting";
     let kind = if !personal { "회의" } else if result["personal_style"] == "lecture" { "강연" } else { "음성 메모" };
     let hidden = if personal { " hidden" } else { "" };
     let info_label = if personal { "기록 정보" } else { "회의 정보" };
-    let date = escape(result["start_iso"].as_str().filter(|s| !s.is_empty()).unwrap_or("미상"));
+    let start_iso = result["start_iso"].as_str().unwrap_or_default();
+    let date = escape(if start_iso.is_empty() { "미상" } else { start_iso });
     let duration = clock(result["duration_s"].as_f64().unwrap_or_default());
     let utterances = array(&result["utterances"]);
     let speakers: BTreeMap<_, _> = utterances.iter().filter_map(|u| {
@@ -100,7 +111,7 @@ pub fn render(result: &Value, audio: Option<&str>, embedded: bool) -> String {
 <button id="clear-sel" type="button">선택 해제</button><span id="sel-count" aria-live="polite">0개 선택</span>
 <select id="move-to" aria-label="옮길 화자"{hidden}><option value="new">새 화자</option></select>
 <button id="move-btn" class="primary" type="button"{hidden}>화자 옮기기</button>
-<button id="copy-md" type="button">마크다운 복사</button><button id="save-edited" type="button">수정본 HTML 저장</button>
+<button id="copy-md" type="button">마크다운 복사</button>{save_button}
 <button id="revert" type="button">되돌리기</button></div>
 <div id="groups" class="groups"{hidden}><button id="group-add" type="button">소속 추가</button><ol id="group-list" class="group-list"></ol></div>
 <div id="legend" class="legend"{hidden}></div><div id="transcript" class="transcript">"#);
@@ -116,25 +127,46 @@ pub fn render(result: &Value, audio: Option<&str>, embedded: bool) -> String {
         let sp = speaker.map(|n| n.to_string()).unwrap_or_default();
         let speaker_name = speaker.and_then(|n| speakers.get(&n)).map(String::as_str).unwrap_or("(화자 없음)");
         let text = escape(turn["text"].as_str().unwrap_or_default());
+        let clock_tip = eardrop_compat::minutes::utterance_clock(start_iso, start)
+            .map(|time| format!(r#" title="실제 시각 {time}""#)).unwrap_or_default();
         let _ = write!(html, r#"<div class="bubble{}" data-i="{index}" data-sp="{sp}" data-t="{start}" data-end="{end}">
 <input type="checkbox" class="sel" aria-label="발언 선택"><div class="body"><div class="meta">"#,
             if personal { " paragraph" } else { "" });
         if !personal {
             let _ = write!(html, r#"<span class="who" data-sp="{sp}">{}</span>"#, escape(speaker_name));
         }
-        let _ = write!(html, r#"<button type="button" class="time" data-t="{start}">{}</button></div>
+        let _ = write!(html, r#"<button type="button" class="time" data-t="{start}"{clock_tip}>{}</button></div>
 <p class="text"{}>{text}</p></div></div>"#, clock(start), if personal { r#" contenteditable="true" role="textbox" aria-label="전사 교정""# } else { "" });
     }
     for (index, time) in markers { write_marker(&mut html, index, time); }
     if utterances.is_empty() { html.push_str(r#"<p class="none">전사 내용이 없습니다.</p>"#); }
     let state = json!({
         "mode":if personal {"personal"} else {"meeting"}, "personal_style":result["personal_style"],
-        "speakers":speakers.keys().collect::<Vec<_>>(), "base":speakers,
-        "names":{}, "moves":{}, "info":result["info"], "groups":result["groups"], "roles":result["roles"], "texts":{}
+        "speakers":speakers.keys().collect::<Vec<_>>(),
+        "base":speakers.keys().map(|id| (*id, format!("화자 {id}"))).collect::<BTreeMap<_, _>>(),
+        "names":result["speaker_names"], "moves":{}, "info":result["info"], "groups":result["groups"], "roles":result["roles"], "texts":{}
     }).to_string().replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026");
     let _ = write!(html, r#"</div></section><div id="toast" role="status" hidden></div></main>
 <script type="application/json" id="eardrop-state">{state}</script><script>{JS}</script></body></html>"#);
     html
+}
+
+pub fn export_bundle(output: &Path, token: &str, document: &Value, audio: Option<&Path>) -> io::Result<()> {
+    use eardrop_compat::minutes::{Minutes, render_csv, render_md};
+    let data = Minutes::from_json(document).map_err(io::Error::other)?;
+    let name = document["title"].as_str().unwrap_or("음성 기록");
+    let safe_title: String = name.chars().map(|ch| if ch.is_alphanumeric() || matches!(ch, '-' | '_' | ' ') {
+        ch
+    } else { '_' }).take(36).collect();
+    let prefix = format!("{}-{}-", safe_title.trim(), &token[..8]);
+    let bundle = tempfile::Builder::new().prefix(&prefix).rand_bytes(8).tempdir_in(output)?;
+    let dir = bundle.path();
+    export(&dir.join("minutes.html"), document, audio)?;
+    std::fs::write(dir.join("minutes.md"), render_md(&data))?;
+    std::fs::write(dir.join("transcript.csv"), format!("\u{feff}{}", render_csv(&data)))?;
+    std::fs::write(dir.join("transcript.json"), serde_json::to_vec_pretty(document)?)?;
+    bundle.keep();
+    Ok(())
 }
 
 pub fn export(path: &Path, document: &Value, audio: Option<&Path>) -> io::Result<bool> {

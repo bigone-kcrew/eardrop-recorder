@@ -268,6 +268,12 @@ fn parse_start(s: &str) -> Option<NaiveDateTime> {
                 .and_then(|d| d.and_hms_opt(0, 0, 0))
         })
 }
+pub fn utterance_clock(start_iso: &str, offset_s: f64) -> Option<String> {
+    let offset = Duration::try_seconds(i64::try_from(seconds(offset_s)).ok()?)?;
+    let time = parse_start(start_iso)?.checked_add_signed(offset)?;
+    Some(time.format("%H:%M:%S").to_string())
+}
+
 fn date_ko(s: &str) -> String {
     if let Some(t) = parse_start(s) {
         let week =

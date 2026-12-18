@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-const USAGE: &str = "사용법: eardrop-receive init <새 전용 폴더> <PC IPv4> | fingerprint <폴더> | pair <폴더> <새 pair-이름.json> | listen <폴더> <PC IPv4:포트>";
+const USAGE: &str = "사용법: eardrop-receive init <새 전용 폴더> <PC IPv4> | fingerprint <폴더> | pair <폴더> <새 pair-이름.json> | devices <폴더> | revoke <폴더> <기기 ID> | listen <폴더> <PC IPv4:포트>";
 fn run(args: &[std::ffi::OsString]) -> io::Result<()> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidInput, USAGE);
     let Some(action) = args.first().and_then(|v| v.to_str()) else {
@@ -30,6 +30,15 @@ fn run(args: &[std::ffi::OsString]) -> io::Result<()> {
         ("pair", [_, root, destination]) => {
             PairingStore::open(Path::new(root))?.pair_to_file(Path::new(destination))?;
             println!("새 개인 페어링 파일에 기기 설정을 저장했습니다.");
+        }
+        ("devices", [_, root]) => {
+            let store = PairingStore::open(Path::new(root))?;
+            println!("{}", serde_json::to_string(&store.registered_devices()?)?);
+        }
+        ("revoke", [_, root, device]) => {
+            let device = device.to_str().ok_or_else(invalid)?;
+            PairingStore::open(Path::new(root))?.revoke_device(device)?;
+            println!("기기 토큰을 폐기했습니다.");
         }
         ("listen", [_, root, address]) => {
             let bind: SocketAddrV4 = address

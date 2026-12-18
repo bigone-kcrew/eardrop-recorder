@@ -909,6 +909,19 @@
       }
     });
 
+    var saveDocument = $("save-document");
+    if (saveDocument) {
+      saveDocument.addEventListener("click", function () {
+        saveDocument.disabled = true;
+        window.parent.postMessage({ type: "eardrop-save-edits", edits: JSON.parse(serializeState(state)) }, "*");
+      });
+      window.addEventListener("message", function (event) {
+        if (event.source !== window.parent || !event.data || event.data.type !== "eardrop-edits-saved") return;
+        saveDocument.disabled = false;
+        toast(event.data.error || "편집을 저장했습니다.", Boolean(event.data.error));
+      });
+    }
+
     // 수정본 html 저장 (현재 화면 + 현재 편집 상태)
     var saveEdited = $("save-edited");
     if (saveEdited) saveEdited.addEventListener("click", function () {

@@ -41,3 +41,12 @@ select, input[type="text"] { min-width: 0; border: 1px solid var(--border); bord
   border-color: #234b78;
   color: #fff;
 }
+
+html { scrollbar-gutter: stable; }
+@supports not (scrollbar-gutter: stable) {
+  html { overflow-y: scroll; }
+}
+[data-slot="tabs-content"], [data-slot="card"], [data-slot="card-content"] { min-width: 0; }
+[data-slot="tabs-list"] { max-width: 100%; }
+.recordings-table { min-width: 38rem; }
+.recordings-table td:first-child { overflow-wrap: anywhere; }

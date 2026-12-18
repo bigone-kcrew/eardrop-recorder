@@ -14,6 +14,10 @@ pub struct Audio {
     pub date: String,
     pub duration: f64,
     pub bytes: Option<u64>,
+    #[serde(default)]
+    pub markers: Vec<f64>,
+    #[serde(default)]
+    pub markers_truncated: bool,
 }
 
 fn directory() -> Result<PathBuf, String> {
@@ -72,7 +76,7 @@ pub fn remember_audio(state: State<'_, Library>, path: PathBuf, mode: String) ->
         return Err("WAV 또는 M4A 파일을 선택하세요.".into());
     }
     let _guard = state.0.lock().map_err(|e| e.to_string())?;
-    remember(&directory()?, Audio { path, title, mode, source_id: None, date: String::new(), duration: 0., bytes: None })
+    remember(&directory()?, Audio { path, title, mode, source_id: None, date: String::new(), duration: 0., bytes: None, markers: Vec::new(), markers_truncated: false })
 }
 
 #[tauri::command]
@@ -102,6 +106,9 @@ pub async fn import_device_recording(
             title: item["title"].as_str().filter(|title| !title.is_empty()).unwrap_or(&id).to_owned(),
             source_id: Some(id), mode: mode.to_owned(), date: item["date"].as_str().unwrap_or_default().to_owned(),
             duration: item["duration"].as_f64().unwrap_or_default(), bytes: Some(bytes),
+            markers: item["markers"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_f64)
+                .filter(|value| *value >= 0.).collect(),
+            markers_truncated: item["markers_truncated"] == true,
         })?;
     }
     super::device_files::copy_device_recording(app, connection, item, path).await
@@ -135,7 +142,72 @@ pub fn preview_document(token: &str) -> Result<serde_json::Value, String> {
         return Err("문서 주소가 올바르지 않습니다.".into());
     }
     let path = directory()?.join(format!("{token}.json"));
-    read_document(path)
+    edited_document(read_document(path)?, token)
+}
+
+fn edits_path(token: &str) -> Result<PathBuf, String> {
+    Ok(directory()?.join(format!("{token}.edits.json")))
+}
+
+fn edited_document(mut document: serde_json::Value, token: &str) -> Result<serde_json::Value, String> {
+    let edits: serde_json::Value = match fs::read(edits_path(token)?) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(document),
+        Err(error) => return Err(error.to_string()),
+    };
+    apply_document_edits(&mut document, &edits);
+    Ok(document)
+}
+
+fn apply_document_edits(document: &mut serde_json::Value, edits: &serde_json::Value) {
+    use serde_json::Value;
+    for (source, target) in [("names", "speaker_names"), ("info", "info"), ("groups", "groups"), ("speakers", "roles")] {
+        if let Some(value) = edits.get(source) { document[target] = value.clone(); }
+    }
+    if let Some(utterances) = document["utterances"].as_array_mut() {
+        for (index, turn) in utterances.iter_mut().enumerate() {
+            let key = index.to_string();
+            if let Some(speaker) = edits["moves"].get(&key).and_then(Value::as_i64).filter(|speaker| *speaker >= 0) {
+                turn["speaker"] = Value::from(speaker);
+            }
+            if let Some(text) = edits["texts"].get(&key).and_then(Value::as_str) {
+                turn["text"] = Value::from(text);
+            }
+        }
+    }
+}
+
+#[tauri::command]
+pub fn save_document_edits(state: State<'_, Library>, id: String, edits: serde_json::Value) -> Result<(), String> {
+    let _guard = state.0.lock().map_err(|e| e.to_string())?;
+    if !edits.is_object() || ["names", "moves", "info", "speakers", "texts"].iter().any(|key| {
+        edits.get(*key).is_some_and(|value| !value.is_object())
+    }) || edits.get("groups").is_some_and(|value| !value.is_array()) {
+        return Err("회의록 수정 내용의 형식이 올바르지 않습니다.".into());
+    }
+    let path = edits_path(&document_token(&id)?)?;
+    let mut document = open_document(id)?;
+    apply_document_edits(&mut document, &edits);
+    super::report::validate_document(&document)?;
+    let mut edits = edits;
+    let previous = match fs::read(&path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.to_string()),
+    };
+    if let Some(previous) = previous {
+        let previous: serde_json::Value = serde_json::from_slice(&previous).map_err(|e| e.to_string())?;
+        for key in ["moves", "texts"] {
+            if let Some(existing) = previous[key].as_object() {
+                let mut items = existing.clone();
+                if let Some(new) = edits[key].as_object() { items.extend(new.clone()); }
+                edits[key] = serde_json::Value::Object(items);
+            }
+        }
+    }
+    let bytes = serde_json::to_vec(&edits).map_err(|e| e.to_string())?;
+    if bytes.len() > 8 * 1024 * 1024 { return Err("수정 내용이 너무 큽니다.".into()); }
+    write_document(&path, &bytes)
 }
 
 pub fn document_audio(app: &tauri::AppHandle, token: &str) -> Result<Option<PathBuf>, String> {
@@ -164,9 +236,13 @@ pub fn document_audio(app: &tauri::AppHandle, token: &str) -> Result<Option<Path
 pub fn store_document(id: &str, document: &serde_json::Value) -> Result<(), String> {
     let path = document_path(id)?;
     let bytes = serde_json::to_vec(document).map_err(|e| e.to_string())?;
+    write_document(&path, &bytes)
+}
+
+fn write_document(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("저장 폴더를 확인하세요.")?)
         .map_err(|e| e.to_string())?;
-    file.write_all(&bytes).and_then(|_| file.as_file().sync_all()).map_err(|e| e.to_string())?;
+    file.write_all(bytes).and_then(|_| file.as_file().sync_all()).map_err(|e| e.to_string())?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -221,4 +297,26 @@ pub fn forget_local_audio(state: State<'_, Library>, path: PathBuf) -> Result<()
     }
     entries.remove(index);
     write_library(&folder, &entries)
+}
+
+#[cfg(test)]
+mod document_edit_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn edited_exports_keep_the_transcription_timing_and_change_display_data() {
+        let mut document = json!({"mode":"meeting","utterances":[
+            {"start":1.0,"end":4.0,"speaker":1,"text":"original"}
+        ]});
+        apply_document_edits(&mut document, &json!({
+            "names":{"2":"진행자"}, "moves":{"0":2}, "texts":{"0":"교정"},
+            "info":{"title":"편집 제목"}, "groups":[],
+            "speakers":{"2":{"facilitator":true}}
+        }));
+        assert_eq!(document["utterances"][0], json!({"start":1.0,"end":4.0,"speaker":2,"text":"교정"}));
+        let data = eardrop_compat::minutes::Minutes::from_json(&document).unwrap();
+        assert!(eardrop_compat::minutes::render_md(&data).contains("편집 제목"));
+        assert!(eardrop_compat::minutes::render_csv(&data).contains("진행자"));
+    }
 }
