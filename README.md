@@ -1,8 +1,8 @@
 <p align="center"><img src="docs/images/eardrop-icon.png" width="100" alt=""></p>
 
-<h1 align="center">이어들어 녹음기 (Eardrop)</h1>
+<h1 align="center">이어들어 녹음기</h1>
 
-<p align="center">버튼 두 개로 담고, 글로 이어 보는 음성 기록 도구</p>
+<p align="center">버튼 두 개로 담고, 글로 이어 보는 기록</p>
 
 Windows 앱으로 녹음기에서 음성 메모와 회의를 가져와 전사합니다. WAV·M4A 파일을 바로 열 수도 있습니다.
 
@@ -38,6 +38,12 @@ Windows 앱으로 녹음기에서 음성 메모와 회의를 가져와 전사합
 
 - **PC 단독** · 서버 없이 USB로 받습니다. PC 저장이 확인된 녹음은 SD 원본이 지워지고 대기에서 빠집니다.
 - **서버 1개 또는 2개** · Wi-Fi로 서버에 전송하고 USB로도 복사할 수 있습니다. 서버가 완료를 응답하면 전송 대기에서 빠집니다.
+
+<details>
+<summary>PC 단독 설정 화면</summary>
+<br>
+<img src="pc/tauri-desktop/guide-images/device-delivery.png" alt="녹음기 관리에서 PC 단독 USB를 선택한 화면">
+</details>
 
 ## 문서와 검증
 
