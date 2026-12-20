@@ -1,0 +1,40 @@
+[package]
+name = "eardrop-compat"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+# For disposable synthetic fixtures only; never enable for a listener.
+synthetic-receiver-tests = []
+# Explicit integration preview; never enabled by default.
+experimental-lan-receiver = ["dep:rcgen", "dep:getrandom", "dep:windows-sys"]
+
+[dependencies]
+getrandom = { version = "0.4", optional = true }
+rcgen = { version = "0.13", optional = true }
+eardrop-storage-guard = { path = "../rust-storage-guard" }
+serde_json = "1"
+url = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+base64 = "0.22"
+subtle = "2.6"
+tempfile = "3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pemfile = "2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-native-roots"] }
+symphonia = { version = "0.5.5", default-features = false, features = ["wav", "pcm", "isomp4", "aac"] }
+rubato = "0.16.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_SystemServices"] }
+
+[dev-dependencies]
+rcgen = "0.13"
+
+[[bin]]
+name = "eardrop-receive"
+path = "src/bin/eardrop-receive.rs"
+required-features = ["experimental-lan-receiver"]

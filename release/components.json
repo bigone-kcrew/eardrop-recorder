@@ -1,0 +1,20 @@
+{
+  "kit": "0.2.0-rc.1",
+  "windows_app": {
+    "version": "0.1.0",
+    "source_commit": "00a08f2c4b020bfec13715f40cd54a20477f0d65",
+    "run": "https://github.com/bigone-kcrew/eardrop-recorder-archive/actions/runs/50620967076"
+  },
+  "receiver_and_usb_cli": {
+    "receiver_version": "0.1.0",
+    "usb_cli_version": "0.1.0",
+    "source_commit": "00a08f2c4b020bfec13715f40cd54a20477f0d65",
+    "run": "https://github.com/bigone-kcrew/eardrop-recorder-archive/actions/runs/50620967076"
+  },
+  "esp32s3_firmware": {
+    "version": "0.0.1",
+    "source_commit": "c95e255fe8aaa87afcc2b2a825a528b629038be1",
+    "run": "https://github.com/bigone-kcrew/eardrop-recorder-archive/actions/runs/50554139240",
+    "image_sha256": "7bf23678695385160b570d9ba617ad2b07282adceb4d922b527b6bd9d71dc07a"
+  }
+}

@@ -1,0 +1,95 @@
+name: Tauri desktop Windows
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      GGML_NATIVE: 'OFF'
+      GGML_AVX: 'OFF'
+      GGML_AVX2: 'OFF'
+      GGML_FMA: 'OFF'
+      GGML_F16C: 'OFF'
+      LIBCLANG_PATH: 'C:\Program Files\LLVM\bin'
+    defaults:
+      run:
+        working-directory: pc/tauri-desktop
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - run: npm ci
+      - name: Build Tauri Windows application
+        run: npm run tauri -- build --no-bundle -- --locked
+      - name: Test the HTML export
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Verify WebView2 loads the shadcn frontend and calls Rust
+        run: |
+          $exe = 'src-tauri/target/release/eardrop-desktop.exe'
+          $env:EARDROP_WINDOW_SMOKE_LOG = Join-Path $env:RUNNER_TEMP 'eardrop-window-smoke.log'
+          $process = Start-Process -FilePath (Resolve-Path $exe) -ArgumentList '--smoke-window' -PassThru
+          try {
+            if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'Tauri frontend smoke test timed out' }
+            if ($process.ExitCode -ne 0) { throw "Tauri exit code $($process.ExitCode)" }
+          } finally {
+            if (Test-Path $env:EARDROP_WINDOW_SMOKE_LOG) { Get-Content $env:EARDROP_WINDOW_SMOKE_LOG }
+          }
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-tauri-windows-x64
+          path: pc/tauri-desktop/src-tauri/target/release/eardrop-desktop.exe
+          if-no-files-found: error
+      - name: Test and build the Wi-Fi receiver
+        working-directory: pc/rust-core
+        run: |
+          cargo test --locked --features synthetic-receiver-tests --test receiver
+          cargo build --locked --release --features experimental-lan-receiver --bin eardrop-receive
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-receiver-windows-x64
+          path: pc/rust-core/target/release/eardrop-receive.exe
+          if-no-files-found: error
+      - name: Verify and build the device management CLI
+        working-directory: tools/rust-usb-installer
+        run: |
+          cargo test --locked
+          cargo build --locked --release --bin eardrop-device
+          target/release/eardrop-device.exe --help
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-device-windows-x64
+          path: tools/rust-usb-installer/target/release/eardrop-device.exe
+          if-no-files-found: error
+  linux-cli:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.100.1'
+      - name: Test and build Linux management CLI
+        working-directory: tools/rust-usb-installer
+        run: |
+          cargo test --locked
+          cargo build --locked --release --bin eardrop-device
+          target/release/eardrop-device --help
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: eardrop-device-linux-x64
+          path: tools/rust-usb-installer/target/release/eardrop-device
+          if-no-files-found: error

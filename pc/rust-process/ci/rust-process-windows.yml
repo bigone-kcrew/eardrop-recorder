@@ -1,0 +1,59 @@
+name: Rust processing pipeline Windows CPU experiment
+on:
+  push:
+    branches: ['rust-process-windows-ci-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  public-fixture-smoke:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Locate Windows libclang for target bindings
+        shell: pwsh
+        run: |
+          $llvm = 'C:\Program Files\LLVM\bin\libclang.dll'
+          if (-not (Test-Path $llvm)) {
+            $llvm = (Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\2022' -Filter libclang.dll -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName)
+          }
+          if (-not $llvm -or -not (Test-Path $llvm)) { throw 'Windows libclang.dll not found' }
+          "LIBCLANG_PATH=$([System.IO.Path]::GetDirectoryName($llvm))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Synthetic and local loopback tests
+        run: cargo test --locked --manifest-path pc/rust-process/Cargo.toml
+      - name: Download and verify public test fixtures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'eardrop-public-process'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $runtime = Join-Path $dir 'runtime.zip'
+          $diar = Join-Path $dir 'nemotron3-q8.gguf'
+          $whisper = Join-Path $dir 'ggml-tiny.bin'
+          $wav = Join-Path $dir 'jfk.wav'
+          $assets = @(
+            @($runtime, 'https://github.com/NVIDIA/NeMo-Speech.cpp/releases/download/v0.3.1/nemo-speech-0.3.1-windows-x86_64-cpu.zip', '18b422adc6866fcc0778c6505a5ea0bd5d4e10e4916cde6b8687b63ac25ae3c8'),
+            @($diar, 'https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/main/Nemotron-3-Diarization.q8_0.gguf', '08456d9e22cd9a323c0364d98375f3746d6e68507ebb705cd46438c534c7a3a1'),
+            @($whisper, 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin', 'be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21'),
+            @($wav, 'https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav', '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e')
+          )
+          foreach ($asset in $assets) {
+            curl.exe --fail --location --silent --show-error --retry 2 --output $asset[0] $asset[1]
+            if ($LASTEXITCODE -ne 0) { throw 'Public fixture download failed' }
+            if ((Get-FileHash -Algorithm SHA256 $asset[0]).Hash.ToLower() -ne $asset[2]) { throw 'Public fixture SHA-256 mismatch' }
+          }
+          Expand-Archive -Path $runtime -DestinationPath $dir
+          $exe = Join-Path $dir 'nemo-speech-0.3.1-windows-x86_64-cpu\bin\nemo-speech.exe'
+          if (-not (Test-Path $exe)) { throw 'Verified runtime executable missing' }
+          "EARDROP_TEST_DIAR_ENGINE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "EARDROP_TEST_DIAR_MODEL=$diar" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "EARDROP_TEST_WHISPER_MODEL=$whisper" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "EARDROP_TEST_PUBLIC_WAV=$wav" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Public audio full pipeline on CPU
+        run: cargo test --locked --manifest-path pc/rust-process/Cargo.toml --test public_inference -- --ignored

@@ -1,0 +1,9244 @@
+[
+  {
+    "name": "max_overlap",
+    "segments": [
+      {
+        "start": 0,
+        "end": 10,
+        "text": "발언"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0,
+        "end": 3,
+        "speaker": 1
+      },
+      {
+        "start": 3,
+        "end": 10,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 10,
+        "speaker": 2,
+        "text": "발언"
+      }
+    ]
+  },
+  {
+    "name": "no_diarization",
+    "segments": [
+      {
+        "start": 0,
+        "end": 1,
+        "text": "첫"
+      },
+      {
+        "start": 5,
+        "end": 6,
+        "text": "둘"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 1,
+        "speaker": null,
+        "text": "첫"
+      },
+      {
+        "start": 5,
+        "end": 6,
+        "speaker": null,
+        "text": "둘"
+      }
+    ]
+  },
+  {
+    "name": "merge_exact_gap",
+    "segments": [
+      {
+        "start": 0,
+        "end": 2,
+        "text": "안녕"
+      },
+      {
+        "start": 3.5,
+        "end": 5,
+        "text": "하세요"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0,
+        "end": 5,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 5,
+        "speaker": 1,
+        "text": "안녕 하세요"
+      }
+    ]
+  },
+  {
+    "name": "do_not_merge_large_gap",
+    "segments": [
+      {
+        "start": 0,
+        "end": 2,
+        "text": "a"
+      },
+      {
+        "start": 3.6,
+        "end": 5,
+        "text": "b"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0,
+        "end": 5,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 2,
+        "speaker": 1,
+        "text": "a"
+      },
+      {
+        "start": 3.6,
+        "end": 5,
+        "speaker": 1,
+        "text": "b"
+      }
+    ]
+  },
+  {
+    "name": "tie_lowest",
+    "segments": [
+      {
+        "start": 0,
+        "end": 2,
+        "text": "a"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0,
+        "end": 1,
+        "speaker": 5
+      },
+      {
+        "start": 1,
+        "end": 2,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 2,
+        "speaker": 3,
+        "text": "a"
+      }
+    ]
+  },
+  {
+    "name": "carry_speaker",
+    "segments": [
+      {
+        "start": 0,
+        "end": 1,
+        "text": "a"
+      },
+      {
+        "start": 10,
+        "end": 11,
+        "text": "b"
+      },
+      {
+        "start": 30,
+        "end": 31,
+        "text": "c"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0,
+        "end": 1,
+        "speaker": 2
+      },
+      {
+        "start": 5,
+        "end": 6,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 1,
+        "speaker": 2,
+        "text": "a"
+      },
+      {
+        "start": 10,
+        "end": 11,
+        "speaker": 2,
+        "text": "b"
+      },
+      {
+        "start": 30,
+        "end": 31,
+        "speaker": 2,
+        "text": "c"
+      }
+    ]
+  },
+  {
+    "name": "unknown_before_voice",
+    "segments": [
+      {
+        "start": 0,
+        "end": 1,
+        "text": "a"
+      },
+      {
+        "start": 10,
+        "end": 11,
+        "text": "b"
+      }
+    ],
+    "turns": [
+      {
+        "start": 9,
+        "end": 12,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 1,
+        "speaker": null,
+        "text": "a"
+      },
+      {
+        "start": 10,
+        "end": 11,
+        "speaker": 4,
+        "text": "b"
+      }
+    ]
+  },
+  {
+    "name": "sort",
+    "segments": [
+      {
+        "start": 5,
+        "end": 6,
+        "text": "b"
+      },
+      {
+        "start": 0,
+        "end": 1,
+        "text": "a"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4,
+        "end": 7,
+        "speaker": 2
+      },
+      {
+        "start": 0,
+        "end": 2,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 1,
+        "speaker": 1,
+        "text": "a"
+      },
+      {
+        "start": 5,
+        "end": 6,
+        "speaker": 2,
+        "text": "b"
+      }
+    ]
+  },
+  {
+    "name": "empty",
+    "segments": [],
+    "turns": [
+      {
+        "start": 0,
+        "end": 1,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "none_merges",
+    "segments": [
+      {
+        "start": 0,
+        "end": 1,
+        "text": "가"
+      },
+      {
+        "start": 1,
+        "end": 2,
+        "text": "나"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 2,
+        "speaker": null,
+        "text": "가 나"
+      }
+    ]
+  },
+  {
+    "name": "personal_preserves_paragraphs",
+    "segments": [
+      {
+        "start": 0,
+        "end": 2,
+        "text": "하나"
+      },
+      {
+        "start": 1,
+        "end": 3,
+        "text": "둘"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0,
+        "end": 3,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0,
+        "end": 2,
+        "speaker": 0,
+        "text": "하나"
+      },
+      {
+        "start": 1,
+        "end": 3,
+        "speaker": 0,
+        "text": "둘"
+      }
+    ]
+  },
+  {
+    "name": "sum_turns_per_speaker",
+    "segments": [
+      {
+        "start": 0,
+        "end": 6,
+        "text": "이야기"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0,
+        "end": 2,
+        "speaker": 4
+      },
+      {
+        "start": 2,
+        "end": 5,
+        "speaker": 7
+      },
+      {
+        "start": 5,
+        "end": 6,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 6,
+        "speaker": 4,
+        "text": "이야기"
+      }
+    ]
+  },
+  {
+    "name": "same_start_is_stable",
+    "segments": [
+      {
+        "start": 1,
+        "end": 2,
+        "text": "원본 첫째"
+      },
+      {
+        "start": 1,
+        "end": 3,
+        "text": "원본 둘째"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1,
+        "end": 2,
+        "speaker": null,
+        "text": "원본 첫째"
+      },
+      {
+        "start": 1,
+        "end": 3,
+        "speaker": null,
+        "text": "원본 둘째"
+      }
+    ]
+  },
+  {
+    "name": "zero_duration_no_overlap",
+    "segments": [
+      {
+        "start": 1,
+        "end": 1,
+        "text": "짧음"
+      },
+      {
+        "start": 1,
+        "end": 2,
+        "text": "긴말"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1,
+        "end": 2,
+        "speaker": 8
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1,
+        "end": 1,
+        "speaker": null,
+        "text": "짧음"
+      },
+      {
+        "start": 1,
+        "end": 2,
+        "speaker": 8,
+        "text": "긴말"
+      }
+    ]
+  },
+  {
+    "name": "nested_overlap_merged_end",
+    "segments": [
+      {
+        "start": 0,
+        "end": 10,
+        "text": "길게"
+      },
+      {
+        "start": 2,
+        "end": 3,
+        "text": "짧게"
+      },
+      {
+        "start": 11.5,
+        "end": 12,
+        "text": "끝"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0,
+        "end": 12,
+        "speaker": 9
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0,
+        "end": 12,
+        "speaker": 9,
+        "text": "길게 짧게 끝"
+      }
+    ]
+  },
+  {
+    "name": "seeded_000",
+    "segments": [
+      {
+        "start": 1.9,
+        "end": 3.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.0,
+        "end": 3.7,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.3,
+        "end": 4.7,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.6,
+        "end": 3.5,
+        "text": "합성 3"
+      },
+      {
+        "start": 1.8,
+        "end": 2.1,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.1,
+        "end": 6.199999999999999,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.4,
+        "end": 5.6,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.8,
+        "end": 2.8,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.8,
+        "end": 4.5,
+        "speaker": 4
+      },
+      {
+        "start": 0.3,
+        "end": 1.9000000000000001,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.8,
+        "end": 2.8,
+        "speaker": 4,
+        "text": "합성 7"
+      },
+      {
+        "start": 1.8,
+        "end": 2.1,
+        "speaker": 4,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.9,
+        "end": 3.4,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.6,
+        "end": 3.5,
+        "speaker": 4,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.0,
+        "end": 3.7,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.4,
+        "end": 5.6,
+        "speaker": 4,
+        "text": "합성 6"
+      },
+      {
+        "start": 4.3,
+        "end": 4.7,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.1,
+        "end": 6.199999999999999,
+        "speaker": 4,
+        "text": "합성 5"
+      }
+    ]
+  },
+  {
+    "name": "seeded_001",
+    "segments": [
+      {
+        "start": 2.9,
+        "end": 3.1999999999999997,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.1,
+        "end": 3.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.0,
+        "end": 5.8,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 2.1,
+        "end": 5.8,
+        "speaker": null,
+        "text": "합성 1 합성 0 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_002",
+    "segments": [
+      {
+        "start": 2.0,
+        "end": 3.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.7,
+        "end": 3.0,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.0,
+        "end": 3.8,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.5,
+        "end": 5.4,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.2,
+        "end": 1.3,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.0,
+        "end": 6.2,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.1,
+        "end": 5.699999999999999,
+        "speaker": 0
+      },
+      {
+        "start": 3.0,
+        "end": 3.8,
+        "speaker": 2
+      },
+      {
+        "start": 0.6,
+        "end": 1.4,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 3.0,
+        "speaker": 1,
+        "text": "합성 4 합성 1"
+      },
+      {
+        "start": 2.0,
+        "end": 5.4,
+        "speaker": 2,
+        "text": "합성 0 합성 2 합성 3"
+      },
+      {
+        "start": 5.0,
+        "end": 6.2,
+        "speaker": 0,
+        "text": "합성 5"
+      }
+    ]
+  },
+  {
+    "name": "seeded_003",
+    "segments": [],
+    "turns": [
+      {
+        "start": 3.0,
+        "end": 4.3,
+        "speaker": 3
+      },
+      {
+        "start": 2.9,
+        "end": 3.5,
+        "speaker": 1
+      },
+      {
+        "start": 0.1,
+        "end": 0.5,
+        "speaker": 1
+      },
+      {
+        "start": 3.1,
+        "end": 3.9000000000000004,
+        "speaker": 0
+      },
+      {
+        "start": 3.1,
+        "end": 3.4,
+        "speaker": 2
+      },
+      {
+        "start": 0.3,
+        "end": 3.3,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": []
+  },
+  {
+    "name": "seeded_004",
+    "segments": [
+      {
+        "start": 0.5,
+        "end": 2.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.1,
+        "end": 4.699999999999999,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.1,
+        "end": 3.8,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.8,
+        "end": 3.0999999999999996,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.8,
+        "end": 5.6,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.1,
+        "end": 2.7,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.0,
+        "end": 5.7,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.9,
+        "end": 1.6,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.1,
+        "end": 3.4,
+        "speaker": 1
+      },
+      {
+        "start": 3.3,
+        "end": 5.199999999999999,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 2.7,
+        "speaker": null,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.5,
+        "end": 2.5,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.8,
+        "end": 3.0999999999999996,
+        "speaker": null,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.9,
+        "end": 1.6,
+        "speaker": null,
+        "text": "합성 7"
+      },
+      {
+        "start": 2.1,
+        "end": 3.8,
+        "speaker": 3,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.8,
+        "end": 5.6,
+        "speaker": 3,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.1,
+        "end": 4.699999999999999,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.0,
+        "end": 5.7,
+        "speaker": 3,
+        "text": "합성 6"
+      }
+    ]
+  },
+  {
+    "name": "seeded_005",
+    "segments": [],
+    "turns": [
+      {
+        "start": 4.2,
+        "end": 6.4,
+        "speaker": 2
+      },
+      {
+        "start": 3.1,
+        "end": 3.7,
+        "speaker": 2
+      },
+      {
+        "start": 0.1,
+        "end": 1.3,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "seeded_006",
+    "segments": [
+      {
+        "start": 2.0,
+        "end": 2.9,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.1,
+        "end": 1.2000000000000002,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.7,
+        "end": 6.4,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.8,
+        "end": 2.3,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.6,
+        "end": 1.1,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.1,
+        "end": 3.2,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.6,
+        "end": 3.5,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.2,
+        "end": 3.2,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.1,
+        "end": 7.699999999999999,
+        "speaker": 3
+      },
+      {
+        "start": 0.4,
+        "end": 1.5,
+        "speaker": 3
+      },
+      {
+        "start": 3.8,
+        "end": 5.4,
+        "speaker": 2
+      },
+      {
+        "start": 2.4,
+        "end": 3.3,
+        "speaker": 2
+      },
+      {
+        "start": 1.6,
+        "end": 1.8,
+        "speaker": 1
+      },
+      {
+        "start": 5.1,
+        "end": 5.3999999999999995,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 3.5,
+        "speaker": 3,
+        "text": "합성 1 합성 7 합성 4 합성 6 합성 3"
+      },
+      {
+        "start": 2.0,
+        "end": 3.2,
+        "speaker": 2,
+        "text": "합성 0 합성 5"
+      },
+      {
+        "start": 4.7,
+        "end": 6.4,
+        "speaker": 3,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_007",
+    "segments": [
+      {
+        "start": 0.4,
+        "end": 1.2000000000000002,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.8,
+        "end": 2.8,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.2,
+        "end": 7.4,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.4,
+        "end": 5.4,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.6,
+        "end": 4.8,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.6,
+        "end": 6.0,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.3,
+        "end": 6.6,
+        "speaker": 0
+      },
+      {
+        "start": 3.0,
+        "end": 3.4,
+        "speaker": 4
+      },
+      {
+        "start": 3.3,
+        "end": 4.2,
+        "speaker": 0
+      },
+      {
+        "start": 5.9,
+        "end": 6.2,
+        "speaker": 4
+      },
+      {
+        "start": 0.9,
+        "end": 1.4,
+        "speaker": 2
+      },
+      {
+        "start": 4.6,
+        "end": 6.0,
+        "speaker": 4
+      },
+      {
+        "start": 2.9,
+        "end": 5.4,
+        "speaker": 0
+      },
+      {
+        "start": 0.0,
+        "end": 0.0,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.4,
+        "end": 1.2000000000000002,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.4,
+        "end": 7.4,
+        "speaker": 0,
+        "text": "합성 3 합성 1 합성 4 합성 5 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_008",
+    "segments": [
+      {
+        "start": 0.6,
+        "end": 0.6,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.4,
+        "end": 2.2,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.2,
+        "end": 8.1,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.8,
+        "end": 6.2,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.4,
+        "end": 2.3,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.4,
+        "end": 0.5,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.7,
+        "end": 4.6,
+        "speaker": 0
+      },
+      {
+        "start": 5.4,
+        "end": 6.4,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.4,
+        "end": 2.3,
+        "speaker": 0,
+        "text": "합성 1 합성 4 합성 5 합성 0"
+      },
+      {
+        "start": 5.2,
+        "end": 8.1,
+        "speaker": 4,
+        "text": "합성 2 합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_009",
+    "segments": [
+      {
+        "start": 5.2,
+        "end": 6.7,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.5,
+        "end": 6.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.7,
+        "end": 2.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.8,
+        "end": 5.699999999999999,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.2,
+        "end": 5.9,
+        "speaker": 1
+      },
+      {
+        "start": 5.3,
+        "end": 6.1,
+        "speaker": 3
+      },
+      {
+        "start": 4.2,
+        "end": 4.3,
+        "speaker": 2
+      },
+      {
+        "start": 0.4,
+        "end": 3.3,
+        "speaker": 1
+      },
+      {
+        "start": 1.6,
+        "end": 4.300000000000001,
+        "speaker": 0
+      },
+      {
+        "start": 2.0,
+        "end": 2.7,
+        "speaker": 4
+      },
+      {
+        "start": 5.4,
+        "end": 6.800000000000001,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.7,
+        "end": 2.5,
+        "speaker": 0,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.8,
+        "end": 5.699999999999999,
+        "speaker": 1,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.2,
+        "end": 6.7,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.5,
+        "end": 6.3,
+        "speaker": 2,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_010",
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 2.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.3,
+        "end": 8.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.2,
+        "end": 2.2,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.8,
+        "end": 1.9000000000000001,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.1,
+        "end": 2.4,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.3,
+        "end": 0.6,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.2,
+        "end": 2.2,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.6,
+        "end": 3.5,
+        "speaker": 0
+      },
+      {
+        "start": 5.0,
+        "end": 6.5,
+        "speaker": 4
+      },
+      {
+        "start": 1.9,
+        "end": 4.6,
+        "speaker": 4
+      },
+      {
+        "start": 3.5,
+        "end": 4.7,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.0,
+        "end": 2.5,
+        "speaker": 0,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.1,
+        "end": 2.4,
+        "speaker": 0,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.2,
+        "end": 2.2,
+        "speaker": 0,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.3,
+        "end": 0.6,
+        "speaker": 0,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.8,
+        "end": 1.9000000000000001,
+        "speaker": 0,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.2,
+        "end": 2.2,
+        "speaker": 0,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.3,
+        "end": 8.3,
+        "speaker": 4,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_011",
+    "segments": [
+      {
+        "start": 2.7,
+        "end": 2.9000000000000004,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.4,
+        "end": 2.6999999999999997,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.8,
+        "end": 7.8,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.8,
+        "end": 5.5,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.4,
+        "end": 2.6,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.1,
+        "end": 1.2000000000000002,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.9,
+        "end": 2.5,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.8,
+        "end": 3.0,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.8,
+        "end": 2.8,
+        "speaker": 0
+      },
+      {
+        "start": 1.4,
+        "end": 3.4,
+        "speaker": 0
+      },
+      {
+        "start": 5.4,
+        "end": 7.4,
+        "speaker": 3
+      },
+      {
+        "start": 1.1,
+        "end": 2.8,
+        "speaker": 2
+      },
+      {
+        "start": 2.1,
+        "end": 2.9000000000000004,
+        "speaker": 4
+      },
+      {
+        "start": 5.4,
+        "end": 7.6000000000000005,
+        "speaker": 4
+      },
+      {
+        "start": 3.8,
+        "end": 5.8,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.4,
+        "end": 2.6,
+        "speaker": 2,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.8,
+        "end": 3.0,
+        "speaker": 2,
+        "text": "합성 7"
+      },
+      {
+        "start": 1.1,
+        "end": 1.2000000000000002,
+        "speaker": 2,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.9,
+        "end": 2.5,
+        "speaker": 0,
+        "text": "합성 6"
+      },
+      {
+        "start": 2.4,
+        "end": 2.6999999999999997,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.7,
+        "end": 2.9000000000000004,
+        "speaker": 0,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.8,
+        "end": 5.5,
+        "speaker": 1,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.8,
+        "end": 7.8,
+        "speaker": 4,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_012",
+    "segments": [
+      {
+        "start": 5.2,
+        "end": 5.8,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.9,
+        "end": 3.8,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.0,
+        "end": 5.1,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.7,
+        "end": 5.2,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.4,
+        "end": 5.0,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.9,
+        "end": 4.699999999999999,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.9,
+        "end": 1.9,
+        "text": "합성 6"
+      },
+      {
+        "start": 4.7,
+        "end": 7.5,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.8,
+        "end": 5.3999999999999995,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.9,
+        "end": 4.699999999999999,
+        "speaker": null,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.9,
+        "end": 1.9,
+        "speaker": null,
+        "text": "합성 6"
+      },
+      {
+        "start": 2.7,
+        "end": 5.2,
+        "speaker": 3,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.9,
+        "end": 3.8,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.4,
+        "end": 5.0,
+        "speaker": 3,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.7,
+        "end": 7.5,
+        "speaker": 3,
+        "text": "합성 7"
+      },
+      {
+        "start": 5.0,
+        "end": 5.1,
+        "speaker": 3,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.2,
+        "end": 5.8,
+        "speaker": 3,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_013",
+    "segments": [],
+    "turns": [
+      {
+        "start": 0.7,
+        "end": 1.7,
+        "speaker": 3
+      },
+      {
+        "start": 2.6,
+        "end": 5.1,
+        "speaker": 2
+      },
+      {
+        "start": 4.6,
+        "end": 5.6,
+        "speaker": 1
+      },
+      {
+        "start": 5.6,
+        "end": 7.0,
+        "speaker": 1
+      },
+      {
+        "start": 5.2,
+        "end": 6.5,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": []
+  },
+  {
+    "name": "seeded_014",
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 2.3,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.3,
+        "end": 7.9,
+        "speaker": 1
+      },
+      {
+        "start": 1.2,
+        "end": 1.4,
+        "speaker": 0
+      },
+      {
+        "start": 5.9,
+        "end": 8.600000000000001,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.0,
+        "end": 2.3,
+        "speaker": 0,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_015",
+    "segments": [
+      {
+        "start": 3.2,
+        "end": 3.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.2,
+        "end": 8.2,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.1,
+        "end": 3.8,
+        "speaker": 3
+      },
+      {
+        "start": 2.0,
+        "end": 4.8,
+        "speaker": 1
+      },
+      {
+        "start": 5.0,
+        "end": 5.8,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 3.2,
+        "end": 3.5,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.2,
+        "end": 8.2,
+        "speaker": 3,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_016",
+    "segments": [
+      {
+        "start": 1.4,
+        "end": 3.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.2,
+        "end": 1.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.2,
+        "end": 5.2,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.2,
+        "end": 4.5,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.9,
+        "end": 8.600000000000001,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.8,
+        "end": 6.3,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.8,
+        "end": 0.8,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 8.600000000000001,
+        "speaker": null,
+        "text": "합성 1 합성 6 합성 0 합성 3 합성 2 합성 5 합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_017",
+    "segments": [
+      {
+        "start": 1.8,
+        "end": 4.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.9,
+        "end": 2.9,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.9,
+        "end": 1.0,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.3,
+        "end": 4.9,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.1,
+        "end": 4.3999999999999995,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.6,
+        "end": 6.4,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.3,
+        "end": 4.3,
+        "speaker": 1
+      },
+      {
+        "start": 2.3,
+        "end": 4.699999999999999,
+        "speaker": 0
+      },
+      {
+        "start": 4.4,
+        "end": 6.2,
+        "speaker": 2
+      },
+      {
+        "start": 0.8,
+        "end": 1.5,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.9,
+        "end": 1.0,
+        "speaker": 2,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.8,
+        "end": 4.9,
+        "speaker": 0,
+        "text": "합성 0 합성 1 합성 3"
+      },
+      {
+        "start": 3.6,
+        "end": 6.4,
+        "speaker": 2,
+        "text": "합성 5"
+      },
+      {
+        "start": 4.1,
+        "end": 4.3999999999999995,
+        "speaker": 0,
+        "text": "합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_018",
+    "segments": [
+      {
+        "start": 4.7,
+        "end": 5.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.8,
+        "end": 6.8,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.6,
+        "end": 5.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.6,
+        "end": 5.3,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.6,
+        "end": 6.3999999999999995,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.3,
+        "end": 7.1,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.0,
+        "end": 1.1,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.8,
+        "end": 5.699999999999999,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.6,
+        "end": 6.0,
+        "speaker": 2
+      },
+      {
+        "start": 5.2,
+        "end": 6.5,
+        "speaker": 3
+      },
+      {
+        "start": 0.9,
+        "end": 1.7000000000000002,
+        "speaker": 0
+      },
+      {
+        "start": 2.1,
+        "end": 4.7,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.0,
+        "end": 1.1,
+        "speaker": 0,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.6,
+        "end": 7.1,
+        "speaker": 2,
+        "text": "합성 2 합성 7 합성 5 합성 3 합성 0"
+      },
+      {
+        "start": 4.8,
+        "end": 6.8,
+        "speaker": 3,
+        "text": "합성 1 합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_019",
+    "segments": [
+      {
+        "start": 2.8,
+        "end": 3.9,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.4,
+        "end": 8.0,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.7,
+        "end": 2.2,
+        "speaker": 0
+      },
+      {
+        "start": 5.2,
+        "end": 7.6,
+        "speaker": 1
+      },
+      {
+        "start": 3.9,
+        "end": 6.8,
+        "speaker": 3
+      },
+      {
+        "start": 2.1,
+        "end": 3.8,
+        "speaker": 2
+      },
+      {
+        "start": 2.1,
+        "end": 3.6,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 2.8,
+        "end": 3.9,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.4,
+        "end": 8.0,
+        "speaker": 1,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_020",
+    "segments": [
+      {
+        "start": 1.3,
+        "end": 3.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.6,
+        "end": 5.199999999999999,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.3,
+        "end": 0.6,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.8,
+        "end": 8.5,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.6,
+        "end": 6.300000000000001,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.4,
+        "end": 1.4,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.5,
+        "end": 7.6,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.0,
+        "end": 7.6,
+        "speaker": 0
+      },
+      {
+        "start": 2.9,
+        "end": 4.7,
+        "speaker": 4
+      },
+      {
+        "start": 5.8,
+        "end": 8.0,
+        "speaker": 3
+      },
+      {
+        "start": 4.1,
+        "end": 5.8999999999999995,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.3,
+        "end": 0.6,
+        "speaker": null,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.4,
+        "end": 1.4,
+        "speaker": null,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.3,
+        "end": 3.1,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.6,
+        "end": 6.300000000000001,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.6,
+        "end": 5.199999999999999,
+        "speaker": 1,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.5,
+        "end": 7.6,
+        "speaker": 0,
+        "text": "합성 6"
+      },
+      {
+        "start": 5.8,
+        "end": 8.5,
+        "speaker": 3,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_021",
+    "segments": [
+      {
+        "start": 2.2,
+        "end": 4.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.1,
+        "end": 4.2,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.5,
+        "end": 4.2,
+        "speaker": 3
+      },
+      {
+        "start": 0.0,
+        "end": 0.2,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 2.1,
+        "end": 4.2,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.2,
+        "end": 4.1,
+        "speaker": 3,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_022",
+    "segments": [
+      {
+        "start": 3.2,
+        "end": 4.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.3,
+        "end": 3.0999999999999996,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.3,
+        "end": 3.6999999999999997,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.3,
+        "end": 3.0999999999999996,
+        "speaker": 2,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.2,
+        "end": 4.5,
+        "speaker": 2,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_023",
+    "segments": [],
+    "turns": [
+      {
+        "start": 3.3,
+        "end": 4.2,
+        "speaker": 2
+      },
+      {
+        "start": 2.6,
+        "end": 3.4000000000000004,
+        "speaker": 0
+      },
+      {
+        "start": 2.6,
+        "end": 4.4,
+        "speaker": 0
+      },
+      {
+        "start": 1.7,
+        "end": 4.2,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "seeded_024",
+    "segments": [
+      {
+        "start": 5.0,
+        "end": 7.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.6,
+        "end": 4.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.2,
+        "end": 5.2,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.5,
+        "end": 5.1,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.9,
+        "end": 3.4,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.3,
+        "end": 3.9,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.9,
+        "end": 3.6,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 2.9,
+        "end": 3.4,
+        "speaker": 4,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.3,
+        "end": 3.9,
+        "speaker": 4,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.6,
+        "end": 4.5,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.2,
+        "end": 5.2,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.5,
+        "end": 5.1,
+        "speaker": 4,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.0,
+        "end": 7.5,
+        "speaker": 4,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_025",
+    "segments": [
+      {
+        "start": 1.2,
+        "end": 2.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.7,
+        "end": 6.6000000000000005,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.0,
+        "end": 3.0,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.2,
+        "end": 2.3,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.7,
+        "end": 6.6000000000000005,
+        "speaker": 1,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_026",
+    "segments": [
+      {
+        "start": 2.0,
+        "end": 3.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.6,
+        "end": 4.300000000000001,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.9,
+        "end": 3.1999999999999997,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.7,
+        "end": 7.5,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.0,
+        "end": 1.5,
+        "speaker": 1
+      },
+      {
+        "start": 3.9,
+        "end": 4.5,
+        "speaker": 3
+      },
+      {
+        "start": 2.1,
+        "end": 2.9000000000000004,
+        "speaker": 0
+      },
+      {
+        "start": 1.1,
+        "end": 2.0,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.9,
+        "end": 4.300000000000001,
+        "speaker": 3,
+        "text": "합성 2 합성 1"
+      },
+      {
+        "start": 2.0,
+        "end": 7.5,
+        "speaker": 0,
+        "text": "합성 0 합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_027",
+    "segments": [
+      {
+        "start": 1.5,
+        "end": 2.9,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.0,
+        "end": 5.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.0,
+        "end": 3.3,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.3,
+        "end": 3.8,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.9,
+        "end": 6.800000000000001,
+        "speaker": 4
+      },
+      {
+        "start": 4.7,
+        "end": 7.300000000000001,
+        "speaker": 1
+      },
+      {
+        "start": 0.1,
+        "end": 3.1,
+        "speaker": 3
+      },
+      {
+        "start": 1.9,
+        "end": 2.1999999999999997,
+        "speaker": 2
+      },
+      {
+        "start": 2.1,
+        "end": 5.1,
+        "speaker": 4
+      },
+      {
+        "start": 2.4,
+        "end": 2.6999999999999997,
+        "speaker": 3
+      },
+      {
+        "start": 2.2,
+        "end": 5.2,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.0,
+        "end": 3.3,
+        "speaker": 3,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.3,
+        "end": 3.8,
+        "speaker": 4,
+        "text": "합성 3"
+      },
+      {
+        "start": 1.5,
+        "end": 2.9,
+        "speaker": 3,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.0,
+        "end": 5.3,
+        "speaker": 4,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_028",
+    "segments": [
+      {
+        "start": 2.1,
+        "end": 4.6,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.1,
+        "end": 6.8999999999999995,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.7,
+        "end": 4.6000000000000005,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.8,
+        "end": 3.4,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.3,
+        "end": 6.4,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.3,
+        "end": 3.5999999999999996,
+        "speaker": 2
+      },
+      {
+        "start": 3.3,
+        "end": 4.8,
+        "speaker": 2
+      },
+      {
+        "start": 1.7,
+        "end": 3.3,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 2.1,
+        "end": 6.8999999999999995,
+        "speaker": 2,
+        "text": "합성 0 합성 3 합성 2 합성 4 합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_029",
+    "segments": [
+      {
+        "start": 0.8,
+        "end": 3.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.8,
+        "end": 2.8,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.1,
+        "end": 4.3,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.2,
+        "end": 0.8,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.9,
+        "end": 2.2,
+        "speaker": 1
+      },
+      {
+        "start": 3.4,
+        "end": 5.1,
+        "speaker": 1
+      },
+      {
+        "start": 0.6,
+        "end": 0.6,
+        "speaker": 2
+      },
+      {
+        "start": 5.9,
+        "end": 8.0,
+        "speaker": 1
+      },
+      {
+        "start": 2.9,
+        "end": 3.3,
+        "speaker": 3
+      },
+      {
+        "start": 1.7,
+        "end": 1.8,
+        "speaker": 4
+      },
+      {
+        "start": 3.5,
+        "end": 4.7,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 0.8,
+        "speaker": null,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.8,
+        "end": 3.3,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.8,
+        "end": 2.8,
+        "speaker": 1,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.1,
+        "end": 4.3,
+        "speaker": 1,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_030",
+    "segments": [
+      {
+        "start": 2.2,
+        "end": 2.9000000000000004,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.1,
+        "end": 0.7,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.2,
+        "end": 3.0,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.2,
+        "end": 7.2,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.3,
+        "end": 6.9,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 3.0,
+        "speaker": null,
+        "text": "합성 1 합성 2 합성 0"
+      },
+      {
+        "start": 4.2,
+        "end": 7.2,
+        "speaker": 0,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_031",
+    "segments": [
+      {
+        "start": 0.7,
+        "end": 0.8999999999999999,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.2,
+        "end": 5.2,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.4,
+        "end": 6.1000000000000005,
+        "speaker": 0
+      },
+      {
+        "start": 4.5,
+        "end": 5.4,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.7,
+        "end": 0.8999999999999999,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.2,
+        "end": 5.2,
+        "speaker": 0,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_032",
+    "segments": [
+      {
+        "start": 4.0,
+        "end": 5.2,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.5,
+        "end": 2.9,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.1,
+        "end": 5.6,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.7,
+        "end": 6.1000000000000005,
+        "speaker": 4
+      },
+      {
+        "start": 0.0,
+        "end": 2.8,
+        "speaker": 1
+      },
+      {
+        "start": 4.1,
+        "end": 6.0,
+        "speaker": 2
+      },
+      {
+        "start": 0.6,
+        "end": 1.2999999999999998,
+        "speaker": 2
+      },
+      {
+        "start": 1.1,
+        "end": 2.9000000000000004,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.5,
+        "end": 2.9,
+        "speaker": 1,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.1,
+        "end": 5.6,
+        "speaker": 2,
+        "text": "합성 2 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_033",
+    "segments": [
+      {
+        "start": 5.2,
+        "end": 7.1,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.2,
+        "end": 6.4,
+        "speaker": 3
+      },
+      {
+        "start": 0.0,
+        "end": 0.1,
+        "speaker": 3
+      },
+      {
+        "start": 4.1,
+        "end": 4.8,
+        "speaker": 0
+      },
+      {
+        "start": 3.4,
+        "end": 5.5,
+        "speaker": 3
+      },
+      {
+        "start": 0.7,
+        "end": 2.5999999999999996,
+        "speaker": 2
+      },
+      {
+        "start": 3.9,
+        "end": 4.2,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 5.2,
+        "end": 7.1,
+        "speaker": 3,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_034",
+    "segments": [
+      {
+        "start": 2.5,
+        "end": 5.2,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.5,
+        "end": 2.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.1,
+        "end": 2.6,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.3,
+        "end": 7.4,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.4,
+        "end": 5.3,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.1,
+        "end": 5.8999999999999995,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.9,
+        "end": 2.3,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.6,
+        "end": 6.8,
+        "speaker": 3
+      },
+      {
+        "start": 5.0,
+        "end": 5.9,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.9,
+        "end": 2.6,
+        "speaker": null,
+        "text": "합성 6 합성 2 합성 1"
+      },
+      {
+        "start": 2.4,
+        "end": 7.4,
+        "speaker": 3,
+        "text": "합성 4 합성 0 합성 5 합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_035",
+    "segments": [
+      {
+        "start": 2.0,
+        "end": 3.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.0,
+        "end": 7.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.0,
+        "end": 2.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.7,
+        "end": 6.800000000000001,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.5,
+        "end": 3.8,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.8,
+        "end": 4.3,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.6,
+        "end": 4.0,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.5,
+        "end": 5.7,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.6,
+        "end": 4.3,
+        "speaker": 0
+      },
+      {
+        "start": 1.0,
+        "end": 1.7,
+        "speaker": 0
+      },
+      {
+        "start": 1.0,
+        "end": 1.0,
+        "speaker": 0
+      },
+      {
+        "start": 2.2,
+        "end": 2.4000000000000004,
+        "speaker": 1
+      },
+      {
+        "start": 2.6,
+        "end": 4.9,
+        "speaker": 1
+      },
+      {
+        "start": 1.4,
+        "end": 3.6,
+        "speaker": 3
+      },
+      {
+        "start": 5.6,
+        "end": 6.5,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 2.0,
+        "end": 3.4,
+        "speaker": 3,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.0,
+        "end": 2.5,
+        "speaker": 3,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.5,
+        "end": 3.8,
+        "speaker": 0,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.5,
+        "end": 5.7,
+        "speaker": 1,
+        "text": "합성 7"
+      },
+      {
+        "start": 3.6,
+        "end": 4.0,
+        "speaker": 0,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.8,
+        "end": 4.3,
+        "speaker": 0,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.0,
+        "end": 7.1,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.7,
+        "end": 6.800000000000001,
+        "speaker": 0,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_036",
+    "segments": [
+      {
+        "start": 3.7,
+        "end": 4.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.2,
+        "end": 0.30000000000000004,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.6,
+        "end": 6.199999999999999,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.1,
+        "end": 6.3,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.7,
+        "end": 5.6,
+        "text": "합성 4"
+      },
+      {
+        "start": 2.3,
+        "end": 2.5,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.5,
+        "end": 5.3,
+        "speaker": 2
+      },
+      {
+        "start": 3.0,
+        "end": 3.1,
+        "speaker": 3
+      },
+      {
+        "start": 5.0,
+        "end": 6.3,
+        "speaker": 1
+      },
+      {
+        "start": 2.4,
+        "end": 3.0,
+        "speaker": 2
+      },
+      {
+        "start": 4.7,
+        "end": 4.9,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 0.30000000000000004,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.3,
+        "end": 2.5,
+        "speaker": 2,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.7,
+        "end": 4.0,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.7,
+        "end": 5.6,
+        "speaker": 2,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.6,
+        "end": 6.199999999999999,
+        "speaker": 1,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.1,
+        "end": 6.3,
+        "speaker": 1,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_037",
+    "segments": [
+      {
+        "start": 3.5,
+        "end": 3.6,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.8,
+        "end": 3.8,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.3,
+        "end": 3.4,
+        "speaker": 2
+      },
+      {
+        "start": 4.6,
+        "end": 7.1,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.8,
+        "end": 3.8,
+        "speaker": 2,
+        "text": "합성 1 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_038",
+    "segments": [
+      {
+        "start": 1.7,
+        "end": 2.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.0,
+        "end": 5.9,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.6,
+        "end": 4.1,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.7,
+        "end": 4.2,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.5,
+        "end": 7.1,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.7,
+        "end": 4.0,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.9,
+        "end": 6.1000000000000005,
+        "speaker": 4
+      },
+      {
+        "start": 3.8,
+        "end": 4.9,
+        "speaker": 0
+      },
+      {
+        "start": 3.6,
+        "end": 5.5,
+        "speaker": 2
+      },
+      {
+        "start": 3.4,
+        "end": 5.5,
+        "speaker": 4
+      },
+      {
+        "start": 3.7,
+        "end": 4.4,
+        "speaker": 3
+      },
+      {
+        "start": 3.1,
+        "end": 5.1,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.7,
+        "end": 2.0,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.7,
+        "end": 4.0,
+        "speaker": 1,
+        "text": "합성 5"
+      },
+      {
+        "start": 2.6,
+        "end": 4.1,
+        "speaker": 1,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.7,
+        "end": 4.2,
+        "speaker": 1,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.0,
+        "end": 5.9,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.5,
+        "end": 7.1,
+        "speaker": 4,
+        "text": "합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_039",
+    "segments": [
+      {
+        "start": 1.1,
+        "end": 1.7000000000000002,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.8,
+        "end": 5.6,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.1,
+        "end": 0.4,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.2,
+        "end": 2.1,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.4,
+        "end": 2.6,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.3,
+        "end": 7.0,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.1,
+        "end": 5.3999999999999995,
+        "text": "합성 6"
+      },
+      {
+        "start": 2.9,
+        "end": 5.699999999999999,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.9,
+        "end": 3.3,
+        "speaker": 1
+      },
+      {
+        "start": 3.3,
+        "end": 4.8,
+        "speaker": 2
+      },
+      {
+        "start": 2.9,
+        "end": 5.0,
+        "speaker": 4
+      },
+      {
+        "start": 4.8,
+        "end": 7.8,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 0.4,
+        "speaker": null,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.2,
+        "end": 2.1,
+        "speaker": null,
+        "text": "합성 3"
+      },
+      {
+        "start": 1.1,
+        "end": 1.7000000000000002,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.4,
+        "end": 2.6,
+        "speaker": null,
+        "text": "합성 4"
+      },
+      {
+        "start": 2.8,
+        "end": 5.6,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.9,
+        "end": 5.699999999999999,
+        "speaker": 4,
+        "text": "합성 7"
+      },
+      {
+        "start": 4.3,
+        "end": 7.0,
+        "speaker": 3,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.1,
+        "end": 5.3999999999999995,
+        "speaker": 3,
+        "text": "합성 6"
+      }
+    ]
+  },
+  {
+    "name": "seeded_040",
+    "segments": [
+      {
+        "start": 5.8,
+        "end": 8.6,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.5,
+        "end": 5.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.1,
+        "end": 4.7,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.8,
+        "end": 3.5,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.0,
+        "end": 5.2,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.8,
+        "end": 8.6,
+        "speaker": null,
+        "text": "합성 3 합성 2 합성 1 합성 4 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_041",
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 0.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.8,
+        "end": 2.1,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.2,
+        "end": 3.7,
+        "speaker": 0
+      },
+      {
+        "start": 1.9,
+        "end": 2.3,
+        "speaker": 3
+      },
+      {
+        "start": 2.4,
+        "end": 4.2,
+        "speaker": 1
+      },
+      {
+        "start": 1.8,
+        "end": 3.1,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.0,
+        "end": 0.0,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.8,
+        "end": 2.1,
+        "speaker": 1,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_042",
+    "segments": [
+      {
+        "start": 0.5,
+        "end": 3.2,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.9,
+        "end": 4.4,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.6,
+        "end": 5.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.7,
+        "end": 3.7,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.7,
+        "end": 1.2999999999999998,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.4,
+        "end": 5.5,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.1,
+        "end": 5.199999999999999,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.4,
+        "end": 3.6,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.3,
+        "end": 8.1,
+        "speaker": 4
+      },
+      {
+        "start": 5.9,
+        "end": 6.1000000000000005,
+        "speaker": 0
+      },
+      {
+        "start": 4.1,
+        "end": 6.1,
+        "speaker": 4
+      },
+      {
+        "start": 1.2,
+        "end": 1.7,
+        "speaker": 2
+      },
+      {
+        "start": 0.4,
+        "end": 3.1,
+        "speaker": 1
+      },
+      {
+        "start": 0.0,
+        "end": 1.1,
+        "speaker": 2
+      },
+      {
+        "start": 5.5,
+        "end": 7.6,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.5,
+        "end": 3.2,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.7,
+        "end": 1.2999999999999998,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 2.6,
+        "end": 5.5,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.7,
+        "end": 3.7,
+        "speaker": 1,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.9,
+        "end": 4.4,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.4,
+        "end": 3.6,
+        "speaker": 4,
+        "text": "합성 7"
+      },
+      {
+        "start": 5.1,
+        "end": 5.199999999999999,
+        "speaker": 4,
+        "text": "합성 6"
+      },
+      {
+        "start": 5.4,
+        "end": 5.5,
+        "speaker": 4,
+        "text": "합성 5"
+      }
+    ]
+  },
+  {
+    "name": "seeded_043",
+    "segments": [
+      {
+        "start": 3.3,
+        "end": 4.699999999999999,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.5,
+        "end": 3.6,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.6,
+        "end": 2.3,
+        "speaker": 1
+      },
+      {
+        "start": 5.9,
+        "end": 7.4,
+        "speaker": 3
+      },
+      {
+        "start": 5.2,
+        "end": 5.7,
+        "speaker": 4
+      },
+      {
+        "start": 1.5,
+        "end": 3.2,
+        "speaker": 3
+      },
+      {
+        "start": 2.1,
+        "end": 2.9000000000000004,
+        "speaker": 3
+      },
+      {
+        "start": 5.8,
+        "end": 8.1,
+        "speaker": 4
+      },
+      {
+        "start": 5.2,
+        "end": 6.6,
+        "speaker": 4
+      },
+      {
+        "start": 5.0,
+        "end": 5.4,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 2.5,
+        "end": 3.6,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.3,
+        "end": 4.699999999999999,
+        "speaker": 3,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_044",
+    "segments": [
+      {
+        "start": 5.3,
+        "end": 5.7,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.0,
+        "end": 5.9,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.8,
+        "end": 6.699999999999999,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.2,
+        "end": 6.9,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.5,
+        "end": 8.0,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.9,
+        "end": 2.7,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.0,
+        "end": 2.4,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.0,
+        "end": 6.7,
+        "speaker": 3
+      },
+      {
+        "start": 3.6,
+        "end": 3.7,
+        "speaker": 4
+      },
+      {
+        "start": 4.3,
+        "end": 6.9,
+        "speaker": 2
+      },
+      {
+        "start": 4.1,
+        "end": 6.8,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.0,
+        "end": 2.7,
+        "speaker": null,
+        "text": "합성 6 합성 5"
+      },
+      {
+        "start": 3.0,
+        "end": 5.9,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.2,
+        "end": 6.9,
+        "speaker": 2,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.8,
+        "end": 6.699999999999999,
+        "speaker": 0,
+        "text": "합성 2 합성 0"
+      },
+      {
+        "start": 5.5,
+        "end": 8.0,
+        "speaker": 2,
+        "text": "합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_045",
+    "segments": [],
+    "turns": [
+      {
+        "start": 0.1,
+        "end": 3.1,
+        "speaker": 2
+      },
+      {
+        "start": 1.4,
+        "end": 1.9,
+        "speaker": 1
+      },
+      {
+        "start": 2.9,
+        "end": 5.699999999999999,
+        "speaker": 3
+      },
+      {
+        "start": 1.4,
+        "end": 4.4,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "seeded_046",
+    "segments": [
+      {
+        "start": 4.3,
+        "end": 4.8999999999999995,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.2,
+        "end": 2.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.8,
+        "end": 7.1,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.0,
+        "end": 5.2,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.9,
+        "end": 2.3,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.5,
+        "end": 6.5,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.6,
+        "end": 2.4000000000000004,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.1,
+        "end": 1.6,
+        "speaker": 3
+      },
+      {
+        "start": 5.9,
+        "end": 8.8,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.9,
+        "end": 2.3,
+        "speaker": 3,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.2,
+        "end": 2.1,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.6,
+        "end": 2.4000000000000004,
+        "speaker": 3,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.5,
+        "end": 6.5,
+        "speaker": 3,
+        "text": "합성 5"
+      },
+      {
+        "start": 4.3,
+        "end": 4.8999999999999995,
+        "speaker": 3,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.0,
+        "end": 5.2,
+        "speaker": 3,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.8,
+        "end": 7.1,
+        "speaker": 3,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_047",
+    "segments": [
+      {
+        "start": 4.4,
+        "end": 5.300000000000001,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.1,
+        "end": 6.199999999999999,
+        "speaker": 0
+      },
+      {
+        "start": 4.6,
+        "end": 4.8,
+        "speaker": 0
+      },
+      {
+        "start": 3.9,
+        "end": 6.0,
+        "speaker": 3
+      },
+      {
+        "start": 1.1,
+        "end": 2.7,
+        "speaker": 0
+      },
+      {
+        "start": 1.8,
+        "end": 4.8,
+        "speaker": 2
+      },
+      {
+        "start": 3.1,
+        "end": 3.2,
+        "speaker": 3
+      },
+      {
+        "start": 4.0,
+        "end": 4.6,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 4.4,
+        "end": 5.300000000000001,
+        "speaker": 0,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_048",
+    "segments": [
+      {
+        "start": 0.2,
+        "end": 2.4000000000000004,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.2,
+        "end": 2.8000000000000003,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.7,
+        "end": 5.300000000000001,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.3,
+        "end": 4.5,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.6,
+        "end": 4.6,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.9,
+        "end": 5.5,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.4,
+        "end": 7.2,
+        "speaker": 3
+      },
+      {
+        "start": 1.7,
+        "end": 4.5,
+        "speaker": 1
+      },
+      {
+        "start": 2.6,
+        "end": 3.1,
+        "speaker": 4
+      },
+      {
+        "start": 3.4,
+        "end": 4.5,
+        "speaker": 2
+      },
+      {
+        "start": 0.3,
+        "end": 1.5,
+        "speaker": 4
+      },
+      {
+        "start": 3.4,
+        "end": 3.6,
+        "speaker": 3
+      },
+      {
+        "start": 1.5,
+        "end": 1.8,
+        "speaker": 2
+      },
+      {
+        "start": 1.8,
+        "end": 2.8,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 2.4000000000000004,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.2,
+        "end": 2.8000000000000003,
+        "speaker": 1,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.3,
+        "end": 4.5,
+        "speaker": 1,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.7,
+        "end": 5.300000000000001,
+        "speaker": 1,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.6,
+        "end": 4.6,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.9,
+        "end": 5.5,
+        "speaker": 3,
+        "text": "합성 5"
+      }
+    ]
+  },
+  {
+    "name": "seeded_049",
+    "segments": [
+      {
+        "start": 0.3,
+        "end": 1.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.8,
+        "end": 6.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.3,
+        "end": 6.199999999999999,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.2,
+        "end": 1.2,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.5,
+        "end": 6.0,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.4,
+        "end": 4.2,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.4,
+        "end": 3.9,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.1,
+        "end": 8.1,
+        "speaker": 1
+      },
+      {
+        "start": 0.1,
+        "end": 0.2,
+        "speaker": 2
+      },
+      {
+        "start": 0.5,
+        "end": 0.7,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.3,
+        "end": 1.1,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.2,
+        "end": 1.2,
+        "speaker": 4,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.4,
+        "end": 4.2,
+        "speaker": 4,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.4,
+        "end": 3.9,
+        "speaker": 4,
+        "text": "합성 6"
+      },
+      {
+        "start": 4.3,
+        "end": 6.199999999999999,
+        "speaker": 1,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.5,
+        "end": 6.0,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.8,
+        "end": 6.3,
+        "speaker": 1,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_050",
+    "segments": [
+      {
+        "start": 4.2,
+        "end": 6.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.4,
+        "end": 0.7,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.7,
+        "end": 6.4,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.4,
+        "end": 7.7,
+        "speaker": 3
+      },
+      {
+        "start": 5.1,
+        "end": 5.699999999999999,
+        "speaker": 1
+      },
+      {
+        "start": 1.0,
+        "end": 3.8,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.4,
+        "end": 0.7,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.7,
+        "end": 6.4,
+        "speaker": 3,
+        "text": "합성 2 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_051",
+    "segments": [
+      {
+        "start": 2.5,
+        "end": 4.8,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.3,
+        "end": 5.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.5,
+        "end": 6.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.4,
+        "end": 4.2,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.0,
+        "end": 7.9,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.1,
+        "end": 4.699999999999999,
+        "text": "합성 5"
+      },
+      {
+        "start": 2.0,
+        "end": 3.2,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.2,
+        "end": 0.6000000000000001,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 0.6000000000000001,
+        "speaker": null,
+        "text": "합성 7"
+      },
+      {
+        "start": 2.0,
+        "end": 3.2,
+        "speaker": null,
+        "text": "합성 6"
+      },
+      {
+        "start": 2.3,
+        "end": 5.1,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.5,
+        "end": 4.8,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.4,
+        "end": 4.2,
+        "speaker": null,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.1,
+        "end": 4.699999999999999,
+        "speaker": null,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.0,
+        "end": 7.9,
+        "speaker": null,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.5,
+        "end": 6.5,
+        "speaker": null,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_052",
+    "segments": [
+      {
+        "start": 2.3,
+        "end": 5.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.3,
+        "end": 4.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.1,
+        "end": 1.6,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.9,
+        "end": 4.8,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.2,
+        "end": 4.9,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.0,
+        "end": 2.9,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.7,
+        "end": 2.7,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.2,
+        "end": 4.1,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 1.6,
+        "speaker": 3,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.0,
+        "end": 2.9,
+        "speaker": 3,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.7,
+        "end": 2.7,
+        "speaker": 3,
+        "text": "합성 6"
+      },
+      {
+        "start": 2.3,
+        "end": 5.3,
+        "speaker": 3,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.3,
+        "end": 4.5,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.9,
+        "end": 4.8,
+        "speaker": 3,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.2,
+        "end": 4.9,
+        "speaker": 3,
+        "text": "합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_053",
+    "segments": [
+      {
+        "start": 4.3,
+        "end": 5.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.0,
+        "end": 3.6,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.5,
+        "end": 4.5,
+        "speaker": 4
+      },
+      {
+        "start": 4.2,
+        "end": 4.2,
+        "speaker": 0
+      },
+      {
+        "start": 4.5,
+        "end": 7.1,
+        "speaker": 0
+      },
+      {
+        "start": 3.6,
+        "end": 5.3,
+        "speaker": 0
+      },
+      {
+        "start": 4.9,
+        "end": 5.300000000000001,
+        "speaker": 0
+      },
+      {
+        "start": 4.9,
+        "end": 5.6000000000000005,
+        "speaker": 2
+      },
+      {
+        "start": 2.1,
+        "end": 3.9000000000000004,
+        "speaker": 0
+      },
+      {
+        "start": 4.4,
+        "end": 5.2,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.0,
+        "end": 3.6,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.3,
+        "end": 5.1,
+        "speaker": 0,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_054",
+    "segments": [
+      {
+        "start": 2.5,
+        "end": 4.9,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.5,
+        "end": 3.2,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.2,
+        "end": 1.6,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.8,
+        "end": 4.9,
+        "speaker": 4
+      },
+      {
+        "start": 5.0,
+        "end": 5.8,
+        "speaker": 3
+      },
+      {
+        "start": 4.5,
+        "end": 6.5,
+        "speaker": 3
+      },
+      {
+        "start": 5.4,
+        "end": 5.9,
+        "speaker": 2
+      },
+      {
+        "start": 4.5,
+        "end": 7.4,
+        "speaker": 4
+      },
+      {
+        "start": 1.2,
+        "end": 2.5999999999999996,
+        "speaker": 4
+      },
+      {
+        "start": 2.5,
+        "end": 4.8,
+        "speaker": 1
+      },
+      {
+        "start": 2.2,
+        "end": 3.2,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.5,
+        "end": 3.2,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.2,
+        "end": 1.6,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.5,
+        "end": 4.9,
+        "speaker": 1,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_055",
+    "segments": [
+      {
+        "start": 1.5,
+        "end": 4.2,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.7,
+        "end": 5.0,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.2,
+        "end": 7.9,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.7,
+        "end": 3.0999999999999996,
+        "speaker": 2
+      },
+      {
+        "start": 4.7,
+        "end": 6.7,
+        "speaker": 0
+      },
+      {
+        "start": 5.6,
+        "end": 7.699999999999999,
+        "speaker": 4
+      },
+      {
+        "start": 2.7,
+        "end": 4.6,
+        "speaker": 3
+      },
+      {
+        "start": 3.0,
+        "end": 5.2,
+        "speaker": 2
+      },
+      {
+        "start": 4.9,
+        "end": 7.0,
+        "speaker": 2
+      },
+      {
+        "start": 4.3,
+        "end": 7.199999999999999,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.5,
+        "end": 7.9,
+        "speaker": 2,
+        "text": "합성 0 합성 1 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_056",
+    "segments": [
+      {
+        "start": 4.8,
+        "end": 6.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.7,
+        "end": 3.7,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.3,
+        "end": 4.1,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.7,
+        "end": 4.9,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.1,
+        "end": 2.4,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.8,
+        "end": 4.1,
+        "speaker": 3
+      },
+      {
+        "start": 1.9,
+        "end": 3.0999999999999996,
+        "speaker": 2
+      },
+      {
+        "start": 2.6,
+        "end": 2.6,
+        "speaker": 1
+      },
+      {
+        "start": 3.4,
+        "end": 4.3,
+        "speaker": 1
+      },
+      {
+        "start": 4.0,
+        "end": 4.2,
+        "speaker": 3
+      },
+      {
+        "start": 0.0,
+        "end": 1.6,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 2.4,
+        "speaker": 3,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.3,
+        "end": 4.1,
+        "speaker": 3,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.7,
+        "end": 3.7,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.7,
+        "end": 4.9,
+        "speaker": 1,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.8,
+        "end": 6.0,
+        "speaker": 1,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_057",
+    "segments": [
+      {
+        "start": 3.4,
+        "end": 3.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.7,
+        "end": 1.4,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.4,
+        "end": 2.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.9,
+        "end": 5.9,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.0,
+        "end": 6.0,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.4,
+        "end": 3.5,
+        "text": "합성 5"
+      },
+      {
+        "start": 2.3,
+        "end": 4.4,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.3,
+        "end": 2.8,
+        "speaker": 4
+      },
+      {
+        "start": 1.9,
+        "end": 2.5,
+        "speaker": 4
+      },
+      {
+        "start": 4.7,
+        "end": 7.7,
+        "speaker": 4
+      },
+      {
+        "start": 3.0,
+        "end": 4.2,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.7,
+        "end": 6.0,
+        "speaker": 4,
+        "text": "합성 1 합성 6 합성 2 합성 0 합성 5 합성 3 합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_058",
+    "segments": [
+      {
+        "start": 0.9,
+        "end": 1.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.9,
+        "end": 5.6,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.6,
+        "end": 6.8,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.2,
+        "end": 1.7,
+        "text": "합성 3"
+      },
+      {
+        "start": 1.3,
+        "end": 4.3,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.2,
+        "end": 5.2,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.0,
+        "end": 0.4,
+        "speaker": 1
+      },
+      {
+        "start": 5.5,
+        "end": 6.1,
+        "speaker": 1
+      },
+      {
+        "start": 2.3,
+        "end": 3.5,
+        "speaker": 1
+      },
+      {
+        "start": 4.8,
+        "end": 6.8,
+        "speaker": 1
+      },
+      {
+        "start": 4.1,
+        "end": 7.0,
+        "speaker": 4
+      },
+      {
+        "start": 5.3,
+        "end": 8.3,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 1.7,
+        "speaker": 1,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.9,
+        "end": 1.0,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.3,
+        "end": 4.3,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.9,
+        "end": 5.6,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.6,
+        "end": 6.8,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.2,
+        "end": 5.2,
+        "speaker": 4,
+        "text": "합성 5"
+      }
+    ]
+  },
+  {
+    "name": "seeded_059",
+    "segments": [
+      {
+        "start": 3.4,
+        "end": 4.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.9,
+        "end": 5.0,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.1,
+        "end": 3.9,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.9,
+        "end": 3.6,
+        "speaker": 1
+      },
+      {
+        "start": 5.4,
+        "end": 8.2,
+        "speaker": 0
+      },
+      {
+        "start": 5.9,
+        "end": 7.1000000000000005,
+        "speaker": 3
+      },
+      {
+        "start": 5.5,
+        "end": 5.6,
+        "speaker": 1
+      },
+      {
+        "start": 1.3,
+        "end": 3.5999999999999996,
+        "speaker": 0
+      },
+      {
+        "start": 4.3,
+        "end": 6.3,
+        "speaker": 3
+      },
+      {
+        "start": 1.3,
+        "end": 1.5,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.1,
+        "end": 3.9,
+        "speaker": 1,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.4,
+        "end": 4.5,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.9,
+        "end": 5.0,
+        "speaker": 3,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_060",
+    "segments": [
+      {
+        "start": 3.4,
+        "end": 4.7,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.6,
+        "end": 5.699999999999999,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.8,
+        "end": 2.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.7,
+        "end": 2.7,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.7,
+        "end": 4.7,
+        "speaker": 1
+      },
+      {
+        "start": 2.3,
+        "end": 3.0,
+        "speaker": 4
+      },
+      {
+        "start": 4.9,
+        "end": 6.7,
+        "speaker": 3
+      },
+      {
+        "start": 1.6,
+        "end": 3.0,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.8,
+        "end": 4.7,
+        "speaker": 2,
+        "text": "합성 2 합성 3 합성 0"
+      },
+      {
+        "start": 5.6,
+        "end": 5.699999999999999,
+        "speaker": 3,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_061",
+    "segments": [
+      {
+        "start": 3.7,
+        "end": 6.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.5,
+        "end": 6.3,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.1,
+        "end": 6.3,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 3.7,
+        "end": 6.5,
+        "speaker": 1,
+        "text": "합성 0 합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_062",
+    "segments": [
+      {
+        "start": 1.9,
+        "end": 4.0,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.3,
+        "end": 3.8,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.9,
+        "end": 4.0,
+        "speaker": 1,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_063",
+    "segments": [],
+    "turns": [
+      {
+        "start": 4.4,
+        "end": 5.7,
+        "speaker": 4
+      },
+      {
+        "start": 4.1,
+        "end": 4.3999999999999995,
+        "speaker": 3
+      },
+      {
+        "start": 4.2,
+        "end": 5.9,
+        "speaker": 3
+      },
+      {
+        "start": 3.5,
+        "end": 5.6,
+        "speaker": 2
+      },
+      {
+        "start": 5.2,
+        "end": 5.9,
+        "speaker": 3
+      },
+      {
+        "start": 1.7,
+        "end": 3.4,
+        "speaker": 1
+      },
+      {
+        "start": 0.3,
+        "end": 2.1,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "seeded_064",
+    "segments": [
+      {
+        "start": 3.9,
+        "end": 4.8,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.3,
+        "end": 5.4,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.0,
+        "end": 3.8,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.8,
+        "end": 0.9,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.7,
+        "end": 6.300000000000001,
+        "speaker": 2
+      },
+      {
+        "start": 4.2,
+        "end": 4.2,
+        "speaker": 1
+      },
+      {
+        "start": 4.6,
+        "end": 6.5,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.8,
+        "end": 0.9,
+        "speaker": null,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.0,
+        "end": 3.8,
+        "speaker": 2,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.3,
+        "end": 5.4,
+        "speaker": 2,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.9,
+        "end": 4.8,
+        "speaker": 2,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_065",
+    "segments": [],
+    "turns": [
+      {
+        "start": 2.7,
+        "end": 4.0,
+        "speaker": 3
+      },
+      {
+        "start": 4.8,
+        "end": 4.8999999999999995,
+        "speaker": 0
+      },
+      {
+        "start": 3.1,
+        "end": 5.2,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "seeded_066",
+    "segments": [],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "seeded_067",
+    "segments": [
+      {
+        "start": 0.2,
+        "end": 2.7,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.2,
+        "end": 1.0,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.2,
+        "end": 6.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.6,
+        "end": 5.3,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.3,
+        "end": 6.2,
+        "text": "합성 4"
+      },
+      {
+        "start": 2.8,
+        "end": 5.0,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.2,
+        "end": 2.5,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.4,
+        "end": 0.7,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 2.7,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.2,
+        "end": 1.0,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.2,
+        "end": 2.5,
+        "speaker": null,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.4,
+        "end": 0.7,
+        "speaker": null,
+        "text": "합성 7"
+      },
+      {
+        "start": 2.8,
+        "end": 5.0,
+        "speaker": null,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.6,
+        "end": 5.3,
+        "speaker": null,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.2,
+        "end": 6.5,
+        "speaker": null,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.3,
+        "end": 6.2,
+        "speaker": null,
+        "text": "합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_068",
+    "segments": [
+      {
+        "start": 2.2,
+        "end": 2.6,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.3,
+        "end": 2.9000000000000004,
+        "speaker": 2
+      },
+      {
+        "start": 5.6,
+        "end": 7.6,
+        "speaker": 0
+      },
+      {
+        "start": 3.3,
+        "end": 5.6,
+        "speaker": 1
+      },
+      {
+        "start": 4.9,
+        "end": 7.800000000000001,
+        "speaker": 0
+      },
+      {
+        "start": 4.8,
+        "end": 5.5,
+        "speaker": 1
+      },
+      {
+        "start": 4.8,
+        "end": 6.9,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 2.2,
+        "end": 2.6,
+        "speaker": 2,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_069",
+    "segments": [
+      {
+        "start": 3.4,
+        "end": 4.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.6,
+        "end": 2.2,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.0,
+        "end": 7.7,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.9,
+        "end": 4.0,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.8,
+        "end": 5.4,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.5,
+        "end": 6.0,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.4,
+        "end": 1.4,
+        "speaker": 0
+      },
+      {
+        "start": 5.8,
+        "end": 6.1,
+        "speaker": 4
+      },
+      {
+        "start": 4.8,
+        "end": 7.199999999999999,
+        "speaker": 4
+      },
+      {
+        "start": 4.3,
+        "end": 4.6,
+        "speaker": 2
+      },
+      {
+        "start": 2.7,
+        "end": 5.5,
+        "speaker": 4
+      },
+      {
+        "start": 1.7,
+        "end": 3.2,
+        "speaker": 0
+      },
+      {
+        "start": 3.0,
+        "end": 5.4,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.6,
+        "end": 4.0,
+        "speaker": 0,
+        "text": "합성 1 합성 3"
+      },
+      {
+        "start": 3.4,
+        "end": 4.5,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.8,
+        "end": 7.7,
+        "speaker": 4,
+        "text": "합성 4 합성 5 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_070",
+    "segments": [
+      {
+        "start": 5.0,
+        "end": 7.6,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.7,
+        "end": 2.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.6,
+        "end": 5.1,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.7,
+        "end": 3.3,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.2,
+        "end": 7.1,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.9,
+        "end": 2.0,
+        "text": "합성 5"
+      },
+      {
+        "start": 2.3,
+        "end": 4.9,
+        "text": "합성 6"
+      },
+      {
+        "start": 2.0,
+        "end": 3.2,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.7,
+        "end": 4.1,
+        "speaker": 0
+      },
+      {
+        "start": 4.9,
+        "end": 6.6000000000000005,
+        "speaker": 1
+      },
+      {
+        "start": 0.9,
+        "end": 2.5,
+        "speaker": 2
+      },
+      {
+        "start": 3.1,
+        "end": 5.2,
+        "speaker": 2
+      },
+      {
+        "start": 1.8,
+        "end": 2.3,
+        "speaker": 2
+      },
+      {
+        "start": 0.1,
+        "end": 0.30000000000000004,
+        "speaker": 2
+      },
+      {
+        "start": 1.7,
+        "end": 1.7,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.7,
+        "end": 5.1,
+        "speaker": 2,
+        "text": "합성 1 합성 3 합성 5 합성 7 합성 6 합성 2"
+      },
+      {
+        "start": 4.2,
+        "end": 7.6,
+        "speaker": 1,
+        "text": "합성 4 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_071",
+    "segments": [
+      {
+        "start": 1.0,
+        "end": 1.9,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.3,
+        "end": 2.2,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.4,
+        "end": 3.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.9,
+        "end": 7.6000000000000005,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.1,
+        "end": 3.1,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.3,
+        "end": 3.3,
+        "speaker": 1
+      },
+      {
+        "start": 5.6,
+        "end": 6.8,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.0,
+        "end": 1.9,
+        "speaker": 1,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.3,
+        "end": 2.2,
+        "speaker": 1,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.4,
+        "end": 3.5,
+        "speaker": 1,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.1,
+        "end": 3.1,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.9,
+        "end": 7.6000000000000005,
+        "speaker": 0,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_072",
+    "segments": [
+      {
+        "start": 4.4,
+        "end": 6.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.3,
+        "end": 7.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.8,
+        "end": 5.9,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.4,
+        "end": 3.0999999999999996,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.3,
+        "end": 2.5,
+        "speaker": 3
+      },
+      {
+        "start": 4.3,
+        "end": 7.3,
+        "speaker": 3
+      },
+      {
+        "start": 0.8,
+        "end": 1.2000000000000002,
+        "speaker": 0
+      },
+      {
+        "start": 2.2,
+        "end": 3.3000000000000003,
+        "speaker": 2
+      },
+      {
+        "start": 5.5,
+        "end": 6.2,
+        "speaker": 1
+      },
+      {
+        "start": 3.2,
+        "end": 4.2,
+        "speaker": 1
+      },
+      {
+        "start": 2.5,
+        "end": 2.7,
+        "speaker": 1
+      },
+      {
+        "start": 3.0,
+        "end": 4.5,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 2.4,
+        "end": 3.0999999999999996,
+        "speaker": 2,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.4,
+        "end": 7.3,
+        "speaker": 3,
+        "text": "합성 0 합성 2 합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_073",
+    "segments": [],
+    "turns": [
+      {
+        "start": 4.1,
+        "end": 5.0,
+        "speaker": 2
+      },
+      {
+        "start": 1.2,
+        "end": 2.1,
+        "speaker": 4
+      },
+      {
+        "start": 2.2,
+        "end": 4.1,
+        "speaker": 2
+      },
+      {
+        "start": 0.3,
+        "end": 0.8999999999999999,
+        "speaker": 3
+      },
+      {
+        "start": 0.0,
+        "end": 2.5,
+        "speaker": 0
+      },
+      {
+        "start": 5.2,
+        "end": 8.1,
+        "speaker": 2
+      },
+      {
+        "start": 3.5,
+        "end": 3.6,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": []
+  },
+  {
+    "name": "seeded_074",
+    "segments": [
+      {
+        "start": 0.4,
+        "end": 0.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.5,
+        "end": 0.6,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.2,
+        "end": 2.7,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.4,
+        "end": 5.4,
+        "speaker": 0
+      },
+      {
+        "start": 2.0,
+        "end": 2.1,
+        "speaker": 0
+      },
+      {
+        "start": 4.4,
+        "end": 6.7,
+        "speaker": 3
+      },
+      {
+        "start": 0.5,
+        "end": 2.8,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 2.7,
+        "speaker": 1,
+        "text": "합성 2 합성 0 합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_075",
+    "segments": [
+      {
+        "start": 0.6,
+        "end": 1.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.2,
+        "end": 1.7999999999999998,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.3,
+        "end": 6.4,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.3,
+        "end": 2.4000000000000004,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.5,
+        "end": 6.3,
+        "text": "합성 4"
+      },
+      {
+        "start": 2.5,
+        "end": 4.7,
+        "text": "합성 5"
+      },
+      {
+        "start": 0.5,
+        "end": 1.4,
+        "text": "합성 6"
+      },
+      {
+        "start": 1.3,
+        "end": 2.8,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.2,
+        "end": 3.2,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.5,
+        "end": 1.7999999999999998,
+        "speaker": null,
+        "text": "합성 6 합성 0 합성 1"
+      },
+      {
+        "start": 1.3,
+        "end": 6.4,
+        "speaker": 2,
+        "text": "합성 3 합성 7 합성 5 합성 4 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_076",
+    "segments": [
+      {
+        "start": 2.4,
+        "end": 5.199999999999999,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.9,
+        "end": 3.5999999999999996,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.4,
+        "end": 1.9,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.4,
+        "end": 3.0,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.8,
+        "end": 6.1,
+        "text": "합성 4"
+      },
+      {
+        "start": 2.6,
+        "end": 4.0,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.3,
+        "end": 7.699999999999999,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.8,
+        "end": 6.199999999999999,
+        "speaker": 0
+      },
+      {
+        "start": 3.1,
+        "end": 3.3000000000000003,
+        "speaker": 1
+      },
+      {
+        "start": 0.2,
+        "end": 0.6000000000000001,
+        "speaker": 2
+      },
+      {
+        "start": 2.0,
+        "end": 5.0,
+        "speaker": 1
+      },
+      {
+        "start": 2.6,
+        "end": 5.6,
+        "speaker": 2
+      },
+      {
+        "start": 5.8,
+        "end": 6.3999999999999995,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.4,
+        "end": 1.9,
+        "speaker": null,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.4,
+        "end": 5.199999999999999,
+        "speaker": 1,
+        "text": "합성 3 합성 1 합성 0 합성 5"
+      },
+      {
+        "start": 4.8,
+        "end": 7.699999999999999,
+        "speaker": 0,
+        "text": "합성 4 합성 6"
+      }
+    ]
+  },
+  {
+    "name": "seeded_077",
+    "segments": [
+      {
+        "start": 1.1,
+        "end": 3.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.6,
+        "end": 1.6,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.6,
+        "end": 3.4,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.1,
+        "end": 2.7,
+        "text": "합성 3"
+      },
+      {
+        "start": 1.0,
+        "end": 1.9,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.6,
+        "end": 8.0,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.6,
+        "end": 1.1,
+        "speaker": 1
+      },
+      {
+        "start": 2.5,
+        "end": 5.4,
+        "speaker": 4
+      },
+      {
+        "start": 4.4,
+        "end": 6.2,
+        "speaker": 3
+      },
+      {
+        "start": 4.5,
+        "end": 6.2,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 2.7,
+        "speaker": 1,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.6,
+        "end": 3.4,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.0,
+        "end": 1.9,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.1,
+        "end": 3.1,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.6,
+        "end": 1.6,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.6,
+        "end": 8.0,
+        "speaker": 1,
+        "text": "합성 5"
+      }
+    ]
+  },
+  {
+    "name": "seeded_078",
+    "segments": [
+      {
+        "start": 4.5,
+        "end": 6.2,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.1,
+        "end": 2.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.6,
+        "end": 5.6,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.5,
+        "end": 4.2,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.3,
+        "end": 5.6,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.1,
+        "end": 2.5,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.5,
+        "end": 4.2,
+        "speaker": 0,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.6,
+        "end": 5.6,
+        "speaker": 0,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.5,
+        "end": 6.2,
+        "speaker": 0,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_079",
+    "segments": [
+      {
+        "start": 5.4,
+        "end": 8.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.6,
+        "end": 5.8,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.7,
+        "end": 1.7,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.1,
+        "end": 2.7,
+        "text": "합성 3"
+      },
+      {
+        "start": 1.9,
+        "end": 2.9,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.9,
+        "end": 2.1999999999999997,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 2.7,
+        "speaker": 0,
+        "text": "합성 3"
+      },
+      {
+        "start": 0.7,
+        "end": 1.7,
+        "speaker": 0,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.9,
+        "end": 2.9,
+        "speaker": 0,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.6,
+        "end": 5.8,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.4,
+        "end": 8.4,
+        "speaker": 0,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_080",
+    "segments": [
+      {
+        "start": 5.6,
+        "end": 6.3999999999999995,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.7,
+        "end": 7.300000000000001,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.3,
+        "end": 5.699999999999999,
+        "speaker": 2
+      },
+      {
+        "start": 2.9,
+        "end": 4.7,
+        "speaker": 0
+      },
+      {
+        "start": 5.1,
+        "end": 5.3999999999999995,
+        "speaker": 2
+      },
+      {
+        "start": 5.3,
+        "end": 6.4,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 5.6,
+        "end": 7.300000000000001,
+        "speaker": 3,
+        "text": "합성 0 합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_081",
+    "segments": [
+      {
+        "start": 0.7,
+        "end": 3.7,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.2,
+        "end": 6.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.2,
+        "end": 7.2,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.5,
+        "end": 4.4,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.7,
+        "end": 6.300000000000001,
+        "speaker": 1
+      },
+      {
+        "start": 3.7,
+        "end": 5.0,
+        "speaker": 2
+      },
+      {
+        "start": 3.0,
+        "end": 4.2,
+        "speaker": 2
+      },
+      {
+        "start": 4.6,
+        "end": 5.6,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.7,
+        "end": 3.7,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.2,
+        "end": 6.1,
+        "speaker": 2,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.5,
+        "end": 4.4,
+        "speaker": 2,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.2,
+        "end": 7.2,
+        "speaker": 1,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_082",
+    "segments": [
+      {
+        "start": 4.9,
+        "end": 5.2,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.0,
+        "end": 1.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.9,
+        "end": 5.9,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.9,
+        "end": 7.4,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.7,
+        "end": 6.6,
+        "speaker": 3
+      },
+      {
+        "start": 4.3,
+        "end": 4.3999999999999995,
+        "speaker": 4
+      },
+      {
+        "start": 5.8,
+        "end": 8.5,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.0,
+        "end": 1.5,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.9,
+        "end": 5.9,
+        "speaker": 3,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.9,
+        "end": 5.2,
+        "speaker": 3,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.9,
+        "end": 7.4,
+        "speaker": 2,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_083",
+    "segments": [
+      {
+        "start": 0.9,
+        "end": 2.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.5,
+        "end": 1.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.3,
+        "end": 0.8999999999999999,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.7,
+        "end": 5.300000000000001,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.3,
+        "end": 2.0,
+        "speaker": null,
+        "text": "합성 2 합성 0 합성 1"
+      },
+      {
+        "start": 3.7,
+        "end": 5.300000000000001,
+        "speaker": null,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_084",
+    "segments": [
+      {
+        "start": 2.7,
+        "end": 3.2,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.1,
+        "end": 1.7000000000000002,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.3,
+        "end": 4.3,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.9,
+        "end": 7.5,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.5,
+        "end": 3.9,
+        "speaker": 3
+      },
+      {
+        "start": 5.1,
+        "end": 5.199999999999999,
+        "speaker": 2
+      },
+      {
+        "start": 5.7,
+        "end": 7.0,
+        "speaker": 0
+      },
+      {
+        "start": 3.0,
+        "end": 5.3,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 1.7000000000000002,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.3,
+        "end": 4.3,
+        "speaker": 2,
+        "text": "합성 2 합성 0"
+      },
+      {
+        "start": 5.9,
+        "end": 7.5,
+        "speaker": 0,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_085",
+    "segments": [],
+    "turns": [
+      {
+        "start": 0.9,
+        "end": 2.1,
+        "speaker": 2
+      },
+      {
+        "start": 5.9,
+        "end": 8.5,
+        "speaker": 3
+      },
+      {
+        "start": 3.6,
+        "end": 5.6,
+        "speaker": 2
+      },
+      {
+        "start": 5.5,
+        "end": 5.8,
+        "speaker": 3
+      },
+      {
+        "start": 1.8,
+        "end": 3.0,
+        "speaker": 4
+      },
+      {
+        "start": 2.4,
+        "end": 4.0,
+        "speaker": 2
+      },
+      {
+        "start": 1.8,
+        "end": 3.3,
+        "speaker": 0
+      },
+      {
+        "start": 3.5,
+        "end": 4.4,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "seeded_086",
+    "segments": [
+      {
+        "start": 1.7,
+        "end": 3.0,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.6,
+        "end": 4.8999999999999995,
+        "speaker": 3
+      },
+      {
+        "start": 1.0,
+        "end": 3.2,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.7,
+        "end": 3.0,
+        "speaker": 1,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_087",
+    "segments": [
+      {
+        "start": 2.4,
+        "end": 2.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.1,
+        "end": 5.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.2,
+        "end": 5.2,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 2.1,
+        "end": 5.1,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.4,
+        "end": 2.4,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.2,
+        "end": 5.2,
+        "speaker": null,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_088",
+    "segments": [
+      {
+        "start": 0.8,
+        "end": 1.6,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.9,
+        "end": 6.800000000000001,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.4,
+        "end": 5.800000000000001,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.8,
+        "end": 7.1,
+        "speaker": 3
+      },
+      {
+        "start": 5.0,
+        "end": 5.4,
+        "speaker": 3
+      },
+      {
+        "start": 0.2,
+        "end": 2.0,
+        "speaker": 2
+      },
+      {
+        "start": 4.5,
+        "end": 6.8,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.8,
+        "end": 1.6,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.4,
+        "end": 5.800000000000001,
+        "speaker": 0,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.9,
+        "end": 6.800000000000001,
+        "speaker": 3,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_089",
+    "segments": [],
+    "turns": [
+      {
+        "start": 4.8,
+        "end": 6.8,
+        "speaker": 2
+      },
+      {
+        "start": 1.1,
+        "end": 2.7,
+        "speaker": 4
+      },
+      {
+        "start": 0.1,
+        "end": 1.0,
+        "speaker": 0
+      },
+      {
+        "start": 5.3,
+        "end": 6.3,
+        "speaker": 0
+      },
+      {
+        "start": 1.4,
+        "end": 4.199999999999999,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": []
+  },
+  {
+    "name": "seeded_090",
+    "segments": [
+      {
+        "start": 4.4,
+        "end": 5.300000000000001,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.1,
+        "end": 2.9000000000000004,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 2.1,
+        "end": 5.300000000000001,
+        "speaker": null,
+        "text": "합성 1 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_091",
+    "segments": [
+      {
+        "start": 0.8,
+        "end": 3.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.5,
+        "end": 4.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.6,
+        "end": 8.0,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.4,
+        "end": 3.6999999999999997,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.9,
+        "end": 7.0,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.3,
+        "end": 4.0,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.4,
+        "end": 3.5,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.8,
+        "end": 8.0,
+        "speaker": null,
+        "text": "합성 0 합성 6 합성 1 합성 5 합성 3 합성 4 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_092",
+    "segments": [
+      {
+        "start": 5.7,
+        "end": 6.7,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.1,
+        "end": 7.699999999999999,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.5,
+        "end": 8.3,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.5,
+        "end": 6.0,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.3,
+        "end": 5.8,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.3,
+        "end": 2.8,
+        "speaker": 2
+      },
+      {
+        "start": 5.5,
+        "end": 7.3,
+        "speaker": 3
+      },
+      {
+        "start": 2.8,
+        "end": 5.8,
+        "speaker": 1
+      },
+      {
+        "start": 3.2,
+        "end": 6.0,
+        "speaker": 2
+      },
+      {
+        "start": 3.0,
+        "end": 3.7,
+        "speaker": 0
+      },
+      {
+        "start": 3.8,
+        "end": 5.5,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 4.3,
+        "end": 5.8,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.5,
+        "end": 6.0,
+        "speaker": 2,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.1,
+        "end": 8.3,
+        "speaker": 3,
+        "text": "합성 1 합성 2 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_093",
+    "segments": [
+      {
+        "start": 5.4,
+        "end": 6.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.3,
+        "end": 7.4,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.9,
+        "end": 7.7,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.3,
+        "end": 5.3,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.7,
+        "end": 4.8,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.3,
+        "end": 3.0,
+        "speaker": 4
+      },
+      {
+        "start": 3.2,
+        "end": 5.9,
+        "speaker": 1
+      },
+      {
+        "start": 4.0,
+        "end": 4.2,
+        "speaker": 0
+      },
+      {
+        "start": 2.5,
+        "end": 3.4,
+        "speaker": 2
+      },
+      {
+        "start": 5.3,
+        "end": 8.0,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 3.3,
+        "end": 5.3,
+        "speaker": 1,
+        "text": "합성 3 합성 4"
+      },
+      {
+        "start": 4.9,
+        "end": 7.7,
+        "speaker": 2,
+        "text": "합성 2 합성 1 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_094",
+    "segments": [
+      {
+        "start": 1.1,
+        "end": 1.4000000000000001,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.9,
+        "end": 4.199999999999999,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.3,
+        "end": 2.1999999999999997,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.6,
+        "end": 4.6,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.8,
+        "end": 3.2,
+        "speaker": 3
+      },
+      {
+        "start": 0.4,
+        "end": 1.2000000000000002,
+        "speaker": 3
+      },
+      {
+        "start": 3.3,
+        "end": 6.199999999999999,
+        "speaker": 0
+      },
+      {
+        "start": 5.5,
+        "end": 8.2,
+        "speaker": 4
+      },
+      {
+        "start": 3.7,
+        "end": 4.5,
+        "speaker": 2
+      },
+      {
+        "start": 3.4,
+        "end": 3.5,
+        "speaker": 4
+      },
+      {
+        "start": 2.3,
+        "end": 5.3,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.3,
+        "end": 2.1999999999999997,
+        "speaker": 3,
+        "text": "합성 2 합성 0"
+      },
+      {
+        "start": 1.6,
+        "end": 4.6,
+        "speaker": 0,
+        "text": "합성 3 합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_095",
+    "segments": [
+      {
+        "start": 4.8,
+        "end": 6.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.4,
+        "end": 4.4,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.8,
+        "end": 7.4,
+        "speaker": 1
+      },
+      {
+        "start": 0.1,
+        "end": 2.6,
+        "speaker": 1
+      },
+      {
+        "start": 3.0,
+        "end": 3.7,
+        "speaker": 0
+      },
+      {
+        "start": 4.1,
+        "end": 4.3,
+        "speaker": 0
+      },
+      {
+        "start": 1.2,
+        "end": 2.5,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 2.4,
+        "end": 4.4,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.8,
+        "end": 6.4,
+        "speaker": 1,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_096",
+    "segments": [
+      {
+        "start": 3.1,
+        "end": 3.8,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.0,
+        "end": 3.8,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.0,
+        "end": 6.0,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.3,
+        "end": 6.3,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.6,
+        "end": 4.8,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.4,
+        "end": 4.2,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.0,
+        "end": 6.3,
+        "speaker": 2,
+        "text": "합성 1 합성 0 합성 3 합성 4 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_097",
+    "segments": [
+      {
+        "start": 0.6,
+        "end": 2.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.1,
+        "end": 5.8,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.1,
+        "end": 2.2,
+        "speaker": 2
+      },
+      {
+        "start": 4.7,
+        "end": 5.5,
+        "speaker": 0
+      },
+      {
+        "start": 1.7,
+        "end": 2.9,
+        "speaker": 1
+      },
+      {
+        "start": 0.5,
+        "end": 1.2,
+        "speaker": 2
+      },
+      {
+        "start": 3.0,
+        "end": 4.6,
+        "speaker": 4
+      },
+      {
+        "start": 3.7,
+        "end": 4.1000000000000005,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.6,
+        "end": 2.3,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.1,
+        "end": 5.8,
+        "speaker": 0,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_098",
+    "segments": [
+      {
+        "start": 2.9,
+        "end": 3.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.2,
+        "end": 8.0,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.6,
+        "end": 3.5,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.4,
+        "end": 1.7999999999999998,
+        "speaker": 2
+      },
+      {
+        "start": 2.9,
+        "end": 3.3,
+        "speaker": 4
+      },
+      {
+        "start": 4.3,
+        "end": 5.6,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.6,
+        "end": 3.5,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.9,
+        "end": 3.5,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.2,
+        "end": 8.0,
+        "speaker": 1,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_099",
+    "segments": [
+      {
+        "start": 3.9,
+        "end": 6.199999999999999,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.1,
+        "end": 5.699999999999999,
+        "speaker": 1
+      },
+      {
+        "start": 0.5,
+        "end": 3.5,
+        "speaker": 4
+      },
+      {
+        "start": 5.7,
+        "end": 5.9,
+        "speaker": 0
+      },
+      {
+        "start": 5.3,
+        "end": 5.6,
+        "speaker": 4
+      },
+      {
+        "start": 2.1,
+        "end": 4.5,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 3.9,
+        "end": 6.199999999999999,
+        "speaker": 4,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_100",
+    "segments": [
+      {
+        "start": 5.4,
+        "end": 6.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.7,
+        "end": 2.2,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.1,
+        "end": 5.3999999999999995,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.0,
+        "end": 7.9,
+        "speaker": 3
+      },
+      {
+        "start": 4.2,
+        "end": 5.800000000000001,
+        "speaker": 1
+      },
+      {
+        "start": 4.7,
+        "end": 6.2,
+        "speaker": 1
+      },
+      {
+        "start": 2.1,
+        "end": 4.800000000000001,
+        "speaker": 3
+      },
+      {
+        "start": 0.6,
+        "end": 1.0,
+        "speaker": 4
+      },
+      {
+        "start": 0.1,
+        "end": 3.1,
+        "speaker": 2
+      },
+      {
+        "start": 2.3,
+        "end": 3.8,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.7,
+        "end": 2.2,
+        "speaker": 2,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.1,
+        "end": 6.4,
+        "speaker": 1,
+        "text": "합성 2 합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_101",
+    "segments": [],
+    "turns": [
+      {
+        "start": 4.3,
+        "end": 6.8,
+        "speaker": 2
+      },
+      {
+        "start": 2.6,
+        "end": 4.1,
+        "speaker": 0
+      },
+      {
+        "start": 3.1,
+        "end": 3.2,
+        "speaker": 4
+      },
+      {
+        "start": 3.8,
+        "end": 4.0,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": []
+  },
+  {
+    "name": "seeded_102",
+    "segments": [
+      {
+        "start": 2.8,
+        "end": 4.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.7,
+        "end": 1.0,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.9,
+        "end": 4.7,
+        "speaker": 3
+      },
+      {
+        "start": 3.9,
+        "end": 6.8,
+        "speaker": 4
+      },
+      {
+        "start": 2.9,
+        "end": 3.5999999999999996,
+        "speaker": 2
+      },
+      {
+        "start": 4.5,
+        "end": 7.0,
+        "speaker": 1
+      },
+      {
+        "start": 4.7,
+        "end": 7.6,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.7,
+        "end": 1.0,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.8,
+        "end": 4.4,
+        "speaker": 3,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_103",
+    "segments": [
+      {
+        "start": 0.6,
+        "end": 1.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.3,
+        "end": 3.6999999999999997,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.5,
+        "end": 1.6,
+        "speaker": 2
+      },
+      {
+        "start": 3.3,
+        "end": 4.6,
+        "speaker": 3
+      },
+      {
+        "start": 5.2,
+        "end": 6.4,
+        "speaker": 2
+      },
+      {
+        "start": 4.6,
+        "end": 4.699999999999999,
+        "speaker": 1
+      },
+      {
+        "start": 0.3,
+        "end": 0.6,
+        "speaker": 1
+      },
+      {
+        "start": 5.8,
+        "end": 6.1,
+        "speaker": 0
+      },
+      {
+        "start": 1.9,
+        "end": 4.4,
+        "speaker": 2
+      },
+      {
+        "start": 5.3,
+        "end": 6.1,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.6,
+        "end": 1.0,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.3,
+        "end": 3.6999999999999997,
+        "speaker": 2,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_104",
+    "segments": [
+      {
+        "start": 0.0,
+        "end": 2.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.2,
+        "end": 5.9,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.2,
+        "end": 4.7,
+        "speaker": 0
+      },
+      {
+        "start": 0.3,
+        "end": 0.8999999999999999,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.0,
+        "end": 2.5,
+        "speaker": 3,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.2,
+        "end": 5.9,
+        "speaker": 0,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_105",
+    "segments": [
+      {
+        "start": 1.4,
+        "end": 2.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.4,
+        "end": 2.2,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.9,
+        "end": 7.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.9,
+        "end": 5.6,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.6,
+        "end": 6.199999999999999,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.7,
+        "end": 5.8,
+        "text": "합성 5"
+      },
+      {
+        "start": 4.7,
+        "end": 6.1,
+        "text": "합성 6"
+      },
+      {
+        "start": 1.8,
+        "end": 3.0,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.8,
+        "end": 4.3,
+        "speaker": 4
+      },
+      {
+        "start": 0.3,
+        "end": 0.6,
+        "speaker": 4
+      },
+      {
+        "start": 4.4,
+        "end": 4.9,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.4,
+        "end": 3.0,
+        "speaker": 4,
+        "text": "합성 1 합성 0 합성 7"
+      },
+      {
+        "start": 3.9,
+        "end": 7.5,
+        "speaker": 0,
+        "text": "합성 3 합성 4 합성 6 합성 5 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_106",
+    "segments": [
+      {
+        "start": 1.1,
+        "end": 1.9000000000000001,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.1,
+        "end": 3.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.6,
+        "end": 2.8,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.8,
+        "end": 7.6,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.5,
+        "end": 5.5,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.0,
+        "end": 0.9,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.8,
+        "end": 3.2,
+        "speaker": 0
+      },
+      {
+        "start": 2.3,
+        "end": 4.6,
+        "speaker": 2
+      },
+      {
+        "start": 0.7,
+        "end": 2.0,
+        "speaker": 1
+      },
+      {
+        "start": 1.0,
+        "end": 2.4,
+        "speaker": 0
+      },
+      {
+        "start": 2.7,
+        "end": 4.800000000000001,
+        "speaker": 3
+      },
+      {
+        "start": 2.8,
+        "end": 3.9,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.0,
+        "end": 0.9,
+        "speaker": 1,
+        "text": "합성 5"
+      },
+      {
+        "start": 1.1,
+        "end": 1.9000000000000001,
+        "speaker": 0,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.6,
+        "end": 2.8,
+        "speaker": 0,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.1,
+        "end": 3.1,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.5,
+        "end": 5.5,
+        "speaker": 3,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.8,
+        "end": 7.6,
+        "speaker": 3,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_107",
+    "segments": [
+      {
+        "start": 0.2,
+        "end": 1.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.3,
+        "end": 2.3,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.4,
+        "end": 3.9,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.8,
+        "end": 2.7,
+        "speaker": 1
+      },
+      {
+        "start": 0.5,
+        "end": 2.2,
+        "speaker": 3
+      },
+      {
+        "start": 1.5,
+        "end": 2.0,
+        "speaker": 0
+      },
+      {
+        "start": 0.9,
+        "end": 1.8,
+        "speaker": 3
+      },
+      {
+        "start": 2.8,
+        "end": 4.699999999999999,
+        "speaker": 0
+      },
+      {
+        "start": 2.7,
+        "end": 3.4000000000000004,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.2,
+        "end": 1.0,
+        "speaker": 3,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.3,
+        "end": 2.3,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.4,
+        "end": 3.9,
+        "speaker": 0,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_108",
+    "segments": [],
+    "turns": [
+      {
+        "start": 0.0,
+        "end": 0.8,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": []
+  },
+  {
+    "name": "seeded_109",
+    "segments": [
+      {
+        "start": 3.6,
+        "end": 6.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.6,
+        "end": 5.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.2,
+        "end": 5.1,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.6,
+        "end": 8.0,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.5,
+        "end": 4.9,
+        "text": "합성 4"
+      },
+      {
+        "start": 2.8,
+        "end": 4.4,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.2,
+        "end": 5.800000000000001,
+        "text": "합성 6"
+      },
+      {
+        "start": 0.4,
+        "end": 1.1,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.1,
+        "end": 7.1,
+        "speaker": 4
+      },
+      {
+        "start": 4.4,
+        "end": 7.300000000000001,
+        "speaker": 1
+      },
+      {
+        "start": 1.2,
+        "end": 2.7,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.4,
+        "end": 1.1,
+        "speaker": null,
+        "text": "합성 7"
+      },
+      {
+        "start": 2.2,
+        "end": 5.1,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.8,
+        "end": 4.4,
+        "speaker": 4,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.2,
+        "end": 5.800000000000001,
+        "speaker": 4,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.6,
+        "end": 6.4,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.6,
+        "end": 5.1,
+        "speaker": 4,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.5,
+        "end": 4.9,
+        "speaker": 1,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.6,
+        "end": 8.0,
+        "speaker": 1,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_110",
+    "segments": [
+      {
+        "start": 5.3,
+        "end": 6.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.4,
+        "end": 5.5,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.6,
+        "end": 6.0,
+        "speaker": 2
+      },
+      {
+        "start": 4.8,
+        "end": 5.6,
+        "speaker": 1
+      },
+      {
+        "start": 3.4,
+        "end": 4.2,
+        "speaker": 1
+      },
+      {
+        "start": 0.7,
+        "end": 1.2999999999999998,
+        "speaker": 3
+      },
+      {
+        "start": 1.9,
+        "end": 4.8,
+        "speaker": 1
+      },
+      {
+        "start": 1.6,
+        "end": 2.0,
+        "speaker": 3
+      },
+      {
+        "start": 4.5,
+        "end": 5.0,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 3.4,
+        "end": 5.5,
+        "speaker": 1,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.3,
+        "end": 6.0,
+        "speaker": 2,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_111",
+    "segments": [
+      {
+        "start": 3.5,
+        "end": 5.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.7,
+        "end": 1.2,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.4,
+        "end": 3.4,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.1,
+        "end": 3.2,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.9,
+        "end": 7.300000000000001,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.8,
+        "end": 7.4,
+        "text": "합성 5"
+      },
+      {
+        "start": 2.5,
+        "end": 3.9,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.4,
+        "end": 5.6,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.2,
+        "end": 8.2,
+        "speaker": 4
+      },
+      {
+        "start": 4.7,
+        "end": 6.5,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.7,
+        "end": 1.2,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.1,
+        "end": 3.2,
+        "speaker": null,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.5,
+        "end": 3.9,
+        "speaker": null,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.4,
+        "end": 3.4,
+        "speaker": null,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.4,
+        "end": 5.6,
+        "speaker": 4,
+        "text": "합성 7"
+      },
+      {
+        "start": 3.5,
+        "end": 5.4,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.8,
+        "end": 7.4,
+        "speaker": 4,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.9,
+        "end": 7.300000000000001,
+        "speaker": 4,
+        "text": "합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_112",
+    "segments": [
+      {
+        "start": 0.8,
+        "end": 3.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.6,
+        "end": 5.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.2,
+        "end": 4.6000000000000005,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.0,
+        "end": 3.1,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.9,
+        "end": 5.2,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.4,
+        "end": 8.100000000000001,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.4,
+        "end": 3.9,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.5,
+        "end": 6.2,
+        "speaker": 3
+      },
+      {
+        "start": 2.9,
+        "end": 3.1999999999999997,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.8,
+        "end": 3.3,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.0,
+        "end": 3.1,
+        "speaker": 2,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.4,
+        "end": 3.9,
+        "speaker": 2,
+        "text": "합성 6"
+      },
+      {
+        "start": 4.2,
+        "end": 4.6000000000000005,
+        "speaker": 3,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.6,
+        "end": 5.5,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.9,
+        "end": 5.2,
+        "speaker": 3,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.4,
+        "end": 8.100000000000001,
+        "speaker": 3,
+        "text": "합성 5"
+      }
+    ]
+  },
+  {
+    "name": "seeded_113",
+    "segments": [
+      {
+        "start": 5.5,
+        "end": 8.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.8,
+        "end": 6.8,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.2,
+        "end": 4.800000000000001,
+        "speaker": 0
+      },
+      {
+        "start": 0.4,
+        "end": 2.3,
+        "speaker": 2
+      },
+      {
+        "start": 5.8,
+        "end": 7.199999999999999,
+        "speaker": 4
+      },
+      {
+        "start": 0.0,
+        "end": 1.6,
+        "speaker": 2
+      },
+      {
+        "start": 3.6,
+        "end": 4.1,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 3.8,
+        "end": 6.8,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.5,
+        "end": 8.0,
+        "speaker": 4,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_114",
+    "segments": [
+      {
+        "start": 4.7,
+        "end": 6.800000000000001,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.1,
+        "end": 0.6,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.8,
+        "end": 7.3,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.3,
+        "end": 2.9,
+        "speaker": 0
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 0.6,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.7,
+        "end": 6.800000000000001,
+        "speaker": 0,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.8,
+        "end": 7.3,
+        "speaker": 0,
+        "text": "합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_115",
+    "segments": [
+      {
+        "start": 3.8,
+        "end": 6.0,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.6,
+        "end": 6.8999999999999995,
+        "text": "합성 1"
+      },
+      {
+        "start": 0.0,
+        "end": 1.2,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.1,
+        "end": 7.8999999999999995,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.9,
+        "end": 6.6000000000000005,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.9,
+        "end": 7.9,
+        "text": "합성 5"
+      },
+      {
+        "start": 2.0,
+        "end": 2.3,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.6,
+        "end": 6.5,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.2,
+        "end": 3.0999999999999996,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.0,
+        "end": 1.2,
+        "speaker": null,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.0,
+        "end": 2.3,
+        "speaker": 2,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.6,
+        "end": 6.5,
+        "speaker": 2,
+        "text": "합성 7"
+      },
+      {
+        "start": 3.8,
+        "end": 6.0,
+        "speaker": 2,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.9,
+        "end": 7.9,
+        "speaker": 2,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.1,
+        "end": 7.8999999999999995,
+        "speaker": 2,
+        "text": "합성 3"
+      },
+      {
+        "start": 5.6,
+        "end": 6.8999999999999995,
+        "speaker": 2,
+        "text": "합성 1"
+      },
+      {
+        "start": 5.9,
+        "end": 6.6000000000000005,
+        "speaker": 2,
+        "text": "합성 4"
+      }
+    ]
+  },
+  {
+    "name": "seeded_116",
+    "segments": [
+      {
+        "start": 3.5,
+        "end": 6.0,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.5,
+        "end": 6.7,
+        "speaker": 2
+      },
+      {
+        "start": 0.4,
+        "end": 1.2000000000000002,
+        "speaker": 3
+      },
+      {
+        "start": 4.0,
+        "end": 5.2,
+        "speaker": 1
+      },
+      {
+        "start": 1.0,
+        "end": 2.8,
+        "speaker": 3
+      },
+      {
+        "start": 0.8,
+        "end": 2.3,
+        "speaker": 3
+      },
+      {
+        "start": 0.6,
+        "end": 2.1,
+        "speaker": 4
+      },
+      {
+        "start": 0.8,
+        "end": 3.7,
+        "speaker": 3
+      },
+      {
+        "start": 1.1,
+        "end": 3.1,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 3.5,
+        "end": 6.0,
+        "speaker": 1,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_117",
+    "segments": [
+      {
+        "start": 3.5,
+        "end": 6.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.3,
+        "end": 5.5,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.6,
+        "end": 5.4,
+        "speaker": 0
+      },
+      {
+        "start": 2.7,
+        "end": 5.2,
+        "speaker": 3
+      },
+      {
+        "start": 4.8,
+        "end": 7.0,
+        "speaker": 1
+      },
+      {
+        "start": 4.0,
+        "end": 6.9,
+        "speaker": 2
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 3.5,
+        "end": 6.1,
+        "speaker": 2,
+        "text": "합성 0 합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_118",
+    "segments": [
+      {
+        "start": 3.8,
+        "end": 5.8,
+        "text": "합성 0"
+      },
+      {
+        "start": 1.0,
+        "end": 2.0,
+        "text": "합성 1"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.0,
+        "end": 3.2,
+        "speaker": 0
+      },
+      {
+        "start": 5.2,
+        "end": 7.4,
+        "speaker": 1
+      },
+      {
+        "start": 0.1,
+        "end": 2.7,
+        "speaker": 1
+      },
+      {
+        "start": 2.0,
+        "end": 2.4,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.0,
+        "end": 2.0,
+        "speaker": 1,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.8,
+        "end": 5.8,
+        "speaker": 1,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_119",
+    "segments": [
+      {
+        "start": 3.6,
+        "end": 6.4,
+        "text": "합성 0"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.2,
+        "end": 2.4,
+        "speaker": 4
+      },
+      {
+        "start": 3.0,
+        "end": 3.1,
+        "speaker": 2
+      },
+      {
+        "start": 3.4,
+        "end": 5.699999999999999,
+        "speaker": 1
+      },
+      {
+        "start": 0.9,
+        "end": 2.1,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 3.6,
+        "end": 6.4,
+        "speaker": 1,
+        "text": "합성 0"
+      }
+    ]
+  },
+  {
+    "name": "seeded_120",
+    "segments": [
+      {
+        "start": 3.9,
+        "end": 4.1,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.4,
+        "end": 5.2,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.3,
+        "end": 4.4,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.9,
+        "end": 5.0,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.4,
+        "end": 5.9,
+        "text": "합성 4"
+      },
+      {
+        "start": 1.4,
+        "end": 2.5,
+        "text": "합성 5"
+      },
+      {
+        "start": 2.9,
+        "end": 3.9,
+        "text": "합성 6"
+      },
+      {
+        "start": 5.3,
+        "end": 6.0,
+        "text": "합성 7"
+      }
+    ],
+    "turns": [
+      {
+        "start": 1.8,
+        "end": 2.2,
+        "speaker": 0
+      },
+      {
+        "start": 2.4,
+        "end": 4.699999999999999,
+        "speaker": 4
+      },
+      {
+        "start": 4.4,
+        "end": 5.800000000000001,
+        "speaker": 0
+      },
+      {
+        "start": 2.7,
+        "end": 2.9000000000000004,
+        "speaker": 0
+      },
+      {
+        "start": 2.7,
+        "end": 3.3000000000000003,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.4,
+        "end": 2.5,
+        "speaker": 0,
+        "text": "합성 5"
+      },
+      {
+        "start": 2.3,
+        "end": 4.4,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 2.9,
+        "end": 5.0,
+        "speaker": 4,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.9,
+        "end": 3.9,
+        "speaker": 4,
+        "text": "합성 6"
+      },
+      {
+        "start": 3.9,
+        "end": 4.1,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.4,
+        "end": 5.2,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.4,
+        "end": 5.9,
+        "speaker": 0,
+        "text": "합성 4"
+      },
+      {
+        "start": 5.3,
+        "end": 6.0,
+        "speaker": 0,
+        "text": "합성 7"
+      }
+    ]
+  },
+  {
+    "name": "seeded_121",
+    "segments": [
+      {
+        "start": 1.7,
+        "end": 1.9,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.7,
+        "end": 2.8000000000000003,
+        "text": "합성 1"
+      },
+      {
+        "start": 1.3,
+        "end": 2.9000000000000004,
+        "text": "합성 2"
+      },
+      {
+        "start": 0.1,
+        "end": 0.1,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.1,
+        "end": 4.1,
+        "speaker": 2
+      },
+      {
+        "start": 1.1,
+        "end": 1.4000000000000001,
+        "speaker": 2
+      },
+      {
+        "start": 2.0,
+        "end": 2.7,
+        "speaker": 4
+      },
+      {
+        "start": 2.0,
+        "end": 4.2,
+        "speaker": 4
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.1,
+        "end": 0.1,
+        "speaker": null,
+        "text": "합성 3"
+      },
+      {
+        "start": 1.3,
+        "end": 2.9000000000000004,
+        "speaker": 4,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.7,
+        "end": 1.9,
+        "speaker": 4,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.7,
+        "end": 2.8000000000000003,
+        "speaker": 4,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_122",
+    "segments": [
+      {
+        "start": 1.1,
+        "end": 3.4,
+        "text": "합성 0"
+      },
+      {
+        "start": 2.2,
+        "end": 4.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.0,
+        "end": 5.1,
+        "text": "합성 2"
+      }
+    ],
+    "turns": [
+      {
+        "start": 5.3,
+        "end": 7.8,
+        "speaker": 1
+      },
+      {
+        "start": 3.8,
+        "end": 6.8,
+        "speaker": 1
+      },
+      {
+        "start": 1.3,
+        "end": 2.3,
+        "speaker": 1
+      },
+      {
+        "start": 3.3,
+        "end": 5.199999999999999,
+        "speaker": 3
+      },
+      {
+        "start": 2.2,
+        "end": 3.8000000000000003,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 1.1,
+        "end": 5.1,
+        "speaker": 1,
+        "text": "합성 0 합성 1 합성 2"
+      }
+    ]
+  },
+  {
+    "name": "seeded_123",
+    "segments": [
+      {
+        "start": 2.4,
+        "end": 3.5999999999999996,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.7,
+        "end": 6.4,
+        "text": "합성 1"
+      },
+      {
+        "start": 3.1,
+        "end": 3.3000000000000003,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.1,
+        "end": 7.1,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 4.5,
+        "end": 5.7,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 2.4,
+        "end": 3.5999999999999996,
+        "speaker": null,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.1,
+        "end": 3.3000000000000003,
+        "speaker": null,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.1,
+        "end": 7.1,
+        "speaker": 3,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.7,
+        "end": 6.4,
+        "speaker": 3,
+        "text": "합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_124",
+    "segments": [
+      {
+        "start": 4.0,
+        "end": 4.7,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.5,
+        "end": 5.1,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.1,
+        "end": 4.3,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.7,
+        "end": 7.300000000000001,
+        "text": "합성 3"
+      }
+    ],
+    "turns": [
+      {
+        "start": 2.1,
+        "end": 4.2,
+        "speaker": 4
+      },
+      {
+        "start": 2.3,
+        "end": 5.199999999999999,
+        "speaker": 0
+      },
+      {
+        "start": 4.3,
+        "end": 6.699999999999999,
+        "speaker": 3
+      },
+      {
+        "start": 5.9,
+        "end": 6.2,
+        "speaker": 2
+      },
+      {
+        "start": 5.8,
+        "end": 7.199999999999999,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 4.0,
+        "end": 4.7,
+        "speaker": 0,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.1,
+        "end": 4.3,
+        "speaker": 0,
+        "text": "합성 2"
+      },
+      {
+        "start": 4.5,
+        "end": 5.1,
+        "speaker": 0,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.7,
+        "end": 7.300000000000001,
+        "speaker": 3,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_125",
+    "segments": [
+      {
+        "start": 1.1,
+        "end": 1.3,
+        "text": "합성 0"
+      },
+      {
+        "start": 5.2,
+        "end": 5.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.3,
+        "end": 4.5,
+        "text": "합성 2"
+      },
+      {
+        "start": 1.0,
+        "end": 3.9,
+        "text": "합성 3"
+      },
+      {
+        "start": 2.9,
+        "end": 3.7,
+        "text": "합성 4"
+      },
+      {
+        "start": 0.7,
+        "end": 0.8999999999999999,
+        "text": "합성 5"
+      },
+      {
+        "start": 3.8,
+        "end": 4.9,
+        "text": "합성 6"
+      }
+    ],
+    "turns": [],
+    "merge_adjacent": true,
+    "expected": [
+      {
+        "start": 0.7,
+        "end": 5.5,
+        "speaker": null,
+        "text": "합성 5 합성 3 합성 0 합성 2 합성 4 합성 6 합성 1"
+      }
+    ]
+  },
+  {
+    "name": "seeded_126",
+    "segments": [
+      {
+        "start": 3.8,
+        "end": 4.8,
+        "text": "합성 0"
+      },
+      {
+        "start": 0.8,
+        "end": 0.9,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.5,
+        "end": 5.4,
+        "text": "합성 2"
+      },
+      {
+        "start": 5.2,
+        "end": 7.2,
+        "text": "합성 3"
+      },
+      {
+        "start": 4.3,
+        "end": 5.1,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.4,
+        "end": 5.6000000000000005,
+        "text": "합성 5"
+      }
+    ],
+    "turns": [
+      {
+        "start": 3.5,
+        "end": 5.3,
+        "speaker": 4
+      },
+      {
+        "start": 4.4,
+        "end": 4.6000000000000005,
+        "speaker": 3
+      },
+      {
+        "start": 1.5,
+        "end": 2.5,
+        "speaker": 1
+      },
+      {
+        "start": 2.3,
+        "end": 4.9,
+        "speaker": 0
+      },
+      {
+        "start": 3.9,
+        "end": 4.3,
+        "speaker": 1
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 0.8,
+        "end": 0.9,
+        "speaker": null,
+        "text": "합성 1"
+      },
+      {
+        "start": 2.5,
+        "end": 5.4,
+        "speaker": 0,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.8,
+        "end": 4.8,
+        "speaker": 0,
+        "text": "합성 0"
+      },
+      {
+        "start": 4.3,
+        "end": 5.1,
+        "speaker": 4,
+        "text": "합성 4"
+      },
+      {
+        "start": 4.4,
+        "end": 5.6000000000000005,
+        "speaker": 4,
+        "text": "합성 5"
+      },
+      {
+        "start": 5.2,
+        "end": 7.2,
+        "speaker": 4,
+        "text": "합성 3"
+      }
+    ]
+  },
+  {
+    "name": "seeded_127",
+    "segments": [
+      {
+        "start": 1.5,
+        "end": 4.5,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.6,
+        "end": 6.5,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.0,
+        "end": 6.7,
+        "text": "합성 2"
+      },
+      {
+        "start": 3.5,
+        "end": 6.5,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.5,
+        "end": 6.0,
+        "text": "합성 4"
+      }
+    ],
+    "turns": [
+      {
+        "start": 0.5,
+        "end": 0.7,
+        "speaker": 3
+      },
+      {
+        "start": 4.7,
+        "end": 5.800000000000001,
+        "speaker": 0
+      },
+      {
+        "start": 4.3,
+        "end": 6.9,
+        "speaker": 3
+      }
+    ],
+    "merge_adjacent": false,
+    "expected": [
+      {
+        "start": 1.5,
+        "end": 4.5,
+        "speaker": 3,
+        "text": "합성 0"
+      },
+      {
+        "start": 3.5,
+        "end": 6.5,
+        "speaker": 3,
+        "text": "합성 3"
+      },
+      {
+        "start": 3.5,
+        "end": 6.0,
+        "speaker": 3,
+        "text": "합성 4"
+      },
+      {
+        "start": 3.6,
+        "end": 6.5,
+        "speaker": 3,
+        "text": "합성 1"
+      },
+      {
+        "start": 4.0,
+        "end": 6.7,
+        "speaker": 3,
+        "text": "합성 2"
+      }
+    ]
+  }
+]

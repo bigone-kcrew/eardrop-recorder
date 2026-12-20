@@ -1,0 +1,16 @@
+target/
+.private/
+input/
+received/
+__pycache__/
+*.pyc
+*.zip
+*.exe
+*.wav
+*.m4a
+!pc/rust-core/tests/fixtures/synthetic-sine-aac.m4a
+before-rust.bin
+config.json
+pair-*.json
+.DS_Store
+Thumbs.db

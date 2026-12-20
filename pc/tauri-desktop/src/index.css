@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--muted);
+  --color-accent-foreground: var(--foreground);
+  --color-input: var(--border);
+  --color-border: var(--border);
+  --color-ring: var(--muted-foreground);
+  --color-destructive: #b91c1c;
+  --radius-lg: .75rem;
+}
+:root {
+  --background: #fafafa; --foreground: #18181b; --card: #fff;
+  --primary: #18181b; --primary-foreground: #fafafa;
+  --muted: #f4f4f5; --muted-foreground: #64646c; --border: #e4e4e7;
+}
+@layer base { *,::before,::after { border-color: var(--border); } }
+body {
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  background: var(--background); color: var(--foreground); word-break: keep-all;
+}
+select, input[type="text"] { min-width: 0; border: 1px solid var(--border); border-radius: .5rem; padding: .45rem .55rem; background: var(--card); }
+:focus-visible { outline: 2px solid var(--muted-foreground); outline-offset: 2px; }
+
+.help-wrap { position: relative; display: inline-flex; vertical-align: middle; }
+.help-dot { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border: 1px solid var(--border); border-radius: 50%; color: var(--muted-foreground); font-size: .75rem; cursor: help; }
+.help-tip { display: none; position: absolute; z-index: 20; top: calc(100% + .35rem); left: 0; width: min(15rem, 70vw); border-radius: .5rem; background: #18253b; color: white; padding: .65rem .8rem; font-size: .8rem; font-weight: 400; }
+.help-tip-open { display: block; }
+
+[data-slot="tabs-list"][data-variant="default"] > [data-slot="tabs-trigger"][data-state="active"] {
+  background-color: #234b78;
+  border-color: #234b78;
+  color: #fff;
+}
+
+html { scrollbar-gutter: stable; }
+@supports not (scrollbar-gutter: stable) {
+  html { overflow-y: scroll; }
+}
+[data-slot="tabs-content"], [data-slot="card"], [data-slot="card-content"] { min-width: 0; }
+[data-slot="tabs-list"] { max-width: 100%; }
+.recordings-table { min-width: 38rem; }
+.recordings-table td:first-child { overflow-wrap: anywhere; }
+
+.app-shell[data-slot="tabs"] {
+  display: grid;
+  grid-template-columns: 12.75rem minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.app-sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  gap: 1.5rem;
+  min-height: 100dvh;
+  padding: 1.25rem .85rem;
+  background: #eff3f7;
+  border-right: 1px solid #dce4ed;
+}
+.app-brand { display: flex; align-items: center; gap: .55rem; padding: 0 .3rem; font-weight: 750; }
+.app-brand img { width: 1.9rem; height: 1.9rem; }
+.app-nav[data-slot="tabs-list"] {
+  display: grid; width: 100%; height: auto;
+  justify-content: stretch; gap: .3rem; padding: 0; background: transparent;
+}
+.app-nav [data-slot="tabs-trigger"] {
+  justify-content: flex-start; min-height: 2.6rem; padding-inline: .75rem;
+}
+.app-links { display: flex; flex-wrap: wrap; margin-top: auto; }
+.app-links button { color: #49576a; }
+.app-main { min-width: 0; background: #f8fafc; }
+.app-topbar {
+  position: sticky; top: 0; z-index: 25;
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  min-height: 3.4rem; padding: .5rem clamp(.85rem, 3vw, 2.5rem);
+  background: #fff; border-bottom: 1px solid #dce4ed; color: #49576a; font-size: .85rem;
+}
+.usb-indicator {
+  display: inline-flex; align-items: center; gap: .5rem;
+  min-height: 2rem; flex: none; padding: .25rem .75rem;
+  cursor: pointer; border: 1px solid #dce4ed; border-radius: 20rem;
+  background: #f8fafc; color: #475569; font-weight: 600;
+}
+.usb-indicator:hover { border-color: #718096; }
+.usb-light { width: .58rem; height: .58rem; flex: none; border-radius: 50%; background: #64748b; }
+.usb-indicator[data-connected="true"] { background: #ecfdf5; color: #065f46; border-color: #a7f3d0; }
+.usb-indicator[data-connected="true"] .usb-light { background: #15803d; box-shadow: 0 0 0 3px #bbf7d0; }
+.app-workspace { max-width: 78rem; margin: auto; padding: 1.5rem clamp(.85rem, 3vw, 2.5rem); }
+.app-workspace > [role="status"]:empty { display: none; }
+.page-heading { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; justify-content: space-between; }
+.page-heading h1 { font-size: 1.65rem; line-height: 1.25; font-weight: 750; letter-spacing: -.035em; }
+.page-heading p { margin-top: .45rem; color: #475569; font-size: .875rem; }
+.subnav[data-slot="tabs-list"] { height: auto; flex-wrap: wrap; justify-content: flex-start; }
+.library-card .recordings-table th { padding: .45rem .75rem .65rem 0; white-space: nowrap; }
+.library-card .recordings-table td { vertical-align: middle; }
+.library-card .recordings-table td:nth-child(2), .library-card .recordings-table td:nth-child(3) { white-space: nowrap; }
+.library-card .recordings-table td:last-child > * { margin: .2rem .3rem .2rem 0; }
+.library-card .recordings-table td:first-child { min-width: 8rem; }
+@media (max-width: 820px) {
+  .app-shell[data-slot="tabs"] { grid-template-columns: minmax(0, 1fr); }
+  .app-sidebar { position: static; min-height: 0; gap: .65rem; padding: .65rem .85rem; border-right: 0; border-bottom: 1px solid #dce4ed; }
+  .app-nav[data-slot="tabs-list"] { display: flex; flex-wrap: wrap; }
+  .app-nav [data-slot="tabs-trigger"] { justify-content: center; min-height: 2.25rem; }
+  .app-links { margin: 0; }
+}
+.recording-menu {
+  z-index: 30; min-width: 9rem; padding: .3rem;
+  border: 1px solid var(--border); border-radius: .6rem;
+  background: var(--card); box-shadow: 0 .3rem 1rem #0f172a14; font-size: .85rem;
+}
+.recording-menu [role="menuitem"] { padding: .45rem .6rem; border-radius: .3rem; cursor: pointer; }
+.recording-menu [data-highlighted] { background: #e0ebf7; outline: none; }
+.row-actions button[aria-label="녹음 관리"] { font-size: 1.1rem; letter-spacing: .05em; }

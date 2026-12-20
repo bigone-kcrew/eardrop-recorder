@@ -1,0 +1,20 @@
+name: Rust model management Windows CPU experiment
+on:
+  push:
+    branches: ['rust-model-windows-ci-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  model-tests:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Synthetic lock, hardlink and resume tests
+        run: cargo test --locked --manifest-path pc/rust-model/Cargo.toml
+      - name: Download official Whisper to temporary directory and verify SHA-256
+        run: cargo test --locked --manifest-path pc/rust-model/Cargo.toml official_whisper_download -- --ignored

@@ -1,0 +1,7 @@
+use eardrop_firmware_core::{wav_header,wav_writer::{self,Writer,Error}};
+#[derive(Default)] struct Mem{data:Vec<u8>,pos:usize,op:usize,fail:usize}
+impl Mem {fn op(&mut self)->Result<(),()>{self.op+=1;if self.op==self.fail{Err(())}else{Ok(())}}}
+impl wav_writer::File for Mem {type Error=();fn write_all(&mut self,b:&[u8])->Result<(),()>{self.op()?;let end=self.pos+b.len();self.data.resize(self.data.len().max(end),0);self.data[self.pos..end].copy_from_slice(b);self.pos=end;Ok(())}fn seek(&mut self,n:u64)->Result<(),()>{self.op()?;self.pos=n as usize;Ok(())}fn sync(&mut self)->Result<(),()>{self.op()}}
+#[test] fn final_header_and_pcm_match_golden(){let mut w=Writer::new(Mem::default(),16000).ok().unwrap();w.write(&[1,2,3,4]).unwrap();w.checkpoint().unwrap();w.write(&[5,6]).unwrap();assert_eq!(w.finish(),Ok(6));let mut expected=wav_header(16000,6).to_vec();expected.extend(1..=6);assert_eq!(w.into_inner().data,expected)}
+#[test] fn failures_do_not_claim_success_and_keep_file(){for fail in 3..=8 {let mut w=Writer::new(Mem{fail,..Default::default()},16000).ok().unwrap();let result=w.write(&[1,2,3,4]).and_then(|()|w.finish().map(|_|()));assert_eq!(result,Err(Error::Io(())),"{fail}");assert_eq!(w.finish(),Err(Error::Failed));assert!(w.into_inner().data.len()>=44)}}
+#[test] fn rejects_bad_rate_and_partial_samples(){assert!(matches!(Writer::new(Mem::default(),0),Err(Error::InvalidRate)));let mut w=Writer::new(Mem::default(),16000).ok().unwrap();assert_eq!(w.write(&[1]),Err(Error::Unaligned));assert_eq!(w.finish(),Ok(0))}
