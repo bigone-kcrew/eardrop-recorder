@@ -1,4 +1,9 @@
 {
   "kit": "1.0.0",
-  "build_metadata": "GitHub Releases의 components.json을 참조하세요."
+  "esp32s3_firmware": {
+    "version": "0.0.1",
+    "source_commit": "a5f23b8f554b2ba10ec7ed6c84956d6d7a1baae0",
+    "run": "https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/50623961276",
+    "image_sha256": "65ace028d6247d56dffce00221de095fa8773d914343a93fa8cb0977e4beb399"
+  }
 }
