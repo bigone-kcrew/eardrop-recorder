@@ -152,7 +152,7 @@ pub async fn copy_device_recording(
 
 #[tauri::command]
 pub async fn manage_device_recording(
-    app: tauri::AppHandle, connection: Value, item: Value, title: Option<String>,
+    app: tauri::AppHandle, connection: Value, item: Value, title: Option<String>, usb_only: Option<bool>,
 ) -> Result<(), String> {
     check_usb(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -177,7 +177,14 @@ pub async fn manage_device_recording(
             if !matches_copy && !received && !imported {
                 return Err("같은 녹음의 PC 복사본을 확인하지 못했습니다. 먼저 WAV를 복사하세요.".into());
             }
-            json!({"action":"delete","path":item.path,"recording_id":item.id})
+            if usb_only == Some(true) {
+                if !matches!(&connection, Connection::Usb { .. }) || (!matches_copy && !imported) {
+                    return Err("PC에 검증한 USB 복사본이 필요합니다.".into());
+                }
+                json!({"action":"complete_usb_copy","path":item.path,"recording_id":item.id,"total":item.bytes})
+            } else {
+                json!({"action":"delete","path":item.path,"recording_id":item.id})
+            }
         };
         let wifi = matches!(connection, Connection::Wifi).then(Wifi::open).transpose()?;
         request(&connection, wifi.as_ref(), command)?;

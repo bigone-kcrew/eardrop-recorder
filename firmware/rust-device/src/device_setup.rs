@@ -8,7 +8,7 @@ use std::{fs::{self, OpenOptions}, io::{self, Write}, path::Path};
 const PREFIX: &[u8] = b"EAR1 ";
 const LIMIT: usize = 8192;
 
-pub enum ResultAction { None, ClockSet, Restart, Format(u32), StorageUsed, Approval }
+pub enum ResultAction { None, ClockSet, Restart, Format(u32), StorageUsed, CopiesCompleted, Approval }
 
 #[derive(Default)]
 pub struct Setup {
@@ -37,6 +37,7 @@ enum StorageRequest {
     Read { path: String, recording_id: String, total: u64, offset: u64 },
     Rename { path: String, recording_id: String, title: String },
     Delete { path: String, recording_id: String },
+    CompleteUsbCopy { path: String, recording_id: String, total: u64 },
     Format,
 }
 
@@ -69,7 +70,7 @@ impl Setup {
         None
     }
 
-    pub fn poll_idle(&mut self, usb: &mut UsbSerialDriver<'_>, root: &Path, gate: &crate::queue::SdGate) -> ResultAction {
+    pub fn poll_idle(&mut self, usb: &mut UsbSerialDriver<'_>, root: &Path, gate: &crate::queue::SdGate, usb_only: bool) -> ResultAction {
         let Some(request) = self.read_request(usb) else { return ResultAction::None; };
         if request.time.is_some() || request.settings.is_some() { return ResultAction::None; }
         if request.open && request.storage.is_none() {
@@ -78,12 +79,12 @@ impl Setup {
         }
         if let Some(storage) = request.storage.filter(|_| !request.open) {
             let _sd = gate.recording();
-            return handle_storage(usb, root, request.id, storage);
+            return handle_storage(usb, root, request.id, storage, usb_only);
         }
         ResultAction::None
     }
 
-    pub fn poll(&mut self, usb: &mut UsbSerialDriver<'_>, bus: &mut I2cDriver<'_>, root: &Path) -> ResultAction {
+    pub fn poll(&mut self, usb: &mut UsbSerialDriver<'_>, bus: &mut I2cDriver<'_>, root: &Path, usb_only: bool) -> ResultAction {
         let Some(request) = self.read_request(usb) else { return ResultAction::None; };
         if request.open && (request.time.is_some() || request.settings.is_some()) {
             return ResultAction::None;
@@ -92,7 +93,7 @@ impl Setup {
             if request.open || request.time.is_some() || request.settings.is_some() {
                 return ResultAction::None;
             }
-            return handle_storage(usb, root, request.id, storage);
+            return handle_storage(usb, root, request.id, storage, usb_only);
         }
         let result = apply(request.time, request.settings.as_ref(), bus, root);
         let restart = result.is_ok() && request.settings.is_some();
@@ -113,15 +114,20 @@ impl Setup {
     }
 }
 
-fn handle_storage(usb: &mut UsbSerialDriver<'_>, root: &Path, id: u32, storage: StorageRequest) -> ResultAction {
+fn handle_storage(usb: &mut UsbSerialDriver<'_>, root: &Path, id: u32, storage: StorageRequest, usb_only: bool) -> ResultAction {
+    let completed = matches!(&storage, StorageRequest::CompleteUsbCopy { .. });
     let result = match storage {
-        StorageRequest::List { after } => crate::sd_catalog::list(root, &after),
+        StorageRequest::List { after } => crate::sd_catalog::list(root, &after).map(|mut page| { page["usb_only"] = json!(usb_only); page }),
         StorageRequest::Read { path, recording_id, total, offset } =>
             crate::sd_catalog::chunk(root, &path, &recording_id, total, offset),
         StorageRequest::Rename { path, recording_id, title } =>
             crate::sd_catalog::rename(root, &path, &recording_id, &title),
         StorageRequest::Delete { path, recording_id } =>
             crate::sd_catalog::delete(root, &path, &recording_id),
+        StorageRequest::CompleteUsbCopy { path, recording_id, total } => {
+            if !usb_only { Err(io::ErrorKind::PermissionDenied.into()) }
+            else { crate::sd_catalog::complete_usb_copy(root, &path, &recording_id, total) }
+        }
         StorageRequest::Format => return ResultAction::Format(id),
     };
     let response = match result {
@@ -129,7 +135,7 @@ fn handle_storage(usb: &mut UsbSerialDriver<'_>, root: &Path, id: u32, storage: 
         Err(_) => json!({"id":id,"ok":false,"error":"SD 파일 작업을 처리하지 못했습니다."}),
     };
     write_reply(usb, &response);
-    ResultAction::StorageUsed
+    if completed && response["ok"] == true { ResultAction::CopiesCompleted } else { ResultAction::StorageUsed }
 }
 
 pub fn write_reply(usb: &mut UsbSerialDriver<'_>, response: &Value) -> bool {
@@ -165,7 +171,7 @@ fn merge_settings(root: &Path, patch: &Value) -> Result<Vec<u8>, &'static str> {
     };
     let mut merged = old.as_object().ok_or("기존 설정 파일 형식을 확인하세요.")?.clone();
     for (key, value) in patch {
-        if !matches!(key.as_str(), "wifi" | "personal" | "meeting" | "dual_server_buttons" | "device_id" | "mic_gain_db" | "sample_rate" | "agc" | "play_volume") {
+        if !matches!(key.as_str(), "wifi" | "personal" | "meeting" | "dual_server_buttons" | "usb_only" | "device_id" | "mic_gain_db" | "sample_rate" | "agc" | "play_volume") {
             return Err("지원하지 않는 설정 항목입니다.");
         }
         if matches!(key.as_str(), "personal" | "meeting") {

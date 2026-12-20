@@ -210,7 +210,7 @@ impl Uploader {
             let next = self.sd.upload(|| {
                 let (next, count) = queue::next_and_count(root, &cursor, &self.sd.busy)?;
                 self.status.lock().unwrap().pending = Some(count);
-                Ok(next)
+                Ok(if cfg.usb_only { None } else { next })
             });
             match next {
                 Ok(Some(base)) => {
@@ -567,13 +567,17 @@ pub fn run(p: Peripherals) -> Result<()> {
                 if Instant::now() < *until {
                     if let (Some(manager), Ok(driver)) = (manager.as_mut(), usb.as_mut()) {
                         let _sd = uploader.sd.recording();
-                        match manager.poll(driver, &mut bus, sd_root) {
+                        match manager.poll(driver, &mut bus, sd_root, cfg.usb_only) {
                             crate::device_setup::ResultAction::Restart => {
                                 FreeRtos::delay_ms(350);
                                 unsafe { sys::esp_restart() };
                             }
                             crate::device_setup::ResultAction::ClockSet => {
                                 *until = Instant::now();
+                            }
+                            crate::device_setup::ResultAction::CopiesCompleted => {
+                                uploader.changed.store(true, Ordering::Release);
+                                *until = Instant::now() + Duration::from_secs(60);
                             }
                             crate::device_setup::ResultAction::StorageUsed => {
                                 *until = Instant::now() + Duration::from_secs(60);
@@ -644,7 +648,8 @@ pub fn run(p: Peripherals) -> Result<()> {
                 if let Ok(driver) = usb.as_mut() {
                     if driver.is_connected() {
                         use crate::device_setup::ResultAction;
-                        match setup_request.poll_idle(driver, sd_root, &uploader.sd) {
+                        match setup_request.poll_idle(driver, sd_root, &uploader.sd, cfg.usb_only) {
+                            ResultAction::CopiesCompleted => uploader.changed.store(true, Ordering::Release),
                             ResultAction::Approval => {
                                 approve_until = Some(Instant::now() + Duration::from_secs(30));
                                 boot = GestureDetector::default();

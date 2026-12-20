@@ -21,7 +21,7 @@ type Recording = { date: string; mode: string; duration: number; status: string;
 type LocalAudio = { path: string; title: string; source_id?: string; mode: string; date: string; duration: number; bytes?: number; markers?: number[]; markers_truncated?: boolean };
 type DeviceRecording = { id: string; path: string; title: string; mode: string; date: string; duration: number; bytes: number; state: string; markers?: number[] };
 type DeviceLink = { kind: "usb"; port: string } | { kind: "wifi" };
-type Catalog = { recordings: DeviceRecording[]; next: string | null };
+type Catalog = { recordings: DeviceRecording[]; next: string | null; usb_only?: boolean };
 function ignoredImports(): string[] {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem("eardrop.ignoredImports") ?? "[]");
@@ -75,6 +75,7 @@ function App() {
   const [deviceSection, setDeviceSection] = useState("connection");
   const [local, setLocal] = useState<LocalAudio[]>([]);
   const [deviceRows, setDeviceRows] = useState<DeviceRecording[]>([]);
+  const [usbOnly, setUsbOnly] = useState(false);
   const [deviceLink, setDeviceLink] = useState<DeviceLink>();
   const [usbPort, setUsbPort] = useState("");
   const [ports, setPorts] = useState<string[]>([]);
@@ -405,8 +406,10 @@ function App() {
     try {
       const recordings: DeviceRecording[] = [];
       let after = "";
+      let pcOnly = false;
       do {
         const page = await invoke<Catalog>("device_catalog", { connection: link, after });
+        if (!after) pcOnly = link.kind === "usb" && page.usb_only === true;
         recordings.push(...page.recordings);
         if (!page.next || page.next <= after) break;
         after = page.next;
@@ -416,6 +419,7 @@ function App() {
         failedCleanup.current.clear();
       }
       setDeviceRows(recordings);
+      setUsbOnly(pcOnly);
       setDeviceLink(link);
       setUsbState(link.kind === "usb" ? "online" : "paused");
       setSyncMessage("");
@@ -479,15 +483,15 @@ function App() {
   useEffect(() => {
     if (!libraryReady || !localReady || (tab === "device" && deviceSection !== "connection") || deviceLink?.kind !== "usb" || importing || syncLock.current) return;
     const link = deviceLink;
-    const sent = removeAfterCopy ? deviceRows.find(row => {
+    const sent = usbOnly || removeAfterCopy ? deviceRows.find(row => {
       const key = deviceKey(row.mode, row.id);
-      return row.state === "sent" && (receivedKeys.has(key) || copies.has(key)) && !failedCleanup.current.has(key);
+      return (usbOnly ? copies.has(key) : row.state === "sent" && (receivedKeys.has(key) || copies.has(key))) && !failedCleanup.current.has(key);
     }) : undefined;
     if (sent) {
       const key = deviceKey(sent.mode, sent.id);
       syncLock.current = true;
       setImporting(key);
-      void invoke("manage_device_recording", { connection: link, item: sent, title: null })
+      void invoke("manage_device_recording", { connection: link, item: sent, title: null, usbOnly })
         .then(() => setDeviceRows(previous => previous.filter(row => deviceKey(row.mode, row.id) !== key)))
         .catch(error => {
           failedCleanup.current.add(key);
@@ -502,7 +506,7 @@ function App() {
       return !receivedKeys.has(key) && !copies.has(key) && !failedImport.current.has(key) && !manuallyRemoved.current.has(key);
     });
     if (next) void importRecording(next, deviceLink);
-  }, [autoImport, removeAfterCopy, tab, deviceSection, deviceLink, deviceRows, local, rows, importing, libraryReady, localReady]);
+  }, [autoImport, removeAfterCopy, usbOnly, tab, deviceSection, deviceLink, deviceRows, local, rows, importing, libraryReady, localReady]);
 
   function openRecorderSettings() { setDeviceSection("connection"); setTab("device"); }
   function openModels() { setSection("processing"); setTab("settings"); }
@@ -827,7 +831,7 @@ function App() {
         <Tabs value={deviceSection} onValueChange={setDeviceSection} className="gap-4">
           <TabsList aria-label="녹음기 관리 메뉴" className="subnav"><TabsTrigger value="connection">연결·가져오기</TabsTrigger><TabsTrigger value="configure">기기 설정</TabsTrigger><TabsTrigger value="sd">SD 카드</TabsTrigger><TabsTrigger value="firmware">펌웨어</TabsTrigger></TabsList>
           <TabsContent value="connection" className="space-y-4">
-        <Card><CardHeader><CardTitle>USB로 녹음 가져오기</CardTitle><CardDescription>{usbLabel}{pending > 0 && ` · 기기에서 서버로 전송 대기 ${pending}건`}</CardDescription></CardHeader>
+        <Card><CardHeader><CardTitle>USB로 녹음 가져오기</CardTitle><CardDescription>{usbLabel}{pending > 0 && ` · ${usbOnly ? "PC로 가져오기 대기" : "기기에서 서버로 전송 대기"} ${pending}건`}</CardDescription></CardHeader>
         <CardContent className="space-y-3">
         {ports.length > 1 && <select aria-label="녹음기 USB 포트" value={usbPort} onChange={event => setUsbPort(event.target.value)}>
           <option value="">USB 포트 선택</option>{ports.map(port => <option key={port}>{port}</option>)}
@@ -838,7 +842,7 @@ function App() {
             setAutoImport(event.target.checked);
             localStorage.setItem("eardrop.autoImport", event.target.checked ? "on" : "off");
           }} />USB 연결 시 새 녹음 자동 가져오기</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeAfterCopy} onChange={event => {
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removeAfterCopy} disabled={usbOnly} onChange={event => {
             setRemoveAfterCopy(event.target.checked);
             localStorage.setItem("eardrop.removeAfterCopy", event.target.checked ? "on" : "off");
           }} />서버 전송 완료 원본 자동 삭제</label>

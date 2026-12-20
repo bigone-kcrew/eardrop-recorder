@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 type Entry = { path: string; id: string; mode: string; date: string; title: string; duration: number; bytes: number; state: string };
-type Page = { recordings: Entry[]; next: string | null };
+type Page = { recordings: Entry[]; next: string | null; usb_only?: boolean };
 type Link = { kind: "usb"; port: string } | { kind: "wifi" };
 
 export function DeviceFiles({ receivedIds }: { receivedIds: ReadonlySet<string> }) {
   const [ports, setPorts] = useState<string[]>([]);
   const [port, setPort] = useState("");
   const [kind, setKind] = useState<"usb" | "wifi">(navigator.userAgent.includes("Windows") ? "usb" : "wifi");
+  const [usbOnly, setUsbOnly] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [fetched, setFetched] = useState(false);
@@ -34,6 +35,7 @@ export function DeviceFiles({ receivedIds }: { receivedIds: ReadonlySet<string> 
   useEffect(() => { void portsRefresh(); }, [portsRefresh]);
   useEffect(() => {
     setFetched(false);
+    setUsbOnly(false);
     setEntries([]);
     setCursor(null);
     setMessage("");
@@ -54,6 +56,7 @@ export function DeviceFiles({ receivedIds }: { receivedIds: ReadonlySet<string> 
     const page = await invoke<Page>("device_catalog", { connection, after });
     setEntries(previous => after ? [...previous, ...page.recordings] : page.recordings);
     setCursor(page.next);
+    setUsbOnly(kind === "usb" && page.usb_only === true);
     setFetched(true);
     setMessage("");
   }
@@ -67,6 +70,7 @@ export function DeviceFiles({ receivedIds }: { receivedIds: ReadonlySet<string> 
         if (!current) return;
         setEntries(page.recordings);
         setCursor(page.next);
+        setUsbOnly(page.usb_only === true);
         setFetched(true);
       })
       .catch(error => { if (current) setMessage(String(error)); })
@@ -124,7 +128,17 @@ export function DeviceFiles({ receivedIds }: { receivedIds: ReadonlySet<string> 
               setMessage("녹음을 PC로 복사하는 중…");
               await invoke("copy_device_recording", { connection, item: entry, destination });
               setCopied(previous => new Set([...previous, entry.id]));
-              setMessage("WAV를 저장했습니다.");
+              if (usbOnly) {
+                try {
+                  await invoke("manage_device_recording", { connection, item: entry, title: null, usbOnly: true });
+                  setEntries(previous => previous.filter(row => row.path !== entry.path));
+                  setMessage("WAV를 저장하고 SD 원본을 지웠습니다.");
+                } catch (error) {
+                  setMessage(`WAV는 저장했습니다. SD 원본을 지우지 못했습니다. ${String(error)}`);
+                }
+              } else {
+                setMessage("WAV를 저장했습니다.");
+              }
             });
           }}>WAV 복사</Button>
           {rename?.path === entry.path ? <form className="inline-flex flex-wrap gap-1" onSubmit={event => {
@@ -146,7 +160,7 @@ export function DeviceFiles({ receivedIds }: { receivedIds: ReadonlySet<string> 
             void run("삭제를 확인하는 중…", async () => {
               if (!await ask(`녹음기에서 ‘${entry.title || entry.date || entry.id}’ 원본을 삭제할까요? PC 복사본은 계속 사용할 수 있습니다.`, { title: "녹음기 원본 삭제", kind: "warning" })) { setMessage(""); return; }
               setMessage("녹음기 원본을 삭제하는 중…");
-              await invoke("manage_device_recording", { connection, item: entry, title: null });
+              await invoke("manage_device_recording", { connection, item: entry, title: null, usbOnly });
               setEntries(previous => previous.filter(row => row.path !== entry.path));
               setMessage("녹음기 원본을 삭제했습니다.");
             });

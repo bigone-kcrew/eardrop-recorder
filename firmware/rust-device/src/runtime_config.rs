@@ -23,6 +23,7 @@ pub struct Settings {
     pub device_id: String,
     #[serde(default = "legacy_dual_server_buttons")]
     pub dual_server_buttons: bool,
+    pub usb_only: bool,
     pub sample_rate: u32,
     pub mic_gain_db: i32,
     pub agc: bool,
@@ -38,6 +39,7 @@ impl Default for Settings {
         Self {
             device_id: "eardrop".into(),
             dual_server_buttons: false,
+            usb_only: false,
             sample_rate: 16000,
             mic_gain_db: 36,
             agc: true,

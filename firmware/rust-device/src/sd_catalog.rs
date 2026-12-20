@@ -101,8 +101,20 @@ fn file_title(root: &Path, base: &str) -> Option<String> {
     None
 }
 
+pub fn complete_usb_copy(root: &Path, base: &str, id: &str, total: u64) -> io::Result<Value> {
+    read_meta(root, base, id)?;
+    if total < 44 || fs::metadata(root.join(format!("{base}.wav")))?.len() != total {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    remove_recording(root, base)
+}
+
 pub fn delete(root: &Path, base: &str, id: &str) -> io::Result<Value> {
     read_meta(root, base, id)?;
+    remove_recording(root, base)
+}
+
+fn remove_recording(root: &Path, base: &str) -> io::Result<Value> {
     fs::remove_file(root.join(format!("{base}.wav")))?;
     // A removed WAV is never listed or queued, even if sidecar cleanup fails.
     for extension in ["json", "sent", "conflict", "sha", "json.tmp", "title", "title.tmp", "title.bak"] {

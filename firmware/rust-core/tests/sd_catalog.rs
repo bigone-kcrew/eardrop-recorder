@@ -41,7 +41,12 @@ fn old_and_sent_recordings_are_visible_and_read_without_mutation() {
     assert_eq!(sd_catalog::list(&root, "").unwrap()["recordings"][0]["title"], "새 제목");
     assert_eq!(std::fs::read(folder.join("00-p.json")).unwrap(), original);
     assert!(sd_catalog::delete(&root, "rec/2025/12/00-p", "wrong").is_err());
-    sd_catalog::delete(&root, "rec/2025/12/00-p", "id0").unwrap();
+    let base = "rec/2025/12/00-p";
+    std::fs::write(root.join(format!("{base}.wav")), [0u8; 44]).unwrap();
+    assert!(sd_catalog::complete_usb_copy(&root, base, "wrong", 44).is_err());
+    assert!(sd_catalog::complete_usb_copy(&root, base, "id0", 43).is_err());
+    assert!(root.join(format!("{base}.wav")).exists());
+    sd_catalog::complete_usb_copy(&root, base, "id0", 44).unwrap();
     assert!(!folder.join("00-p.wav").exists());
     assert!(!folder.join("00-p.sent").exists());
     assert_eq!(sd_catalog::list(&root, "").unwrap()["recordings"][0]["id"], "id1");
