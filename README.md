@@ -14,6 +14,7 @@ Windows 앱으로 녹음기에서 음성 메모와 회의를 가져와 전사합
 
 - [Windows 기본 키트](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.0/eardrop-kit-1.0.0-windows-x64.zip) · 실행 엔진을 이미 마련한 경우
 - [Linux USB 도구](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.0/eardrop-kit-1.0.0-linux-x64-usb.zip) · 펌웨어 설치와 기기 설정
+- [상세 사용설명서 · 오프라인 HTML](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.0/eardrop-user-manual-1.0.0-ko.html) · 설치, 버튼 조작, 전송, 전사와 문제 해결
 - [v1.0.0 변경사항과 확인값](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v1.0.0)
 
 ## Windows 앱
