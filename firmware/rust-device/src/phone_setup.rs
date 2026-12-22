@@ -8,7 +8,9 @@ use esp_idf_svc::{
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::{error::Error, path::Path, sync::mpsc, time::{Duration, Instant}};
+use std::{error::Error, net::{Ipv4Addr, UdpSocket}, path::Path, sync::mpsc, time::{Duration, Instant}};
+
+pub const AP_IP: Ipv4Addr = Ipv4Addr::new(192, 168, 4, 1);
 
 const PAGE: &str = include_str!("phone_setup.html");
 const LIMIT: usize = 8192;
@@ -59,9 +61,11 @@ pub fn run(
     }))?;
     let result = (|| {
         wifi.start()?;
+        let dns = UdpSocket::bind((AP_IP, 53))?;
+        dns.set_nonblocking(true)?;
         let (send, receive) = mpsc::sync_channel::<(Command, mpsc::Sender<Response>)>(1);
         let page = PAGE.replace("__SESSION_TOKEN__", &token);
-        let mut server = EspHttpServer::new(&HttpConfig { max_open_sockets: 3, ..Default::default() })?;
+        let mut server = EspHttpServer::new(&HttpConfig { max_open_sockets: 3, uri_match_wildcard: true, ..Default::default() })?;
         server.fn_handler("/", Method::Get, move |request| {
             request.into_response(200, None, &[
                 ("Content-Type", "text/html; charset=utf-8"),
@@ -143,9 +147,24 @@ pub fn run(
                 .write_all(body.to_string().as_bytes())?;
             Ok(())
         })?;
+        let location = format!("http://{AP_IP}/");
+        server.fn_handler("/*", Method::Get, move |request| {
+            request.into_response(302, None, &[
+                ("Location", location.as_str()), ("Cache-Control", "no-store"),
+            ])?.write_all(b"")?;
+            Ok::<(), EspIOError>(())
+        })?;
         screens.set(View::PhoneSetup { ssid, password });
         let until = Instant::now() + Duration::from_secs(300);
+        let mut released = false;
+        let mut packet = [0; 512];
         while Instant::now() < until {
+            for _ in 0..4 {
+                let Ok((length, peer)) = dns.recv_from(&mut packet) else { break; };
+                if let Some(length) = crate::portal_dns::answer(&mut packet, length, AP_IP.octets()) {
+                    let _ = dns.send_to(&packet[..length], peer);
+                }
+            }
             if let Ok((command, reply)) = receive.try_recv() {
                 let (result, restart) = match command {
                     Command::Apply(update) => {
@@ -171,7 +190,8 @@ pub fn run(
                 }
             }
             let (boot, pwr) = buttons.pressed();
-            if boot || pwr { break; }
+            if released && (boot || pwr) { break; }
+            released |= !boot && !pwr;
             FreeRtos::delay_ms(20);
         }
         Ok(false)

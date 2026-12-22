@@ -411,7 +411,8 @@ pub fn run(p: Peripherals) -> Result<()> {
     let wifi = WifiDriver::new(p.modem, events.clone(), None)?;
     let ap = EspNetif::new_with_conf(&NetifConfiguration {
         ip_configuration: Some(ipv4::Configuration::Router(ipv4::RouterConfiguration {
-            subnet: ipv4::Subnet { gateway: std::net::Ipv4Addr::new(192, 168, 4, 1), mask: ipv4::Mask(24) },
+            subnet: ipv4::Subnet { gateway: crate::phone_setup::AP_IP, mask: ipv4::Mask(24) },
+            dns: Some(crate::phone_setup::AP_IP),
             ..Default::default()
         })),
         ..NetifConfiguration::wifi_default_router()
@@ -597,21 +598,17 @@ pub fn run(p: Peripherals) -> Result<()> {
                 previous_standby = None;
                 println!("USB setup closed");
             }
-            if combo.update_with_hold(now, b, w, 2000) {
-                combo_held = true;
+            let usb_connected = unsafe { sys::usb_serial_jtag_is_connected() };
+            let hold_ms = if usb_connected { 2000 } else { 3000 };
+            if combo.update_with_hold(now, b, w, hold_ms) {
                 ui.force_idle();
-                println!("USB setup buttons held; release both buttons");
-            }
-            if b && w {
                 boot = GestureDetector::default();
                 pwr = GestureDetector::default();
-                continue;
-            }
-            if combo_held {
-                if b || w { continue; }
-                combo_held = false;
-                // A data host emits USB frames even with its serial port closed.
-                if !unsafe { sys::usb_serial_jtag_is_connected() } {
+                // USB configuration still starts after release. Phone setup
+                // starts immediately and ignores the buttons used to open it.
+                if usb_connected {
+                    combo_held = true;
+                } else {
                     let _sd = uploader.sd.recording();
                     let mut wifi = wifi.lock().unwrap();
                     match crate::phone_setup::run(&mut wifi, &buttons, &screens, &mut bus, sd_root) {
@@ -631,6 +628,15 @@ pub fn run(p: Peripherals) -> Result<()> {
                     uploader.changed.store(true, Ordering::Release);
                     continue;
                 }
+            }
+            if b && w {
+                boot = GestureDetector::default();
+                pwr = GestureDetector::default();
+                continue;
+            }
+            if combo_held {
+                if b || w { continue; }
+                combo_held = false;
                 if let Ok(driver) = usb.as_mut() {
                     screens.set(View::UsbSetup);
                     // Discard commands sent before physical authorization.

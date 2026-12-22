@@ -9,6 +9,8 @@ mod device_setup;
 mod sd_catalog;
 #[cfg(feature = "recording-experiment")]
 mod phone_setup;
+#[cfg(feature = "recording-experiment")]
+mod portal_dns;
 mod buttons;
 mod display;
 mod pinned_tls;
