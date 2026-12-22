@@ -2,8 +2,8 @@
   "kit": "1.0.1",
   "esp32s3_firmware": {
     "version": "0.0.1",
-    "source_commit": "33f9a5a7641774a883c012b676cdd66626a27016",
-    "run": "https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/50971112277",
-    "image_sha256": "0bdc1718ac2408948c1570eb871184d0649a7d5789cca40116be360327520c03"
+    "source_commit": "445cc1fc18ed98246bf80b779d5e70253fa206df",
+    "run": "https://github.com/bigone-kcrew/eardrop-recorder/actions/runs/50978308541",
+    "image_sha256": "ccf5f6ab2deb41b967a0ac02e636f8e80e6d8dc9221363c684cb8798256375e8"
   }
 }
