@@ -149,9 +149,10 @@ pub fn run(
         })?;
         let location = format!("http://{AP_IP}/");
         server.fn_handler("/*", Method::Get, move |request| {
-            request.into_response(302, None, &[
+            request.into_response(303, None, &[
                 ("Location", location.as_str()), ("Cache-Control", "no-store"),
-            ])?.write_all(b"")?;
+                ("Content-Type", "text/plain; charset=utf-8"),
+            ])?.write_all(b"Open the Eardrop setup page.")?;
             Ok::<(), EspIOError>(())
         })?;
         screens.set(View::PhoneSetup { ssid, password });
