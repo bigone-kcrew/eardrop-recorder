@@ -26,15 +26,32 @@ fn packed_pixel_bytes_and_clipping_match_cpp() {
     f.set_pixel(-1, 0, Color::Red);
     assert_eq!(f.get(-1, 0), Color::White);
 }
+fn check_idle_layout(frame: &Frame4, legacy: &[u8; 10000]) {
+    for (index, (actual, expected)) in frame.data().iter().zip(legacy).enumerate() {
+        let (x, y) = ((index % 50) * 4, index / 50);
+        if (132..180).contains(&x) && ((88..105).contains(&y) || (116..133).contains(&y)) {
+            continue;
+        }
+        assert_eq!(actual, expected, "unexpected change at ({x}, {y})");
+    }
+    for y in [88, 116] {
+        for x in 132..180 {
+            assert_eq!(frame.get(x, y), Color::Black);
+        }
+        assert_eq!(frame.get(131, y), Color::White);
+        assert_eq!(frame.get(180, y), Color::White);
+    }
+}
+
 #[test]
-fn dual_idle_matches_cpp_10000_byte_frame() {
+fn dual_idle_keeps_legacy_layout_and_aligns_badges() {
     let mut f = Frame4::new();
     draw_idle(&mut f, &input());
     assert_eq!(f.missing_glyphs(), 0);
-    assert_eq!(f.data().as_slice(), include_bytes!("golden/idle_dual.bin"));
+    check_idle_layout(&f, include_bytes!("golden/idle_dual.bin"));
 }
 #[test]
-fn single_idle_sd_warning_and_failed_wifi_match_cpp_frame() {
+fn single_idle_keeps_legacy_layout_and_aligns_badges() {
     let mut f = Frame4::new();
     let mut info = input();
     info.pending_count = 0;
@@ -43,8 +60,5 @@ fn single_idle_sd_warning_and_failed_wifi_match_cpp_frame() {
     info.wifi = WifiState::Failed;
     draw_idle(&mut f, &info);
     assert_eq!(f.missing_glyphs(), 0);
-    assert_eq!(
-        f.data().as_slice(),
-        include_bytes!("golden/idle_single_warn.bin")
-    );
+    check_idle_layout(&f, include_bytes!("golden/idle_single_warn.bin"));
 }

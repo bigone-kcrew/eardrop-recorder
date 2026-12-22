@@ -304,6 +304,8 @@ pub fn draw_idle_with_actions(f: &mut Frame4, in_: &IdleInfo<'_>, list_available
     } else {
         ["녹음 시작", "녹음 목록"]
     };
+    const BADGE_WIDTH: i32 = 48;
+    const BADGE_X: i32 = 180 - BADGE_WIDTH;
     for (i, key) in ["BOOT", "PWR"].iter().enumerate() {
         if i == 1 && !in_.dual_server_buttons && !list_available {
             break;
@@ -316,10 +318,8 @@ pub fn draw_idle_with_actions(f: &mut Frame4, in_: &IdleInfo<'_>, list_available
             f.fill_circle(24, y + 12, 6, Color::Red);
         }
         f.draw_text(40, y + 13, labels[i], 16, Color::Black, Align::Left);
-        let w = f.text_width(key, 12) + 8;
-        let x = 188 - 8 - w;
-        f.fill_rect(x, y + 4, w, 17, Color::Black);
-        f.draw_text(x + 4, y + 12, key, 12, Color::White, Align::Left);
+        f.fill_rect(BADGE_X, y + 4, BADGE_WIDTH, 17, Color::Black);
+        f.draw_text(BADGE_X + BADGE_WIDTH / 2, y + 12, key, 12, Color::White, Align::Center);
     }
     if in_.sd_warn {
         f.fill_rect(0, 144, 200, 17, Color::Yellow);

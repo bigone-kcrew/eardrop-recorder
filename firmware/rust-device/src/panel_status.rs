@@ -178,9 +178,9 @@ pub fn render(frame: &mut Frame4, view: &View, dual: bool, sample_rate: u32) {
             frame,
             &RecordingView {
                 mode: *mode,
-                elapsed_text: &format!("{minutes}:00"),
+                elapsed_text: &format!("{minutes}분"),
                 marker_count: i32::from(*markers),
-                info_text: "분 기준",
+                info_text: "",
                 warn_title: "",
                 warn_line: "",
                 dual_server_buttons: dual,
