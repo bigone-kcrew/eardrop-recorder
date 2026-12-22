@@ -8,14 +8,14 @@ Windows 앱으로 녹음기에서 음성 메모와 회의를 가져와 전사합
 
 ## 다운로드
 
-[**Windows 통합 키트 · CPU 엔진 포함**](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.0/eardrop-kit-1.0.0-windows-x64-cpu.zip)
+[**Windows 통합 키트 · CPU 엔진 포함**](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.1/eardrop-kit-1.0.1-windows-x64-cpu.zip)
 
 처음 사용한다면 이 파일을 받으세요. Windows 앱, USB 설치용 펌웨어, 이용안내가 들어 있습니다.
 
-- [Windows 기본 키트](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.0/eardrop-kit-1.0.0-windows-x64.zip) · 실행 엔진을 이미 마련한 경우
-- [Linux USB 도구](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.0/eardrop-kit-1.0.0-linux-x64-usb.zip) · 펌웨어 설치와 기기 설정
-- [상세 사용설명서 · 오프라인 HTML](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.0/eardrop-user-manual-1.0.0-ko-r2.html) · 설치, 버튼 조작, 전송, 전사와 문제 해결
-- [v1.0.0 변경사항과 확인값](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v1.0.0)
+- [Windows 기본 키트](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.1/eardrop-kit-1.0.1-windows-x64.zip) · 실행 엔진을 이미 마련한 경우
+- [Linux USB 도구](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.1/eardrop-kit-1.0.1-linux-x64-usb.zip) · 펌웨어 설치와 기기 설정
+- [상세 사용설명서 · 오프라인 HTML](https://github.com/bigone-kcrew/eardrop-recorder/releases/download/v1.0.1/eardrop-user-manual-1.0.1-ko.html) · 설치, 버튼 조작, 전송, 전사와 문제 해결
+- [v1.0.1 변경사항과 확인값](https://github.com/bigone-kcrew/eardrop-recorder/releases/tag/v1.0.1)
 
 ## Windows 앱
 
@@ -45,6 +45,8 @@ Windows 앱으로 녹음기에서 음성 메모와 회의를 가져와 전사합
 <br>
 <img src="pc/tauri-desktop/guide-images/device-delivery.png" alt="녹음기 관리에서 PC 단독 USB를 선택한 화면">
 </details>
+
+PC와 USB 케이블을 뺀 상태에서 **BOOT와 PWR을 함께 3초** 누르면 QR 설정이 열립니다. 아이폰에서 설정 창이 자동으로 열리지 않으면 EARDROP Wi-Fi에 연결한 채 Safari에 `http://192.168.4.1`을 입력하세요.
 
 ## 문서와 검증
 
